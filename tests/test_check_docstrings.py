@@ -65,6 +65,31 @@ Examples:
 '''
 
 
+# A loose script defining a dataclass under string annotations. `dataclasses` then looks the
+# defining module up in `sys.modules` while it builds the class, so a script executed without
+# being registered there raised on import — and was warned about and skipped, unmeasured (rhiza#1879).
+DATACLASS_SCRIPT = '''
+"""A script that defines a dataclass.
+
+Examples:
+    >>> Point(1, 2).x
+    1
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass
+class Point:
+    """A point."""
+
+    x: int
+    y: int
+'''
+
+
 class TestDiscoveryScope:
     """Which folders the check looks in, and what it does when it finds nothing."""
 
@@ -279,6 +304,52 @@ class TestFailureModes:
 
         assert result.returncode != 0, result.stdout + result.stderr
         assert "1 unimportable module(s): demopkg.user" in result.stdout, result.stdout
+
+    def test_a_loose_script_defining_a_dataclass_is_measured(self, subject: Callable[..., Subject]) -> None:
+        """A dataclass in a loose script imports, so its examples run rather than being skipped (rhiza#1879)."""
+        repo = subject({"utils/point.py": DATACLASS_SCRIPT}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "utils"})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Could not import" not in result.stdout, result.stdout
+
+    def test_a_wrong_example_in_a_loose_dataclass_script_fails(self, subject: Callable[..., Subject]) -> None:
+        """Proof the example is *run*: getting it wrong fails the gate instead of passing it unmeasured."""
+        wrong = DATACLASS_SCRIPT.replace(">>> Point(1, 2).x\n    1", ">>> Point(1, 2).x\n    2")
+        assert wrong != DATACLASS_SCRIPT
+        repo = subject({"utils/point.py": wrong}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "utils"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "in point" in result.stdout, result.stdout
+
+    def test_a_loose_script_named_like_a_loaded_module_does_not_shadow_it(
+        self, subject: Callable[..., Subject]
+    ) -> None:
+        """A script called ``json.py`` is measured without replacing the real ``json`` for its siblings."""
+        sibling = '''
+"""Uses the standard library's json.
+
+Examples:
+    >>> dumped()
+    '[1]'
+"""
+
+import json
+
+
+def dumped():
+    """Dump a list."""
+    return json.dumps([1])
+'''
+        repo = subject({"utils/json.py": PASSING_MODULE, "utils/use_json.py": sibling}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "utils"})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Could not import" not in result.stdout, result.stdout
 
     def test_a_loose_script_that_raises_on_import_warns_rather_than_failing(
         self, subject: Callable[..., Subject]
