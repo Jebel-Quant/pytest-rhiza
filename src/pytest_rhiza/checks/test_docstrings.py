@@ -213,7 +213,29 @@ def _evict_shadowing_package(
         monkeypatch.delitem(sys.modules, cached, raising=False)
 
 
-def _iter_loose_modules(logger: logging.Logger, folder: Path) -> Iterator[ModuleType]:
+def _loose_module_name(stem: str) -> str:
+    """Return the ``sys.modules`` key to register a loose script under.
+
+    The script's own stem, unless a module of that name is already loaded: a ``utils/json.py``
+    registered as ``json`` would hand every later ``import json`` the script instead of the
+    standard library for the rest of the session. A taken name gets a private prefix instead.
+
+    Args:
+        stem: The script's file name without ``.py``.
+
+    Returns:
+        A name not currently in ``sys.modules``.
+
+    Examples:
+        >>> _loose_module_name("surely_no_module_is_called_this")
+        'surely_no_module_is_called_this'
+        >>> _loose_module_name("sys")
+        '_rhiza_loose_sys'
+    """
+    return stem if stem not in sys.modules else f"_rhiza_loose_{stem}"
+
+
+def _iter_loose_modules(logger: logging.Logger, monkeypatch: pytest.MonkeyPatch, folder: Path) -> Iterator[ModuleType]:
     """Import the top-level ``*.py`` files in ``folder`` that are not part of a package.
 
     A folder of standalone scripts (``utils/``, ``scripts/``, ``tools/``) has no
@@ -221,8 +243,14 @@ def _iter_loose_modules(logger: logging.Logger, folder: Path) -> Iterator[Module
     may carry examples. Each file is loaded from its path rather than by module name, so
     no ``sys.path`` manipulation is needed and two folders may hold same-named scripts.
 
+    Each script is registered in ``sys.modules`` before it executes, as a normal import
+    would be. ``dataclasses`` looks the defining module up there while it builds a class
+    whose annotations are strings, so an unregistered script defining one raised on import
+    and was skipped unmeasured (rhiza#1879). ``monkeypatch`` removes the entries at teardown.
+
     Args:
         logger: The test logger.
+        monkeypatch: The test's monkeypatch fixture, so each ``sys.modules`` entry is undone.
         folder: The directory to scan (not recursed — a package below it is the other
             discovery path's job).
 
@@ -235,13 +263,16 @@ def _iter_loose_modules(logger: logging.Logger, folder: Path) -> Iterator[Module
         return  # a package; _find_packages handles it
 
     for path in sorted(folder.glob("*.py")):
-        spec = importlib.util.spec_from_file_location(path.stem, path)
+        name = _loose_module_name(path.stem)
+        spec = importlib.util.spec_from_file_location(name, path)
         if spec is None or spec.loader is None:  # pragma: no cover - defensive
             continue
         module = importlib.util.module_from_spec(spec)
+        monkeypatch.setitem(sys.modules, name, module)
         try:
             spec.loader.exec_module(module)
         except BaseException as e:  # noqa: BLE001 - a script may raise or SystemExit on import
+            monkeypatch.delitem(sys.modules, name, raising=False)
             warnings.warn(f"Could not import {path}: {e}", stacklevel=2)
             logger.warning("Could not import loose module %s: %s", path, e)
             continue
@@ -329,7 +360,7 @@ def _iter_doctest_modules(
         yield from _iter_package_modules(logger, monkeypatch, src_path, import_root, broken)
 
         # And the loose scripts, which no package walk reaches
-        yield from _iter_loose_modules(logger, src_path)
+        yield from _iter_loose_modules(logger, monkeypatch, src_path)
 
 
 class _Tally:
