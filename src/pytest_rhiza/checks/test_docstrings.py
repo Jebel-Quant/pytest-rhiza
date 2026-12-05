@@ -17,14 +17,14 @@ the measurement and the tally.
 loose scripts (``utils/link_dogfood.py``); both carry docstrings worth checking, so both
 are discovered.
 
-**What an import failure means depends on whose fault it is.** A loose script that raises
-on import is warned about and skipped: it may execute at import, and "we could not measure
-this" is a different statement from "this example is wrong". So is a package module whose
-import stops at a *third-party* module that is not installed — an optional extra absent
-from the gate's environment is not a defect in the code under test. Any other
-``ImportError`` from a package module — a missing sibling, a name that no longer exists, an
-incompatible dependency — **fails the gate**. Skipping those meant a broken internal import
-took every doctest in that module out of the run while the gate stayed green.
+**What an import failure means depends on whose fault it is.** A module whose import
+stops at a *third-party* module that is not installed is warned about and skipped — an
+optional extra absent from the gate's environment is not a defect in the code under test.
+Any other failure **fails the gate**: for a package module, an ``ImportError`` such as a
+missing sibling, a name that no longer exists or an incompatible dependency; for a loose
+script, anything it raises on import, ``SystemExit`` included. Skipping those meant every
+doctest in that module left the run while the gate stayed green (#116 for packages, #129
+for loose scripts).
 """
 
 from __future__ import annotations
@@ -235,7 +235,9 @@ def _loose_module_name(stem: str) -> str:
     return stem if stem not in sys.modules else f"_rhiza_loose_{stem}"
 
 
-def _iter_loose_modules(logger: logging.Logger, monkeypatch: pytest.MonkeyPatch, folder: Path) -> Iterator[ModuleType]:
+def _iter_loose_modules(
+    logger: logging.Logger, monkeypatch: pytest.MonkeyPatch, folder: Path, broken: list[tuple[str, str]]
+) -> Iterator[ModuleType]:
     """Import the top-level ``*.py`` files in ``folder`` that are not part of a package.
 
     A folder of standalone scripts (``utils/``, ``scripts/``, ``tools/``) has no
@@ -253,11 +255,15 @@ def _iter_loose_modules(logger: logging.Logger, monkeypatch: pytest.MonkeyPatch,
         monkeypatch: The test's monkeypatch fixture, so each ``sys.modules`` entry is undone.
         folder: The directory to scan (not recursed — a package below it is the other
             discovery path's job).
+        broken: Receives ``(path, error)`` for every script whose import failed through its
+            own fault; the caller fails on it.
 
     Yields:
-        Each imported module. A module that raises on import is warned about and skipped:
-        a loose script may run code at import time, and being unable to measure an example
-        is not the same as the example being wrong.
+        Each imported module. A script stopped only by an uninstalled third-party module
+        is warned about and skipped, as a package module would be. Anything else it raises
+        on import — ``SystemExit`` from an unguarded ``main()`` included — is recorded in
+        ``broken``: its examples went unrun, and a green gate must not hide that (#129).
+        ``KeyboardInterrupt`` is left to propagate.
     """
     if (folder / "__init__.py").exists():
         return  # a package; _find_packages handles it
@@ -271,10 +277,14 @@ def _iter_loose_modules(logger: logging.Logger, monkeypatch: pytest.MonkeyPatch,
         monkeypatch.setitem(sys.modules, name, module)
         try:
             spec.loader.exec_module(module)
-        except BaseException as e:  # noqa: BLE001 - a script may raise or SystemExit on import
+        except (Exception, SystemExit) as e:  # a script may raise anything, or exit, on import
             monkeypatch.delitem(sys.modules, name, raising=False)
-            warnings.warn(f"Could not import {path}: {e}", stacklevel=2)
-            logger.warning("Could not import loose module %s: %s", path, e)
+            if isinstance(e, ImportError) and _is_missing_third_party(e, name):
+                warnings.warn(f"Could not import {path}: {e}", stacklevel=2)
+                logger.warning("Could not import loose module %s (optional dependency?): %s", path, e)
+            else:
+                logger.exception("Could not import loose module %s", path)
+                broken.append((str(path.relative_to(folder.parent)), f"{type(e).__name__}: {e}"))
             continue
         yield module
 
@@ -338,7 +348,8 @@ def _iter_doctest_modules(
         monkeypatch: The test's monkeypatch fixture, so both the ``sys.path`` prepend and
             any ``sys.modules`` eviction are undone at teardown.
         folders: The configured folders that exist, from :func:`doctest_folders`.
-        broken: Receives every package module whose import failed through its own fault.
+        broken: Receives every module or loose script whose import failed through its own
+            fault.
 
     Yields:
         Every importable module found, packages first and then loose scripts, in folder
@@ -360,7 +371,7 @@ def _iter_doctest_modules(
         yield from _iter_package_modules(logger, monkeypatch, src_path, import_root, broken)
 
         # And the loose scripts, which no package walk reaches
-        yield from _iter_loose_modules(logger, monkeypatch, src_path)
+        yield from _iter_loose_modules(logger, monkeypatch, src_path, broken)
 
 
 class _Tally:
