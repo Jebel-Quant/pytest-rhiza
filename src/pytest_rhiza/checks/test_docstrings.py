@@ -284,7 +284,7 @@ def _iter_loose_modules(
                 logger.warning("Could not import loose module %s (optional dependency?): %s", path, e)
             else:
                 logger.exception("Could not import loose module %s", path)
-                broken.append((str(path.relative_to(folder.parent)), f"{type(e).__name__}: {e}"))
+                broken.append((path.relative_to(folder.parent).as_posix(), f"{type(e).__name__}: {e}"))
             continue
         yield module
 
