@@ -182,9 +182,9 @@ elsewhere.
 
 The check runs every `>>>` example with `doctest.testmod`, not just a presence test. A
 package module whose import fails through its own fault — a missing sibling, a name that
-no longer exists — fails the gate, since its examples could not run. A module stopped only
-by an uninstalled third-party module (an optional extra) is warned about and skipped, as is
-a loose script that raises on import.
+no longer exists — fails the gate, since its examples could not run, and so does a loose
+script that raises or exits on import. A module or script stopped only by an uninstalled
+third-party module (an optional extra) is warned about and skipped.
 
 ### How long a release may stay in flight
 

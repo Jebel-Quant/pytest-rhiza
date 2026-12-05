@@ -9,10 +9,10 @@ this file existed:
   keeping Python outside its source root had its examples silently skipped.
 * **What it reaches.** Packages, namespace-nested packages, and loose scripts in a folder
   with no ``__init__.py`` are three different discovery paths.
-* **How it fails.** A wrong example fails, and so does a package module whose import is
-  broken by its own code. A module stopped only by an uninstalled third-party module, or a
-  loose script that raises on import, warns and is skipped — "we could not measure this"
-  is a different statement from "this is wrong".
+* **How it fails.** A wrong example fails, and so does a package module or loose script
+  whose import is broken by its own code (#116, #129). A module stopped only by an
+  uninstalled third-party module warns and is skipped — an optional extra the gate's
+  environment lacks is not a defect in the code under test.
 """
 
 from __future__ import annotations
@@ -351,12 +351,39 @@ def dumped():
         assert result.returncode == 0, result.stdout + result.stderr
         assert "Could not import" not in result.stdout, result.stdout
 
-    def test_a_loose_script_that_raises_on_import_warns_rather_than_failing(
-        self, subject: Callable[..., Subject]
-    ) -> None:
-        """A standalone script may run code — or exit — at import time, which is not a defect here."""
+    def test_a_loose_script_that_raises_on_import_fails_the_gate(self, subject: Callable[..., Subject]) -> None:
+        """A script's own error at import leaves its examples unrun, so the gate goes red (#129).
+
+        Until #129 this warned and passed, which is the shape of the bug that issue was
+        filed for: a green run that had measured nothing in the module. The script carries
+        a passing example so nothing but the import failure could turn the run red.
+        """
+        broken = PASSING_MODULE + "\nundefined_name  # noqa: B018, F821\n"
+        repo = subject({"utils/greet.py": PASSING_MODULE, "utils/boom.py": broken}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "utils"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "1 unimportable module(s): utils/boom.py" in result.stdout, result.stdout
+
+    def test_a_loose_script_that_exits_on_import_fails_the_gate(self, subject: Callable[..., Subject]) -> None:
+        """An unguarded ``main()`` that exits at import is the script's fault too, not a pass."""
         repo = subject(
             {"utils/greet.py": PASSING_MODULE, "utils/boom.py": 'raise SystemExit("scripts run on import")\n'},
+            tag="v1.2.3",
+        )
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "utils"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "1 unimportable module(s): utils/boom.py" in result.stdout, result.stdout
+
+    def test_a_loose_script_missing_a_third_party_dependency_warns_rather_than_failing(
+        self, subject: Callable[..., Subject]
+    ) -> None:
+        """The optional-extra allowance packages get applies to loose scripts as well."""
+        repo = subject(
+            {"utils/greet.py": PASSING_MODULE, "utils/absent.py": "import no_such_module_anywhere  # noqa: F401\n"},
             tag="v1.2.3",
         )
 
