@@ -39,9 +39,10 @@ repository with no default branch git can name means this check has no subject, 
 reporting it as red would be the mirror of the defect it exists to catch. But until #117
 that case *returned*, which a test runner records as a pass: ``actions/checkout`` writes
 no ``origin/HEAD``, so in CI the check judged nothing on every run while reading green,
-and the no-skip guard that exists for exactly this (#34) could not see it. It is a
-``pytest.skip`` now, and :func:`default_branch` falls back to ``origin/main`` and
-``origin/master`` so that an ordinary CI checkout has a subject at all.
+and the no-skip guard that exists for exactly this (#34) could not see it. It is an
+*unmeasured* skip now — a failure under ``--rhiza-strict`` (#133) — and
+:func:`default_branch` falls back to ``origin/main`` and ``origin/master`` so that an
+ordinary CI checkout has a subject at all.
 
 The other quiet states are verdicts rather than gaps, and stay quiet: no release in
 flight, a bump not yet on the default branch (an open release PR, which a shallow clone
@@ -58,9 +59,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
-
 from pytest_rhiza._process import budget, git
+from pytest_rhiza._skips import unmeasured
 from pytest_rhiza._versions import as_version
 
 __all__ = ["assert_release_not_stalled", "grace_days", "stalled_for"]
@@ -234,7 +234,7 @@ def _stalled_release(
         # A release *is* in flight and git cannot say whether it merged. Returning here
         # read as a pass, which the no-skip guard cannot see — the #34 shape that kept
         # #117 green. A skip says honestly that nothing was judged.
-        pytest.skip(
+        unmeasured(
             f"Version {declared!r} is ahead of the newest tag {latest_tag!r}, but git cannot "
             "name the default branch (no origin/HEAD, origin/main or origin/master), so "
             "whether the release stalled cannot be judged."

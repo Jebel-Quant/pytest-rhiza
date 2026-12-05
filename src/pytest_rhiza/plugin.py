@@ -16,19 +16,25 @@ Security Notes:
 from __future__ import annotations
 
 import logging
+import os
 import pathlib
+from collections.abc import Generator
 
 import pytest
 
 from pytest_rhiza._process import git
+from pytest_rhiza._skips import is_unmeasured, strict_requested, unmeasured
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    """Register ``--rhiza-root``, the manual override for root detection.
+    """Register ``--rhiza-root`` and ``--rhiza-strict``.
 
-    Needed for two cases: a repository whose layout defeats the inference in
-    :func:`root`, and this package's own test suite, which points the checks at throwaway
-    repositories under ``tmp_path``.
+    ``--rhiza-root`` is the manual override for root detection, needed for two cases: a
+    repository whose layout defeats the inference in :func:`root`, and this package's own
+    test suite, which points the checks at throwaway repositories under ``tmp_path``.
+
+    ``--rhiza-strict`` fails a check that skipped as *unmeasured* — see
+    :mod:`pytest_rhiza._skips` for which skips those are (#133).
 
     Args:
         parser: The pytest option parser.
@@ -41,6 +47,71 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="DIR",
         help="Repository to check, overriding automatic detection (default: the rootdir).",
     )
+    group.addoption(
+        "--rhiza-strict",
+        action="store_true",
+        default=False,
+        help=(
+            "Fail a check that skipped because it could not measure anything (no tags, "
+            "shallow clone, no doctests, ...). Also enabled by RHIZA_STRICT=1."
+        ),
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """Turn an *unmeasured* skip into a failure when strict mode is on (#133).
+
+    Done on the report rather than at the raise, because the raise sites — fixtures and
+    helpers such as :func:`latest_tag` — have no ``config`` to ask. Which skips count is
+    :func:`pytest_rhiza._skips.is_unmeasured`'s answer. A skip in a
+    fixture surfaces in the *setup* report, so it reads as an error rather than a failure;
+    either way the run exits non-zero.
+
+    The failure is rendered from a real ``pytest.fail`` — see :func:`_strict_failure` for
+    why a plain string is not enough.
+
+    Args:
+        item: The test item being reported.
+        call: The phase's call info, whose ``excinfo`` holds the skip.
+
+    Returns:
+        The report, rewritten as failed when an unmeasured skip met strict mode.
+    """
+    report: pytest.TestReport = yield
+    excinfo = call.excinfo
+    if (
+        report.skipped
+        and excinfo is not None
+        and is_unmeasured(excinfo.value)
+        and strict_requested(bool(item.config.getoption("rhiza_strict")), os.environ)
+    ):
+        report.outcome = "failed"
+        report.longrepr = item.repr_failure(_strict_failure(str(excinfo.value)))
+    return report
+
+
+def _strict_failure(reason: str) -> pytest.ExceptionInfo[BaseException]:
+    """Return a real ``pytest.fail`` for ``reason``, ready for ``Item.repr_failure``.
+
+    Raised and caught rather than built, because a representation needs a traceback to
+    take its crash location from — and the crash location is what ``--tb=line`` and the
+    ``-ra`` summary print. A plain-string ``longrepr`` has none, and pytest 8.x falls back
+    to its first 50 characters, which cut the reason off mid-word on the ``lowest-deps``
+    gate. ``pytrace=False`` keeps the rendering to the message alone.
+
+    Args:
+        reason: The unmeasured skip's own reason.
+
+    Returns:
+        The failure's exception info.
+    """
+    try:
+        pytest.fail(f"--rhiza-strict: {reason}", pytrace=False)
+    except pytest.fail.Exception:
+        return pytest.ExceptionInfo.from_current()
 
 
 def _resolve_root(
@@ -157,5 +228,5 @@ def latest_tag(root: pathlib.Path) -> str:
     result = git(root, "tag", "--list", "v*", "--sort=-version:refname")
     tags = [line.strip() for line in result.stdout.splitlines() if line.strip()]
     if not tags:
-        pytest.skip("No version tags found in repository")
+        unmeasured("No version tags found in repository")
     return tags[0]

@@ -377,6 +377,12 @@ jobs:
       # `tests/test_readme_gates.py` compares `run:` blocks only, so it cannot pin an
       # `env:` block the way it pins a command line.
       #
+      # `--rhiza-strict` (#133) and the grep guard overlap on purpose. The flag is what
+      # consumers get: it fails only an *unmeasured* skip (no tags, no doctests, ...), and
+      # running it here is what exercises it against a real repository. The guard is
+      # stricter and stays: this repository holds itself to *no* skips at all, so a
+      # not-applicable skip — a dropped `[project.urls]` table, say — still turns it red.
+      #
       # `-rs` prints skip reasons, which is what the guard reads. With tags present these
       # five modules are 34 passed / 0 skipped, so "no skips" is a bar this repo actually
       # meets rather than an aspiration.
@@ -390,7 +396,8 @@ jobs:
             pytest_rhiza.checks.test_readme_validation \
             pytest_rhiza.checks.test_pyproject \
             pytest_rhiza.checks.test_docstrings \
-            pytest_rhiza.checks.test_release_tags | tee checks.log
+            pytest_rhiza.checks.test_release_tags \
+            --rhiza-strict | tee checks.log
           if grep -q "skipped" checks.log; then
             echo "::error::A self-applied check skipped. A skipped assertion reads as a pass, which is the defect this guard exists to prevent (#34)."
             exit 1

@@ -15,9 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from pytest_rhiza._process import git
+from pytest_rhiza._skips import unmeasured
 
 
 def test_latest_tag_is_reachable_from_a_branch(latest_tag: str, root: Path) -> None:
@@ -35,11 +34,11 @@ def test_latest_tag_is_reachable_from_a_branch(latest_tag: str, root: Path) -> N
     ``git describe`` skips the release for the same reason.
     """
     if git(root, "rev-parse", "--is-shallow-repository").stdout.strip() == "true":
-        pytest.skip("shallow clone — the commit graph is incomplete")
+        unmeasured("shallow clone — the commit graph is incomplete")
 
     commit = git(root, "rev-parse", f"{latest_tag}^{{commit}}")
     if commit.returncode != 0:
-        pytest.skip(f"tagged commit for {latest_tag} is not present locally")
+        unmeasured(f"tagged commit for {latest_tag} is not present locally")
 
     contains = git(root, "branch", "-a", "--contains", commit.stdout.strip(), "--format=%(refname:short)")
     assert contains.stdout.strip(), (

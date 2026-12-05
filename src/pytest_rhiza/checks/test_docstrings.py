@@ -41,6 +41,7 @@ from types import ModuleType
 
 import pytest
 
+from pytest_rhiza._skips import unmeasured
 from pytest_rhiza._source_folder import RHIZA_ENV_PATH, configured_label, doctest_folders, read_rhiza_env
 
 
@@ -500,7 +501,7 @@ def test_doctests(
     if not folders:
         configured = configured_label(values)
         logger.info("No doctest folder exists (looked for: %s) — skipping doctests", configured)
-        pytest.skip(f"No doctest folder found (looked for: {configured})")
+        unmeasured(f"No doctest folder found (looked for: {configured})")
 
     tally = _measure_all(logger, capsys, monkeypatch, folders)
 
@@ -512,4 +513,4 @@ def test_doctests(
 
     if tally.attempted == 0:
         logger.info("No doctests were found in any module — skipping")
-        pytest.skip("No doctests were found in any module")
+        unmeasured("No doctests were found in any module")
