@@ -30,6 +30,7 @@ import pytest
 
 from pytest_rhiza._fences import BASH, bash_usable, classify_bash_blocks
 from pytest_rhiza._process import run
+from pytest_rhiza._skips import unmeasured
 
 
 def _assert_parses(index: int, code: str) -> None:
@@ -94,7 +95,7 @@ class TestReadmeBashFragments:
         settled inline here.
         """
         if not bash_usable():
-            pytest.skip("no working `bash -n` on this platform; README fences unchecked")
+            unmeasured("no working `bash -n` on this platform; README fences unchecked")
 
         blocks = classify_bash_blocks((root / "README.md").read_text(encoding="utf-8"))
         logger.info("Found %d bash code block(s) in README", len(blocks))

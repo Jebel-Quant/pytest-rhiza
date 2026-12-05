@@ -124,6 +124,13 @@ the specific reason; read it before folding one back into a check.
 `_toml` is the exception to that story: it holds one type alias, `TomlTable`, and exists
 so the reason TOML values are `Any` is written once instead of implied at forty call sites.
 
+`_skips` is new rather than deduplicated (#133). It splits skips into *not applicable* (a
+plain `pytest.skip`, always a skip) and *unmeasured* (`unmeasured()`, a failure under
+`--rhiza-strict` / `RHIZA_STRICT`). **A new skip that means "the inputs were missing" must
+use `unmeasured()`**, or strict mode silently stops covering it. This repo's `rhiza-test`
+passes the flag *and* keeps the grep guard: the guard is stricter (no skips of either kind)
+and was kept deliberately, so don't drop it as redundant.
+
 **`_bumpversion` holds test code on purpose, and this is not a layering violation.**
 Besides plain functions it defines `SyncedBumpversionConfig`, a base class carrying six
 `test_*` methods that `checks/test_cargo_toml.py` and `checks/test_go_module.py` subclass

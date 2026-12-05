@@ -211,6 +211,33 @@ release is in flight, the check **skips** rather than fails or passes: nothing w
 and a skip is what a no-skip guard can see. A bump that is not on the default branch yet —
 an open release PR — is quiet, not skipped.
 
+### Strict mode: fail a check that measured nothing
+
+A skipped check reads as a pass, which is how a CI checkout with no tags kept the version
+checks green while judging nothing (#34). Skips here come in two kinds, and the reason
+says which:
+
+- **Unmeasured** — the check could have judged the repository but its inputs were
+  missing: no version tags, a shallow clone, a tagged commit not fetched, a default branch
+  git cannot name, no doctest folder or no doctests in it, no working `bash -n`. The
+  reason starts `unmeasured:`.
+- **Not applicable** — there is nothing to judge: a version inherited from a Cargo
+  workspace or derived from VCS, an optional table such as `[project.urls]` the project
+  does not declare, or a missing manifest that its own existence test already reports.
+
+`--rhiza-strict` turns every *unmeasured* skip into a failure and leaves the others alone.
+`RHIZA_STRICT=1` does the same for a runner that builds the pytest command line itself:
+
+```bash +RHIZA_SKIP
+RHIZA_STRICT=1 uvx rhiza-task rhiza-test
+```
+
+It is off by default, so upgrading pytest-rhiza changes nothing until you opt in. Turn it
+on in CI, and give the checkout the history the checks need — `fetch-depth: 0` on
+`actions/checkout` — or the release-tag checks will fail rather than skip. A repository
+that has never been released has no tags yet and will be red under strict mode until its
+first one; that is the honest answer, since nothing about its version has been checked.
+
 ## Two things that were decided
 
 Version pinning and removing the old `.rhiza/tests/` folder were both open questions
@@ -268,7 +295,7 @@ uv run --group test pytest -ra --cov=src --cov=scripts --cov-report=term-missing
 uv sync --all-extras --all-groups --resolution lowest-direct
 uv run --all-extras --all-groups --resolution lowest-direct pytest -ra
 # rhiza-test
-uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags
+uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags --rhiza-strict
 ```
 
 **This is a copy, and `ci.yml` is still the definition.** Until #58 the block above did not
