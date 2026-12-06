@@ -31,6 +31,7 @@ from __future__ import annotations
 import doctest
 import functools
 import re
+import shutil
 import subprocess  # nosec B404
 from collections.abc import Sequence
 from typing import NamedTuple
@@ -62,7 +63,15 @@ CODE_BLOCK = re.compile(r"```python([^\n]*)\n(.*?)```", re.DOTALL)
 RESULT = re.compile(r"```result\n(.*?)```", re.DOTALL)
 
 # Bash executable used for syntax checking; `bash -n` parses without executing.
-BASH = "bash"
+#
+# Resolved through PATH, as `_process.GIT` is, and never left as a bare name. On Windows,
+# `CreateProcess` searches System32 *before* PATH, so a bare "bash" reaches
+# `C:\Windows\System32\bash.exe`, the WSL launcher, even when a working Git Bash is first
+# on PATH. With no WSL distribution installed that launcher cannot parse anything, so the
+# README check measured nothing on every Windows machine, and `--rhiza-strict` made that
+# red on the Windows leg of the `wheel` job (#143). `shutil.which` honours PATH order,
+# which is the order the consumer chose.
+BASH = shutil.which("bash") or "bash"
 
 # A snippet that is unambiguously valid bash: `:` is the no-op builtin. Used to probe
 # the toolchain rather than the README.
