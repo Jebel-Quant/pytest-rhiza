@@ -122,3 +122,18 @@ reason = "Source modules are deliberately named test_*.py — they are pytest ch
 # suite spawns, which is where the checks actually execute.
 [tool.coverage.run]
 patch = ["subprocess"]
+
+# What makes uv rebuild this package from a local path (#148). The default is
+# `pyproject.toml` alone, so a change under `src/` with the version unchanged reused the
+# previously built wheel. The `wheel` gate then ran the checks from a *stale* build while
+# reporting on the checkout: on #147 it imported a pytest-rhiza without the function that
+# PR added. `--refresh-package` does not help, because it revalidates against these same
+# keys. Every file the wheel ships has to be covered, which `tests/test_wheel_cache_keys.py`
+# pins. The cost is that an editable `uv run` also rebuilds after a source edit, which
+# takes about a second with hatchling.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "src/**/*.py" },
+    { file = "src/**/py.typed" },
+]
