@@ -403,6 +403,41 @@ jobs:
             exit 1
           fi
 
+  wheel:
+    name: Checks from the built package, not the checkout
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # Every other job runs against an editable install, which finds modules in `src`
+    # whether or not the wheel would ship them. Consumers never see `src`: they collect the
+    # checks out of site-packages with `--pyargs`, and that path is the whole interface
+    # (#136). The marker case was found the hard way (#73); this job covers the rest.
+    #
+    # `--with .` builds this package and installs it *non-editable* into an isolated
+    # environment, and `--no-project` keeps the project's own editable install out of it,
+    # so `pytest_rhiza` resolves to site-packages (nothing puts `src` on the path).
+    # `--refresh-package` forces a fresh build, because uv caches a local path's wheel and
+    # `enable-cache` would otherwise let a stale one through. A module left out of the wheel
+    # fails here at plugin load; verified by excluding `_skips.py` from the build.
+    #
+    # The subject is this repository, as in `rhiza-test`, and for the same reason it needs
+    # `fetch-depth: 0`: the tag checks have to have tags, and `--rhiza-strict` makes a
+    # missing tag red rather than a skip.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Run the checks from the built package
+        run: >-
+          uv run --isolated --no-project --refresh-package pytest-rhiza --with .
+          pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject
+          pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict
+
   # One required check for branch protection, rather than a list that has to be edited
   # every time a job is added or renamed. `always()` plus an explicit result scan is the
   # form that actually fails on a skipped or cancelled dependency; a bare `needs:` would
@@ -423,6 +458,7 @@ jobs:
       - lowest-deps
       - license
       - rhiza-test
+      - wheel
 
     steps:
       - name: Assert every gate succeeded
