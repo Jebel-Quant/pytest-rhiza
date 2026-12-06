@@ -269,6 +269,7 @@ what it is.
 | `lowest-deps` | the suite against `--resolution lowest-direct`, testing the version floors |
 | `license` | refuses strong copyleft in the runtime closure |
 | `rhiza-test` | the checks this package ships, against this repository, with tags |
+| `wheel` | the same checks from a freshly built, non-editable install, as consumers get them |
 | `ci-gate` | one required check that fails unless every job above succeeded |
 
 #### Running one by hand
@@ -296,6 +297,8 @@ uv sync --all-extras --all-groups --resolution lowest-direct
 uv run --all-extras --all-groups --resolution lowest-direct pytest -ra
 # rhiza-test
 uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags --rhiza-strict
+# wheel
+uv run --isolated --no-project --refresh-package pytest-rhiza --with . pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict
 ```
 
 **This is a copy, and `ci.yml` is still the definition.** Until #58 the block above did not
