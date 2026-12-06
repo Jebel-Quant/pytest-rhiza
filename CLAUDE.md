@@ -206,6 +206,12 @@ mode (#34) is the one this suite is most careful about.
 
 ## Conventions with teeth
 
+- **`.rhiza/quality.md` is the house-rules charter** for `/rhiza:quality` and
+  `/rhiza:fix`: the gate front door, the deviations already argued through (each with its
+  reason), and what to weight. It doesn't make this repo rhiza-managed; there's no
+  `.rhiza/template.yml`. Add a deviation there, with its reason, when a decision
+  shouldn't be re-proposed.
+
 - **Source modules under `checks/` are named `test_*.py` on purpose** — they are collected
   out of site-packages by name, so that *is* the published interface. Test-layout mirroring
   is therefore opted out of in `[tool.check_test_layout]` with a recorded reason; tests are
