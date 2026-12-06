@@ -94,6 +94,32 @@ def is_unmeasured(error: BaseException) -> bool:
     return isinstance(error, pytest.skip.Exception) and str(error).startswith(PREFIX)
 
 
+def flag_set(environ: Mapping[str, str], name: str) -> bool:
+    """Return whether the environment variable ``name`` holds a truthy value.
+
+    One parser for every on/off switch this package reads from the environment
+    (``RHIZA_STRICT``, ``RHIZA_RELEASE_FLOW``), so they cannot disagree about what "on"
+    means.
+
+    Args:
+        environ: The process environment.
+        name: The variable to read.
+
+    Returns:
+        True for ``1``, ``true``, ``yes`` or ``on``, case-insensitively and with
+        surrounding whitespace ignored; False for anything else, including unset.
+
+    Examples:
+        >>> flag_set({"X": " On "}, "X")
+        True
+        >>> flag_set({"X": "0"}, "X")
+        False
+        >>> flag_set({}, "X")
+        False
+    """
+    return environ.get(name, "").strip().lower() in _TRUTHY
+
+
 def strict_requested(option: bool, environ: Mapping[str, str]) -> bool:
     """Return whether strict mode is on, from the flag or the environment.
 
@@ -125,4 +151,4 @@ def strict_requested(option: bool, environ: Mapping[str, str]) -> bool:
         >>> strict_requested(False, {})
         False
     """
-    return option or environ.get(STRICT_ENV, "").strip().lower() in _TRUTHY
+    return option or flag_set(environ, STRICT_ENV)

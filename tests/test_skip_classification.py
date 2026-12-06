@@ -73,6 +73,13 @@ CLASSIFIED: tuple[Site, ...] = (
         NOT_APPLICABLE,
         "test_the_config_targets_the_version_file reports it",
     ),
+    # The commit-and-tag rule describes /rhiza:release, so it needs that workflow declared (#144).
+    Site(
+        "_bumpversion.py",
+        "require_rhiza_release_flow",
+        NOT_APPLICABLE,
+        "rhiza release workflow not declared: nothing to judge",
+    ),
     # A release in flight with no nameable default branch (#117).
     Site(
         "_release_state.py",

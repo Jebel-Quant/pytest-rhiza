@@ -12,6 +12,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from conftest import RHIZA_MANAGED
+
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
 
@@ -47,16 +49,23 @@ replace = '[package]\\1version = "{new_version}"'
 TOTAL_CHECKS = 18
 
 
-def _crate(**extra: str) -> dict[str, str]:
+def _crate(*, managed: bool = True, **extra: str) -> dict[str, str]:
     """Return the file map for a sound crate, with any extra files merged in.
 
     Args:
+        managed: Whether to include the rhiza pointer, which declares the rhiza release
+            workflow (#144). True by default: the sound subject is a rhiza consumer.
         extra: Additional repository-relative files, overriding the sound ones by name.
 
     Returns:
         The file map to hand to the ``subject`` factory.
     """
-    return {"Cargo.toml": SOUND_CARGO, ".bumpversion.toml": SOUND_BUMPVERSION, **extra}
+    return {
+        "Cargo.toml": SOUND_CARGO,
+        ".bumpversion.toml": SOUND_BUMPVERSION,
+        **(RHIZA_MANAGED if managed else {}),
+        **extra,
+    }
 
 
 class TestSoundSubject:
@@ -274,6 +283,28 @@ class TestBumpversionConfig:
         repo = subject(_crate(**{".bumpversion.toml": config}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
+
+        assert result.returncode != 0
+        assert "must be false: the release flow commits and tags" in result.stdout, result.stdout
+
+    def test_committing_and_tagging_is_fine_without_the_rhiza_release_flow(
+        self, subject: Callable[..., Subject]
+    ) -> None:
+        """Outside rhiza, bump-my-version's own default — commit and tag — is legitimate (#144)."""
+        config = SOUND_BUMPVERSION.replace("commit = false\ntag = false", "commit = true\ntag = true")
+        repo = subject(_crate(managed=False, **{".bumpversion.toml": config}), tag="v1.2.3")
+
+        result = repo.run("test_cargo_toml", args=("--rhiza-strict",), env={"RHIZA_RELEASE_FLOW": ""})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "the rhiza release workflow is not declared" in result.stdout, result.stdout
+
+    def test_the_variable_declares_the_rhiza_release_flow(self, subject: Callable[..., Subject]) -> None:
+        """``RHIZA_RELEASE_FLOW`` switches the rule on for a repo with no rhiza pointer."""
+        config = SOUND_BUMPVERSION.replace("commit = false\ntag = false", "commit = true\ntag = true")
+        repo = subject(_crate(managed=False, **{".bumpversion.toml": config}), tag="v1.2.3")
+
+        result = repo.run("test_cargo_toml", env={"RHIZA_RELEASE_FLOW": "1"})
 
         assert result.returncode != 0
         assert "must be false: the release flow commits and tags" in result.stdout, result.stdout

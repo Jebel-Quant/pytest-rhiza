@@ -151,6 +151,14 @@ these reasons. Don't re-propose it without answering them.
 
 Some of them encode non-obvious decisions:
 
+- `_bumpversion.require_rhiza_release_flow` gates the "`commit`/`tag` must be false" rule
+  (#144). That rule describes `/rhiza:release`, not bumpversion, whose own default is to
+  commit and tag, so it applies only where the workflow is **declared**: by
+  `.rhiza/template.yml`, or by `RHIZA_RELEASE_FLOW`. It is never inferred from the config
+  being judged, which would let a repo opt out by breaking the rule. This repo has no
+  pointer, so its `rhiza-test` declares the variable in `ci.yml` and `GATE_ENV`; drop it
+  and the grep guard fails on the resulting skip.
+
 - `_process` gives every child process an explicit timeout. `pytest-timeout` cannot do this
   job: it takes its bound from the **consumer's** ini setting, and nothing here sets a
   default — this repo's own `timeout = 60` is exactly why the gap was invisible (#44).
