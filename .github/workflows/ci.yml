@@ -404,9 +404,18 @@ jobs:
           fi
 
   wheel:
-    name: Checks from the built package, not the checkout
-    runs-on: ubuntu-latest
+    name: Checks from the built package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # All three, because this is the path a consumer takes and path handling under
+        # `--pyargs` is where platforms have differed before (#23). `test` already covers
+        # the three OSes, but from an editable install; this is the installed package on
+        # each of them (#143). One Python: the wheel is pure, so the interpreter matrix
+        # `test` runs would buy nothing here.
+        os: [ubuntu-latest, macos-latest, windows-latest]
 
     # Every other job runs against an editable install, which finds modules in `src`
     # whether or not the wheel would ship them. Consumers never see `src`: they collect the
