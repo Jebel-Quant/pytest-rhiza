@@ -441,7 +441,13 @@ jobs:
         with:
           enable-cache: true
 
+      # Git Bash, not the platform default (pwsh on Windows). It puts Git's own `bash`
+      # first on PATH, which `_fences.BASH` resolves through, so the README check has a
+      # working `bash -n` to measure with. Under pwsh the first `bash` is System32's WSL
+      # launcher, which cannot parse anything, and `--rhiza-strict` rightly fails the
+      # unmeasured check (#143). The same command on ubuntu and macOS is unaffected.
       - name: Run the checks from the built package
+        shell: bash
         run: >-
           uv run --isolated --no-project --refresh-package pytest-rhiza --with .
           pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject
