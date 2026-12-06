@@ -117,6 +117,15 @@ text, so a mismatch can only be reported as a line of that joined text. That is 
 examples should be transcripts. A README with neither shape passes both checks, with no
 skip: having nothing to run is not a defect.
 
+Every child process the checks start has its own time limit, whatever the consumer's
+`pytest-timeout` setting. There are two budgets. `RHIZA_EXECUTE_TIMEOUT` (default 120s)
+covers processes that *execute* documentation, as above. `RHIZA_INSPECT_TIMEOUT`
+(default 30s) covers processes that only *inspect*: the git queries behind the tag and
+release checks, `bash -n` on each bash fence, and the probe for a usable bash. Raise it
+if git is slow on your runner, for example a very large repository. Either variable
+takes a whole number of seconds. A value that is not a positive integer falls back to
+the default, so a typo cannot remove the limit.
+
 ### Which repository is "root"
 
 The one deliberate behaviour change from the synced suite. `.rhiza/tests/conftest.py`
