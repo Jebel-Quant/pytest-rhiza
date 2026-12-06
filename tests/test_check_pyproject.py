@@ -18,6 +18,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import pytest
+from conftest import RHIZA_MANAGED
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -66,7 +67,7 @@ class TestSoundSubject:
 
     def test_a_complete_manifest_passes_every_check(self, subject: Callable[..., Subject]) -> None:
         """The reference case: nothing skipped, nothing failed."""
-        repo = subject({"pyproject.toml": SOUND_PYPROJECT, "README.md": "# Demo\n"}, tag="v1.2.3")
+        repo = subject({"pyproject.toml": SOUND_PYPROJECT, "README.md": "# Demo\n", **RHIZA_MANAGED}, tag="v1.2.3")
 
         result = repo.run("test_pyproject")
 
@@ -163,7 +164,7 @@ class TestOptionalTablesSkipRatherThanFail:
         commit = false
         tag = false
         """
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
+        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
 
         result = repo.run("test_pyproject")
 
@@ -266,7 +267,7 @@ class TestBumpversionDiscovery:
         bumpversion table in pyproject.toml is genuinely still the one that runs.
         """
         repo = subject(
-            {"pyproject.toml": SOUND_PYPROJECT, ".bumpversion.toml": "this is not = = toml\n"},
+            {"pyproject.toml": SOUND_PYPROJECT, ".bumpversion.toml": "this is not = = toml\n", **RHIZA_MANAGED},
             tag="v1.2.3",
         )
 
@@ -291,12 +292,46 @@ class TestBumpversionDiscovery:
     def test_committing_and_tagging_from_the_bump_is_reported(self, subject: Callable[..., Subject]) -> None:
         """``/rhiza:release`` owns both, so a config doing them adds a duplicate tag."""
         manifest = SOUND_PYPROJECT.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
+        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
 
         result = repo.run("test_pyproject")
 
         assert result.returncode != 0
         assert "must be false: the release flow commits and tags" in result.stdout, result.stdout
+
+    def test_committing_and_tagging_is_fine_without_the_rhiza_release_flow(
+        self, subject: Callable[..., Subject]
+    ) -> None:
+        """Outside rhiza, bump-my-version's own default — commit and tag — is legitimate (#144).
+
+        A *not applicable* skip, so it stays green under ``--rhiza-strict`` too.
+        """
+        manifest = SOUND_PYPROJECT.replace("commit = false\ntag = false", "commit = true\ntag = true")
+        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
+
+        result = repo.run("test_pyproject", args=("--rhiza-strict",), env={"RHIZA_RELEASE_FLOW": ""})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "the rhiza release workflow is not declared" in result.stdout, result.stdout
+
+    def test_the_variable_declares_the_rhiza_release_flow(self, subject: Callable[..., Subject]) -> None:
+        """``RHIZA_RELEASE_FLOW`` switches the rule on for a repo with no rhiza pointer."""
+        manifest = SOUND_PYPROJECT.replace("commit = false\ntag = false", "commit = true\ntag = true")
+        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
+
+        result = repo.run("test_pyproject", env={"RHIZA_RELEASE_FLOW": "yes"})
+
+        assert result.returncode != 0
+        assert "must be false: the release flow commits and tags" in result.stdout, result.stdout
+
+    def test_a_false_variable_does_not_declare_it(self, subject: Callable[..., Subject]) -> None:
+        """``0`` is off, the same as ``RHIZA_STRICT``: one parser for every switch."""
+        manifest = SOUND_PYPROJECT.replace("commit = false\ntag = false", "commit = true\ntag = true")
+        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
+
+        result = repo.run("test_pyproject", env={"RHIZA_RELEASE_FLOW": "0"})
+
+        assert result.returncode == 0, result.stdout + result.stderr
 
     def test_a_dynamic_version_skips_the_bump_assertions(self, subject: Callable[..., Subject]) -> None:
         """With no written version there is no location to bump, so there is nothing to assert.
@@ -306,7 +341,7 @@ class TestBumpversionDiscovery:
         rather than judging a string that does not exist.
         """
         manifest = SOUND_PYPROJECT.replace('version = "1.2.3"', 'dynamic = ["version"]')
-        repo = subject({"pyproject.toml": manifest, "README.md": "# Demo\n"}, tag="v1.2.3")
+        repo = subject({"pyproject.toml": manifest, "README.md": "# Demo\n", **RHIZA_MANAGED}, tag="v1.2.3")
 
         result = repo.run("test_pyproject")
 

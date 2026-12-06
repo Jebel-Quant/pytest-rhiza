@@ -37,6 +37,12 @@ pytest_plugins = ["pytester"]
 
 _GIT = shutil.which("git") or "/usr/bin/git"
 
+# The rhiza pointer, as a subject file. Its presence declares the rhiza release workflow,
+# which is what switches on the "bumpversion must not commit or tag" rule (#144). The sound
+# subjects model rhiza consumers and carry it; a test about a repository that does *not*
+# release with /rhiza:release leaves it out. The contents are never read.
+RHIZA_MANAGED: dict[str, str] = {".rhiza/template.yml": "repository: jebel-quant/rhiza\n"}
+
 
 class Subject:
     """A throwaway repository the installed checks are run against.

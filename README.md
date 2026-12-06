@@ -247,6 +247,30 @@ on in CI, and give the checkout the history the checks need — `fetch-depth: 0`
 that has never been released has no tags yet and will be red under strict mode until its
 first one; that is the honest answer, since nothing about its version has been checked.
 
+### Using it without rhiza
+
+The checks don't need rhiza: the plugin depends on `pytest`, `pytest-timeout` and
+`packaging`, and nothing else. Name the check modules on the command line as above and
+point `--rhiza-root` at the repository.
+
+**One rule describes rhiza's release workflow itself** (#144). Each bumpversion check
+(`test_pyproject`, and `TestBumpversionConfig` in `test_cargo_toml` and `test_go_module`)
+has an assertion that `commit` and `tag` are `false`. `/rhiza:release` folds the changelog
+into the bump commit and tags it itself, so a bump that also commits and tags would add a
+second commit and a duplicate tag. bump-my-version's own default is the opposite, so that
+assertion applies only when the repository declares the rhiza release workflow, by either:
+
+- `.rhiza/template.yml`, which every rhiza-managed repository has, or
+- `RHIZA_RELEASE_FLOW=1` (also `true`, `yes` or `on`), for a repository that releases with
+  `/rhiza:release` without being rhiza-managed. This repository is one.
+
+Without either, the assertion skips as *not applicable*, which `--rhiza-strict` leaves
+alone. Two other version-check behaviours are shaped by the same two-phase release: the
+declared version may be *ahead* of the newest tag, and only for
+`RHIZA_RELEASE_GRACE_DAYS` (above). Both are sound for any workflow that bumps before it
+tags. A workflow that tags in the same step as the bump never shows the gap, so neither
+ever fires there.
+
 ## Two things that were decided
 
 Version pinning and removing the old `.rhiza/tests/` folder were both open questions

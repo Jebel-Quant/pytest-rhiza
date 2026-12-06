@@ -53,6 +53,7 @@ from pytest_rhiza._bumpversion import (
     assert_release_flow_owns_the_commit_and_the_tag,
     discovered_configs,
     legacy_config_hint,
+    require_rhiza_release_flow,
     shadowing_configs,
 )
 from pytest_rhiza._release_state import assert_release_not_stalled
@@ -375,11 +376,16 @@ class TestBumpversionConfigIsDiscoverable:
             f"[project].version natively."
         )
 
-    def test_the_release_flow_owns_the_commit_and_the_tag(self, pyproject: TomlTable) -> None:
-        """``/rhiza:release`` folds the changelog into the bump commit and tags it itself."""
+    def test_the_release_flow_owns_the_commit_and_the_tag(self, pyproject: TomlTable, root: Path) -> None:
+        """``/rhiza:release`` folds the changelog into the bump commit and tags it itself.
+
+        Only where that workflow is declared (#144) — by ``.rhiza/template.yml`` or
+        ``RHIZA_RELEASE_FLOW`` — because bump-my-version's own default is to commit and tag.
+        """
         section = pyproject.get("tool", {}).get("bumpversion")
         if not isinstance(section, dict):
             pytest.skip("no [tool.bumpversion] table — reported by test_a_discoverable_config_exists")
+        require_rhiza_release_flow(root)
         assert_release_flow_owns_the_commit_and_the_tag(section)
 
 

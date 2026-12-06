@@ -389,6 +389,10 @@ jobs:
       - name: Run this package's checks against this repository
         env:
           RHIZA_DOCTEST_FOLDERS: "src scripts"
+          # This repo releases with /rhiza:release but is not rhiza-managed, so it has no
+          # `.rhiza/template.yml` to declare that. Without this the commit-and-tag rule
+          # would skip here as not applicable (#144), and the grep guard below would fail.
+          RHIZA_RELEASE_FLOW: "1"
         run: |
           set -o pipefail
           uv run --group test pytest -ra -rs --pyargs \

@@ -80,7 +80,7 @@ RESTORE_COMMAND = "uv sync --frozen"
 SKIP_GUARD = frozenset({"rhiza-test"})
 
 #: Environment a gate's CI job sets, applied here too so a local run means what CI's does
-#: (#81). Only ``rhiza-test`` needs any: its doctest sweep resolves which folders to walk
+#: (#81). Only ``rhiza-test`` needs any. Its doctest sweep resolves which folders to walk
 #: from ``RHIZA_DOCTEST_FOLDERS``, whose own fallback is ``src`` alone — a strictly smaller
 #: tree than the three gates that already name ``scripts`` (``ty``/``mypy`` in #66,
 #: ``--cov=scripts`` in #69, and interrogate's path list). Left unset, a doctest written
@@ -93,7 +93,9 @@ SKIP_GUARD = frozenset({"rhiza-test"})
 #: ``ci.yml`` — because ``tests/test_readme_gates.py`` compares ``run:`` blocks only, so an
 #: ``env:`` block is invisible to the pin that would otherwise keep the two in step.
 GATE_ENV: dict[str, dict[str, str]] = {
-    "rhiza-test": {"RHIZA_DOCTEST_FOLDERS": "src scripts"},
+    # RHIZA_RELEASE_FLOW (#144): this repo releases with /rhiza:release without being
+    # rhiza-managed, so it declares that workflow here instead of by a `.rhiza/template.yml`.
+    "rhiza-test": {"RHIZA_DOCTEST_FOLDERS": "src scripts", "RHIZA_RELEASE_FLOW": "1"},
 }
 
 #: Gates whose documented command line is scoped by **git** rather than by the filesystem,

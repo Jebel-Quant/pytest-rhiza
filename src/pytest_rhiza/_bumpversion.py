@@ -42,11 +42,14 @@ Security Notes:
 
 from __future__ import annotations
 
+import os
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 
 import pytest
 
+from pytest_rhiza._skips import flag_set
 from pytest_rhiza._toml import TomlTable
 
 # The only filenames bump-my-version auto-discovers (#1453). Rust and Go projects own
@@ -230,6 +233,63 @@ def bumpversion_table(path: Path) -> TomlTable:
     return table if isinstance(table, dict) else {}
 
 
+RHIZA_POINTER = Path(".rhiza") / "template.yml"
+"""The file every rhiza-managed repository carries, at every template version and in every
+language. Its presence declares the rhiza release workflow (#144)."""
+
+RELEASE_FLOW_ENV = "RHIZA_RELEASE_FLOW"
+"""Declares the rhiza release workflow for a repository that releases with
+``/rhiza:release`` without being rhiza-managed, and so has no :data:`RHIZA_POINTER`."""
+
+
+def declares_rhiza_release_flow(root: Path, environ: Mapping[str, str]) -> bool:
+    """Return whether ``root`` declares that it releases with ``/rhiza:release``.
+
+    The commit-and-tag rule below is a fact about that workflow, not about bumpversion: a
+    repository that uses bump-my-version the ordinary way lets it commit and tag. So the
+    rule applies only where the workflow is *declared* (#144) — by the rhiza pointer, or
+    by :data:`RELEASE_FLOW_ENV` — and never inferred from the config it is judging, which
+    would let a repository opt out by breaking the rule.
+
+    Args:
+        root: Repository root.
+        environ: The process environment.
+
+    Returns:
+        True when :data:`RHIZA_POINTER` exists under ``root`` or the variable is truthy.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     repo = Path(tmp)
+        ...     before = declares_rhiza_release_flow(repo, {})
+        ...     by_variable = declares_rhiza_release_flow(repo, {"RHIZA_RELEASE_FLOW": "1"})
+        ...     (repo / ".rhiza").mkdir()
+        ...     _ = (repo / ".rhiza" / "template.yml").write_text("template: x")
+        ...     by_pointer = declares_rhiza_release_flow(repo, {})
+        >>> before, by_variable, by_pointer
+        (False, True, True)
+    """
+    return (root / RHIZA_POINTER).is_file() or flag_set(environ, RELEASE_FLOW_ENV)
+
+
+def require_rhiza_release_flow(root: Path) -> None:
+    """Skip the calling check unless ``root`` declares the rhiza release workflow.
+
+    A *not applicable* skip, never an unmeasured one: a repository that does not release
+    with ``/rhiza:release`` has nothing for the rule to judge, and ``--rhiza-strict`` must
+    leave it alone.
+
+    Args:
+        root: Repository root.
+    """
+    if not declares_rhiza_release_flow(root, os.environ):
+        pytest.skip(
+            f"the rhiza release workflow is not declared (no {RHIZA_POINTER.as_posix()}, "
+            f"{RELEASE_FLOW_ENV} unset) — bumpversion may commit and tag"
+        )
+
+
 def assert_release_flow_owns_the_commit_and_the_tag(table: TomlTable) -> None:
     """Assert the config leaves committing and tagging to ``/rhiza:release``.
 
@@ -379,6 +439,10 @@ class SyncedBumpversionConfig:
                 f"the {self.version_file_label} entry's search {search!r} {self.unanchored_complaint}"
             )
 
-    def test_the_release_flow_owns_the_commit_and_the_tag(self, bumpversion: TomlTable) -> None:
-        """``/rhiza:release`` folds the changelog into the bump commit and tags it itself."""
+    def test_the_release_flow_owns_the_commit_and_the_tag(self, bumpversion: TomlTable, root: Path) -> None:
+        """``/rhiza:release`` folds the changelog into the bump commit and tags it itself.
+
+        Only where that workflow is declared (#144); see :func:`declares_rhiza_release_flow`.
+        """
+        require_rhiza_release_flow(root)
         assert_release_flow_owns_the_commit_and_the_tag(bumpversion)
