@@ -43,6 +43,7 @@ from scripts.gates import (
     DESTRUCTIVE,
     GATE_ENV,
     GIT_SCOPED,
+    RESTORE_COMMAND,
     GatesError,
     documented_gates,
     main,
@@ -126,15 +127,38 @@ def _script(body: str) -> str:
 
 
 @pytest.fixture
-def stub_restore(monkeypatch: pytest.MonkeyPatch) -> str:
+def lockfile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the runner's :data:`~scripts.gates.LOCKFILE` at a throwaway copy.
+
+    The restore writes the snapshot back unconditionally (#137), so a test exercising it
+    against the real ``uv.lock`` would be writing into this repository's working tree.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Used to repoint the module-level ``LOCKFILE``.
+
+    Returns:
+        The stand-in lockfile, holding known bytes.
+    """
+    path = tmp_path / "uv.lock"
+    path.write_bytes(b"version = 1\nrevision = 5\n")
+    monkeypatch.setattr("scripts.gates.LOCKFILE", path)
+    return path
+
+
+@pytest.fixture
+def stub_restore(monkeypatch: pytest.MonkeyPatch, lockfile: Path) -> str:
     """Replace the post-destructive ``uv sync`` with a harmless marker-printing script.
 
     The restore added in #71 has to be exercised through the real code path rather than
-    asserted from the source, but a suite that genuinely re-resolved ``uv.lock`` would be
-    slow and would rewrite the working tree — the very thing the restore exists to undo.
+    asserted from the source, but a suite that genuinely re-synced the environment would be
+    slow and would touch the working tree — the very thing the restore exists to undo.
+    Depends on :func:`lockfile`, so the snapshot is taken and written back in a temporary
+    directory.
 
     Args:
         monkeypatch: Used to repoint the module-level ``RESTORE_COMMAND``.
+        lockfile: The stand-in lockfile, requested for its redirect.
 
     Returns:
         The marker the stub prints, for the caller to assert on.
@@ -142,6 +166,18 @@ def stub_restore(monkeypatch: pytest.MonkeyPatch) -> str:
     marker = "RESTORED"
     monkeypatch.setattr("scripts.gates.RESTORE_COMMAND", _script(f"print('{marker}')"))
     return marker
+
+
+def _rewrite(path: Path) -> str:
+    """Return a command line that rewrites ``path``, as ``uv sync --resolution`` would.
+
+    Args:
+        path: The lockfile to overwrite.
+
+    Returns:
+        A command line for :func:`scripts.gates.run_gate`.
+    """
+    return _script(f"import pathlib; pathlib.Path(r'{path}').write_text('revision = 3')")
 
 
 class TestTheFenceParser:
@@ -329,6 +365,51 @@ class TestRestoringTheWorkingTree:
         """
         assert run_gate("lowest-deps", [_script("raise SystemExit(1)")]) is False
         assert stub_restore in capsys.readouterr().out
+
+    def test_the_lock_is_byte_identical_after_a_green_run(self, lockfile: Path, stub_restore: str) -> None:
+        """The #137 property: whatever the gate did to ``uv.lock``, the original comes back."""
+        before = lockfile.read_bytes()
+
+        assert run_gate("lowest-deps", [_rewrite(lockfile)]) is True
+        assert lockfile.read_bytes() == before
+
+    def test_the_lock_is_byte_identical_after_a_red_run(self, lockfile: Path, stub_restore: str) -> None:
+        """A gate that rewrites the lock and *then* fails is the case a contributor debugs."""
+        before = lockfile.read_bytes()
+
+        assert run_gate("lowest-deps", [_rewrite(lockfile), _script("raise SystemExit(1)")]) is False
+        assert lockfile.read_bytes() == before
+
+    def test_the_lock_is_byte_identical_after_an_interrupted_run(
+        self, lockfile: Path, stub_restore: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Ctrl-C mid-gate still runs the ``finally``, and so still restores the lock."""
+        before = lockfile.read_bytes()
+        calls: list[str] = []
+
+        def interrupt_the_gate(command: str, **_kwargs: object) -> tuple[int, str]:
+            """Damage the lock and interrupt on the gate's command; let the restore through."""
+            calls.append(command)
+            if len(calls) == 1:
+                lockfile.write_text("revision = 3")
+                raise KeyboardInterrupt
+            return 0, ""
+
+        monkeypatch.setattr("scripts.gates._run", interrupt_the_gate)
+        with pytest.raises(KeyboardInterrupt):
+            run_gate("lowest-deps", ["uv sync --resolution lowest-direct"])
+
+        assert lockfile.read_bytes() == before
+        assert len(calls) == 2, "the restore command must still run after the interrupt"
+
+    def test_the_restore_cannot_re_resolve(self) -> None:
+        """The command run after the write-back must install from the lock, never resolve.
+
+        A plain ``uv sync`` re-resolved ``uv.lock`` to newer versions while #134 was being
+        built. ``--frozen`` (or ``--locked``) is what forbids that.
+        """
+        assert RESTORE_COMMAND.split()[:2] == ["uv", "sync"]
+        assert {"--frozen", "--locked"} & set(RESTORE_COMMAND.split())
 
     def test_a_harmless_gate_is_not_followed_by_a_restore(
         self, capsys: pytest.CaptureFixture[str], stub_restore: str

@@ -57,13 +57,21 @@ _FENCE = re.compile(r"#### Running one by hand\n+```bash\n(.*?)```", re.DOTALL)
 #: they do to it. The README says the same thing in prose; naming one on the command line
 #: is the opt-in.
 DESTRUCTIVE: dict[str, str] = {
-    "lowest-deps": "rewrites uv.lock's resolution — restored with `uv sync` when the gate finishes",
+    "lowest-deps": "rewrites uv.lock's resolution — put back byte for byte when the gate finishes",
 }
 
-#: Run after a gate in :data:`DESTRUCTIVE` to put the working tree back (#71). Running the
-#: README's command line by hand still needs this done by hand; doing it here is what makes
-#: the destructive gate repeat-safe, so that even ``--all`` leaves ``git status`` clean.
-RESTORE_COMMAND = "uv sync"
+#: The file a gate in :data:`DESTRUCTIVE` rewrites. Its bytes are read before the gate runs
+#: and written back afterwards (#137), so the restore never depends on a resolver.
+LOCKFILE = ROOT / "uv.lock"
+
+#: Run after :data:`LOCKFILE` is written back, to bring the environment in line with it
+#: (#71). ``--frozen`` is the point (#137): a plain ``uv sync`` is free to *re-resolve*, and
+#: did — while #134 was being built it moved coverage 7.15.4 → 7.18.0 and the lock's
+#: ``revision`` 5 → 3, so the "restore" left ``uv.lock`` modified. ``--frozen`` installs
+#: exactly what the lock says and never writes it. Running the README's command line by
+#: hand still needs this done by hand; doing it here is what makes the destructive gate
+#: repeat-safe, so that even ``--all`` leaves ``git status`` clean.
+RESTORE_COMMAND = "uv sync --frozen"
 
 #: Gates whose CI job wraps the documented command in the #34 skip guard. Declared rather
 #: than inferred, so it sits in a diff a reviewer sees — the same reasoning as the
@@ -252,10 +260,12 @@ def _untracked_pass(name: str, commands: list[str]) -> list[str]:
 def run_gate(name: str, commands: list[str]) -> bool:
     """Run every command of one gate, in order, stopping at the first failure.
 
-    A gate in :data:`DESTRUCTIVE` is followed by :data:`RESTORE_COMMAND`, in a ``finally``
-    so that a gate which fails — or one interrupted part-way — restores the working tree as
-    well (#71). That is the difference between a gate which perturbs the tree while it runs
-    and one which leaves it perturbed.
+    A gate in :data:`DESTRUCTIVE` has :data:`LOCKFILE` snapshotted before it runs. In a
+    ``finally``, so that a gate which fails — or one interrupted part-way — restores the
+    working tree as well (#71), the snapshot is written back and :data:`RESTORE_COMMAND`
+    re-syncs the environment from it. That is the difference between a gate which perturbs
+    the tree while it runs and one which leaves it perturbed. The lock is restored from its
+    own bytes rather than from git, so an uncommitted lock edit survives the run too (#137).
 
     Args:
         name: The gate name, which selects the guard in :data:`SKIP_GUARD`, the restore
@@ -273,6 +283,7 @@ def run_gate(name: str, commands: list[str]) -> bool:
             f"\033[33mnote\033[0m: {name} is scoped by git, so untracked files get a second "
             f"pass (#89). Add a genuinely disposable file to .gitignore to exclude it."
         )
+    snapshot = LOCKFILE.read_bytes() if name in DESTRUCTIVE and LOCKFILE.exists() else None
     try:
         for command in [*commands, *extra]:
             print(f"\n\033[1m→ {name}\033[0m: {command}", flush=True)
@@ -285,6 +296,8 @@ def run_gate(name: str, commands: list[str]) -> bool:
         return True
     finally:
         if name in DESTRUCTIVE:
+            if snapshot is not None:
+                LOCKFILE.write_bytes(snapshot)
             print(f"\n\033[1m→ {name}\033[0m: {RESTORE_COMMAND}  [restoring the working tree]", flush=True)
             _run(RESTORE_COMMAND, capture=False)
 

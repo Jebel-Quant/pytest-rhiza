@@ -310,7 +310,8 @@ block. A threshold edited in `ci.yml` and not here fails the suite, which is wha
 of the two homes authoritative rather than merely first.
 
 Two deliberate gaps. `lowest-deps` rewrites `uv.lock`'s resolution in your working tree —
-run `uv sync` afterwards to get back. And `rhiza-test`'s line stops at the pytest
+run `git restore uv.lock` and then `uv sync --frozen` afterwards to get back. A plain
+`uv sync` may re-resolve instead of restoring (#137). And `rhiza-test`'s line stops at the pytest
 invocation: CI wraps it in a `grep` guard that fails the job if any check *skips* (#34),
 which is a property of the pipeline rather than of the gate.
 
@@ -330,9 +331,9 @@ its own way, that test would pin a parse of the README that nothing actually exe
 
 It also closes the two gaps above, which is most of why it is worth having. `lowest-deps` is
 excluded from a bare run and needs naming (or `--all`), because rewriting your lockfile
-should be something you asked for — and when the gate finishes the runner re-syncs the lock
-for you, in a `finally`, so a failing or interrupted run recovers too and even `--all` leaves
-`git status` clean (#71). And `rhiza-test` carries the `grep` guard, so a local pass means
+should be something you asked for — and when the gate finishes the runner writes the lock's
+pre-run bytes back and re-syncs with `--frozen`, in a `finally`, so a failing or interrupted
+run recovers too and even `--all` leaves `git status` clean (#71, #137). And `rhiza-test` carries the `grep` guard, so a local pass means
 what CI's does instead of going green on `32 passed, 2 skipped`.
 
 `lint` gets a second pass over anything git neither tracks nor ignores (#89). Its
