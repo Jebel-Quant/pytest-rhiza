@@ -452,6 +452,11 @@ jobs:
       # unmeasured check (#143). The same command on ubuntu and macOS is unaffected.
       - name: Run the checks from the built package
         shell: bash
+        # Declares the rhiza release workflow, as `rhiza-test` does (#144). Without it the
+        # commit-and-tag check skips here as not applicable, and this job covers one check
+        # fewer from the installed package than `rhiza-test` covers from the checkout.
+        env:
+          RHIZA_RELEASE_FLOW: "1"
         run: >-
           uv run --isolated --no-project --refresh-package pytest-rhiza --with .
           pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject
