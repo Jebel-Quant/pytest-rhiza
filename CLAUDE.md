@@ -63,9 +63,12 @@ Two gates have side effects worth knowing before running them:
 
 - `lowest-deps` (`uv sync --resolution lowest-direct`) **rewrites `uv.lock`'s resolution in
   your working tree**. The runner excludes it from a bare run for that reason; naming it (or
-  `--all`) is the opt-in. Since #71 it also re-syncs the lock in a `finally` once the gate
-  finishes, so a red or interrupted run recovers too — run the bare command line by hand and
-  the manual `uv sync` is still yours to remember.
+  `--all`) is the opt-in. Since #71 it restores the tree in a `finally` once the gate
+  finishes, so a red or interrupted run recovers too. Since #137 that restore writes back
+  the lock's own pre-run bytes and then runs `uv sync --frozen`: a plain `uv sync` is free
+  to re-resolve, and did, leaving `uv.lock` rewritten after a "restore". Run the bare
+  command line by hand and `git restore uv.lock` then `uv sync --frozen` is still yours to
+  remember.
 - `rhiza-test` runs this package's own checks against this repository. CI wraps the pytest
   call in a `grep` guard that fails the job if any check *skips*, and checks out with
   `fetch-depth: 0` so the tag-comparing assertions have tags to compare (#34). The README's
