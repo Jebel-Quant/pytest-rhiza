@@ -16,6 +16,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 # Deliberately three small runtime dependencies and no more, which is the argument for a
 # dedicated distribution: folding the checks into `rhiza` would drag jinja2, typer and rich
