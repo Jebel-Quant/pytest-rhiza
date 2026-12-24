@@ -20,8 +20,8 @@ the reason attached.
 
 from __future__ import annotations
 
-from typing import Any, TypeAlias
+from typing import Any
 
 #: A parsed TOML table: ``str`` keys, heterogeneous values. See the module docstring for
 #: why the values are ``Any`` by nature rather than by omission.
-TomlTable: TypeAlias = dict[str, Any]
+type TomlTable = dict[str, Any]
