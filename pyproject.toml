@@ -5,14 +5,13 @@ name = "pytest-rhiza"
 version = "0.8.0"
 description = "The rhiza repository checks, as a pytest plugin instead of a synced test folder"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [{ name = "Jebel Quant Research" }]
 keywords = ["pytest", "rhiza", "template", "repository-checks"]
 classifiers = [
     "Framework :: Pytest",
     "Intended Audience :: Developers",
     "Topic :: Software Development :: Testing",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",

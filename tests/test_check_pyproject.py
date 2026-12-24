@@ -32,10 +32,10 @@ name = "demo"
 version = "1.2.3"
 description = "A demonstration project"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "MIT"
 authors = [{ name = "Demo Author" }]
-classifiers = ["Programming Language :: Python :: 3.11"]
+classifiers = ["Programming Language :: Python :: 3.12"]
 
 [project.urls]
 Homepage = "https://example.com/demo"
@@ -128,7 +128,7 @@ class TestRequiredFields:
         manifest = (
             SOUND_PYPROJECT.replace('name = "demo"', 'name = "   "')
             .replace('description = "A demonstration project"', 'description = "  "')
-            .replace('requires-python = ">=3.11"', 'requires-python = " "')
+            .replace('requires-python = ">=3.12"', 'requires-python = " "')
             .replace('authors = [{ name = "Demo Author" }]', 'authors = [{ email = "nobody@example.com" }]')
         )
         repo = subject({"pyproject.toml": manifest})
@@ -156,7 +156,7 @@ class TestOptionalTablesSkipRatherThanFail:
         version = "1.2.3"
         description = "A demonstration project"
         readme = "README.md"
-        requires-python = ">=3.11"
+        requires-python = ">=3.12"
         license = "MIT"
         authors = [{ name = "Demo Author" }]
 
@@ -187,8 +187,8 @@ class TestOptionalTablesSkipRatherThanFail:
     def test_a_deprecated_license_classifier_is_rejected(self, subject: Callable[..., Subject]) -> None:
         """PyPI deprecated the trove classifiers in favour of the SPDX expression."""
         manifest = SOUND_PYPROJECT.replace(
-            'classifiers = ["Programming Language :: Python :: 3.11"]',
-            'classifiers = ["Programming Language :: Python :: 3.11", "License :: OSI Approved :: MIT License"]',
+            'classifiers = ["Programming Language :: Python :: 3.12"]',
+            'classifiers = ["Programming Language :: Python :: 3.12", "License :: OSI Approved :: MIT License"]',
         )
         repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
 
