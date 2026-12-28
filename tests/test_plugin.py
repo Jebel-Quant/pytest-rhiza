@@ -26,6 +26,34 @@ def _git(cwd: Path, *args: str) -> None:
     subprocess.run([_GIT, *args], cwd=cwd, check=True, capture_output=True)  # nosec B603
 
 
+def _assert_latest_tag(pytester: pytest.Pytester, tags: tuple[str, ...], expected: str) -> None:
+    """Tag a throwaway repository and assert which tag ``latest_tag`` reports.
+
+    Args:
+        pytester: The inner pytest run, whose directory becomes the repository.
+        tags: Tags to place on its only commit.
+        expected: The tag the fixture must return.
+    """
+    repo = pytester.path
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "test")
+    (repo / "seed.txt").write_text("seed\n", encoding="utf-8")
+    _git(repo, "add", "seed.txt")
+    _git(repo, "commit", "-q", "-m", "seed")
+    for tag in tags:
+        _git(repo, "tag", tag)
+
+    pytester.makeini("[pytest]\n")
+    pytester.makepyfile(
+        test_tag=f"""
+        def test_newest(latest_tag):
+            assert latest_tag == {expected!r}
+        """
+    )
+    pytester.runpytest().assert_outcomes(passed=1)
+
+
 class TestRootResolution:
     """``root`` must name the project under test, never the installed package."""
 
@@ -90,21 +118,16 @@ class TestLatestTag:
 
     def test_reports_the_newest_tag_by_version_order(self, pytester: pytest.Pytester) -> None:
         """v0.10.0 beats v0.9.0 — version order, not the lexicographic order git defaults to."""
-        repo = pytester.path
-        _git(repo, "init", "-q")
-        _git(repo, "config", "user.email", "test@example.com")
-        _git(repo, "config", "user.name", "test")
-        (repo / "seed.txt").write_text("seed\n", encoding="utf-8")
-        _git(repo, "add", "seed.txt")
-        _git(repo, "commit", "-q", "-m", "seed")
-        for tag in ("v0.9.0", "v0.10.0", "v0.2.0"):
-            _git(repo, "tag", tag)
+        _assert_latest_tag(pytester, ("v0.9.0", "v0.10.0", "v0.2.0"), "v0.10.0")
 
-        pytester.makeini("[pytest]\n")
-        pytester.makepyfile(
-            test_tag="""
-            def test_newest(latest_tag):
-                assert latest_tag == "v0.10.0"
-            """
-        )
-        pytester.runpytest().assert_outcomes(passed=1)
+    def test_a_final_release_beats_its_own_pre_release(self, pytester: pytest.Pytester) -> None:
+        """Git sorts v1.0.0-rc1 above v1.0.0, which reported a completed release as stalled (#157)."""
+        _assert_latest_tag(pytester, ("v1.0.0-rc1", "v1.0.0"), "v1.0.0")
+
+    def test_a_tag_that_is_not_a_version_is_ignored_beside_one_that_is(self, pytester: pytest.Pytester) -> None:
+        """``v*`` also matches ``vendor-sync``, which git sorts above every version (#157)."""
+        _assert_latest_tag(pytester, ("v1.0.0", "vendor-sync"), "v1.0.0")
+
+    def test_a_malformed_tag_is_still_reported_when_it_is_the_only_one(self, pytester: pytest.Pytester) -> None:
+        """Returned rather than skipped, so the version checks can fail on it by name."""
+        _assert_latest_tag(pytester, ("v1.0.0.oops",), "v1.0.0.oops")
