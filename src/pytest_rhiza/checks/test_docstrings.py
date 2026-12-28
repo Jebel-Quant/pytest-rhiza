@@ -21,11 +21,11 @@ are discovered.
 stops at a *third-party* module that is not installed is warned about and skipped — an
 optional extra absent from the gate's environment is not a defect in the code under test.
 Its examples did not run either, though, so ``--rhiza-strict`` fails naming it (#159).
-Any other failure **fails the gate**: for a package module, an ``ImportError`` such as a
-missing sibling, a name that no longer exists or an incompatible dependency; for a loose
-script, anything it raises on import, ``SystemExit`` included. Skipping those meant every
-doctest in that module left the run while the gate stayed green (#116 for packages, #129
-for loose scripts).
+Any other failure **fails the gate**: a missing sibling, a name that no longer exists, an
+incompatible dependency, or anything else a module or script raises on import,
+``SystemExit`` included. Skipping those meant every doctest in that module left the run
+while the gate stayed green (#116 for packages, #129 for loose scripts). Each is recorded
+and the walk goes on, so one bad module does not hide what the others have to say (#166).
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ def _iter_modules_from_path(
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
 ) -> Iterator[ModuleType]:
-    """Recursively find all Python modules in a directory.
+    """Recursively find all Python modules in a directory, in sorted order.
 
     Args:
         logger: The test logger.
@@ -105,7 +105,7 @@ def _iter_modules_from_path(
     Yields:
         Each module that imported.
     """
-    for path in package_path.rglob("*.py"):
+    for path in sorted(package_path.rglob("*.py")):
         if path.name == "__init__.py":
             module_path = path.parent.relative_to(src_path)
         else:
@@ -116,14 +116,14 @@ def _iter_modules_from_path(
 
         try:
             yield importlib.import_module(module_name)
-        except ImportError as e:
-            if _is_missing_third_party(e, module_name):
+        except (Exception, SystemExit) as e:  # a module may raise anything, or exit, on import
+            if isinstance(e, ImportError) and _is_missing_third_party(e, module_name):
                 warnings.warn(f"Could not import {module_name}: {e}", stacklevel=2)
                 logger.warning("Could not import module %s (optional dependency?): %s", module_name, e)
                 uninstalled.append((module_name, str(e)))
             else:
                 logger.exception("Could not import module %s", module_name)
-                broken.append((module_name, str(e)))
+                broken.append((module_name, f"{type(e).__name__}: {e}"))
             continue
 
 
@@ -343,7 +343,7 @@ def _iter_package_modules(
     # postcondition of the generator two lines above it.
     #
     # And no `except ImportError` around the `list()` either, for the same reason (#45).
-    # `_iter_modules_from_path` catches ImportError around its own `import_module` call and
+    # `_iter_modules_from_path` catches any exception around its own `import_module` call and
     # continues, so no ImportError can escape the generator for a handler here to see —
     # the walk raising one would mean that handler had stopped working. It was 4 of the 6
     # uncovered lines in the package and could not be tested, because there is no repo
