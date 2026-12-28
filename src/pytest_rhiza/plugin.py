@@ -24,6 +24,7 @@ import pytest
 
 from pytest_rhiza._process import git
 from pytest_rhiza._skips import is_unmeasured, strict_requested, unmeasured
+from pytest_rhiza._versions import as_version
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -219,6 +220,13 @@ def latest_tag(root: pathlib.Path) -> str:
     ``Version`` constant — and because every layer's release config derives its current
     version from this tag.
 
+    Ordered by :mod:`packaging`, not by git (#157). ``--sort=-version:refname`` puts
+    ``v1.0.0-rc1`` above ``v1.0.0``, which made a completed release look like a stalled
+    one, and the ``v*`` pattern also matches tags that are not versions at all. Those are
+    ignored while any valid version tag exists. When none does, git's first answer is
+    returned as it is, so a malformed release tag still fails the version checks instead
+    of being skipped.
+
     Args:
         root: Repository root, from the :func:`root` fixture.
 
@@ -229,4 +237,7 @@ def latest_tag(root: pathlib.Path) -> str:
     tags = [line.strip() for line in result.stdout.splitlines() if line.strip()]
     if not tags:
         unmeasured("No version tags found in repository")
-    return tags[0]
+    versions = [(version, tag) for tag in tags if (version := as_version(tag.removeprefix("v"))) is not None]
+    if not versions:
+        return tags[0]
+    return max(versions, key=lambda pair: pair[0])[1]
