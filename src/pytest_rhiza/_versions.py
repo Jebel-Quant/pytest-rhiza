@@ -42,9 +42,11 @@ Security Notes:
 
 from __future__ import annotations
 
+import tomllib
+
 from packaging.version import InvalidVersion, Version
 
-__all__ = ["as_version", "assert_declared_version_not_behind_tag"]
+__all__ = ["as_version", "assert_declared_version_not_behind_tag", "toml_version"]
 
 
 def as_version(value: str) -> Version | None:
@@ -70,6 +72,33 @@ def as_version(value: str) -> Version | None:
         return Version(value)
     except InvalidVersion:
         return None
+
+
+def toml_version(table: str, text: str) -> str | None:
+    r"""Return the version a TOML manifest declares in ``table``, or ``None``.
+
+    Args:
+        table: The table holding ``version``: ``project`` or ``package``.
+        text: The manifest's content, possibly from an old commit.
+
+    Returns:
+        The version string, or ``None`` when the text does not parse, or the table writes
+        no version of its own (dynamic, or inherited from a Cargo workspace).
+
+    Examples:
+        >>> toml_version("package", '[package]\nversion = "1.2.3"')
+        '1.2.3'
+        >>> toml_version("package", "[package]\nversion.workspace = true") is None
+        True
+        >>> toml_version("project", "[project") is None
+        True
+    """
+    try:
+        declared = tomllib.loads(text).get(table)
+    except tomllib.TOMLDecodeError:
+        return None
+    version = declared.get("version") if isinstance(declared, dict) else None
+    return version if isinstance(version, str) else None
 
 
 def assert_declared_version_not_behind_tag(

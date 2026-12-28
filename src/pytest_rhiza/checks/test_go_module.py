@@ -48,6 +48,12 @@ _GO_DIRECTIVE_RE = re.compile(r"^go\s+(\d+)\.(\d+)", re.MULTILINE)
 _MIN_GO = (1, 23)
 
 
+def _version_const(text: str) -> str | None:
+    """Return the value of the ``Version`` constant in Go source, or None without one."""
+    match = _VERSION_CONST_RE.search(text)
+    return match.group(1) if match else None
+
+
 @pytest.fixture(scope="module")
 def go_mod(root: Path) -> str:
     """Return the text of go.mod."""
@@ -68,14 +74,14 @@ def declared_version(root: Path) -> str:
             f"it; without the file the release flow has nowhere to write. Restore it from the "
             f"go-core bundle."
         )
-    match = _VERSION_CONST_RE.search(path.read_text(encoding="utf-8"))
-    if match is None:
+    version = _version_const(path.read_text(encoding="utf-8"))
+    if version is None:
         pytest.fail(
             f'{_VERSION_GO.as_posix()} declares no `const Version = "..."` line. That literal is '
             f"what .bumpversion.toml searches for, and with ignore_missing_version = false the "
             f"release fails on it rather than warning."
         )
-    return match.group(1)
+    return version
 
 
 class TestGoMod:
@@ -199,4 +205,5 @@ class TestGitTagVersion:
             latest_tag,
             declared_version,
             manifest=_VERSION_GO.as_posix(),
+            read_version=_version_const,
         )
