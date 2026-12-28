@@ -389,6 +389,34 @@ class TestFailureModes:
         assert result.returncode != 0, result.stdout + result.stderr
         assert "1 unimportable module(s): demopkg.greet" in result.stdout, result.stdout
 
+    @pytest.mark.parametrize(
+        ("name", "body"),
+        [("boom", 'raise ValueError("needs config")\n'), ("__main__", "import sys\n\nsys.exit(0)\n")],
+        ids=["value-error", "unguarded-main"],
+    )
+    def test_a_module_that_raises_on_import_is_named_and_hides_nothing(
+        self, subject: Callable[..., Subject], name: str, body: str
+    ) -> None:
+        """One bad module is recorded like a bad loose script, and the walk goes on (#166).
+
+        It used to end the check with a raw traceback. ``wrong`` sorts after both names, so
+        its failure being reported is what shows the walk continued.
+        """
+        repo = subject(
+            {
+                "src/demopkg/__init__.py": PASSING_PACKAGE,
+                f"src/demopkg/{name}.py": body,
+                "src/demopkg/wrong.py": FAILING_MODULE,
+            },
+            tag="v1.2.3",
+        )
+
+        result = repo.run("test_docstrings")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert f"1 unimportable module(s): demopkg.{name}" in result.stdout, result.stdout
+        assert "in demopkg.wrong" in result.stdout, result.stdout
+
     def test_a_name_that_no_longer_exists_fails_the_gate(self, subject: Callable[..., Subject]) -> None:
         """A plain ``ImportError`` (``cannot import name``) is never treated as an optional extra."""
         repo = subject(
