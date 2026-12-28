@@ -137,6 +137,14 @@ def run(
 ) -> subprocess.CompletedProcess[str]:
     """Run one child process to completion, failing the test if it outlives its budget.
 
+    **The pipes are UTF-8, whatever the platform's locale says (#160).** ``text=True`` alone
+    uses the locale encoding, which on Windows before Python 3.15 is a legacy code page: a
+    README is read as UTF-8, so a ``→`` in a bash fence crashed the check instead of being
+    parsed. ``PYTHONIOENCODING`` makes a Python child write what this side reads. It is used
+    rather than ``PYTHONUTF8`` because it covers the pipes only: how an example opens files
+    stays as it would be for a reader running it. Bytes that are not UTF-8 are replaced
+    rather than raised on, since not every child is Python.
+
     Args:
         argv: The argument list. Always a list, never a string — there is no shell here.
         cwd: Directory to run in, or None for the current one.
@@ -160,7 +168,9 @@ def run(
         return subprocess.run(  # noqa: S603 - fixed argument list, no shell  # nosec B603
             argv,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             cwd=cwd,
             input=stdin,
             timeout=budget,
