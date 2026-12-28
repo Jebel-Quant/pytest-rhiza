@@ -81,8 +81,10 @@ _PROBE = ":\n"
 # identifier on the opening fence line, e.g. ```bash +RHIZA_SKIP
 SKIP_FLAG = "+RHIZA_SKIP"
 
-# Box-drawing characters mean the fence is a directory tree, not runnable shell.
-TREE_MARKERS = ("├──", "└──", "│")
+# A line that *starts* with one of these is drawn, not typed: the fence is a directory tree
+# rather than runnable shell. Anchored to the line start because a command may print such a
+# character, and matching it anywhere exempted that whole fence from parsing (#167).
+TREE_LINE = re.compile(r"^[ \t]*(?:├──|└──|│)", re.MULTILINE)
 
 
 def should_skip(flags: str) -> bool:
@@ -154,6 +156,11 @@ def skip_reason(flags: str, code: str) -> str | None:
         >>> skip_reason("", "src/\n\u251c\u2500\u2500 pytest_rhiza/")
         'directory tree representation'
 
+        A command that prints one of those characters is still shell:
+
+        >>> skip_reason("", 'echo "\u2502"') is None
+        True
+
         A comment-only fence has nothing to parse and no way to be wrong:
 
         >>> skip_reason("", "# see the Makefile")
@@ -167,7 +174,7 @@ def skip_reason(flags: str, code: str) -> str | None:
     """
     if should_skip(flags):
         return f"{SKIP_FLAG} flag"
-    if any(marker in code for marker in TREE_MARKERS):
+    if TREE_LINE.search(code):
         return "directory tree representation"
     if not _holds_a_command(code):
         return "only comments"

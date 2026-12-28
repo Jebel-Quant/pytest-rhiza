@@ -127,6 +127,21 @@ class TestBashFenceExclusions:
         assert "1 skipped" in result.stdout, result.stdout
 
 
+class TestBoxDrawingInCommands:
+    """A command may print a tree marker; that does not make its fence a tree (#167)."""
+
+    def test_a_syntax_error_beside_a_printed_marker_is_reported(self, subject: Callable[..., Subject]) -> None:
+        """The reported case: this fence passed, even under strict mode, without being parsed."""
+        if not bash_usable():
+            pytest.skip("no working `bash -n` on this platform")
+        repo = subject({"README.md": '# Demo\n\n```bash\necho "│"\nif then fi\n```\n'}, tag="v1.2.3")
+
+        result = repo.run("test_readme")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
+
+
 class TestPythonFenceExecution:
     """The python half runs the fence and diffs it against the documented result."""
 

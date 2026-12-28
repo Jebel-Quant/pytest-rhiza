@@ -53,6 +53,16 @@ class TestSkipReason:
         assert skip_reason("", "a\n└── b") == "directory tree representation"
         assert skip_reason("", "a\n│ b") == "directory tree representation"
 
+    def test_a_nested_or_indented_tree_is_excluded(self) -> None:
+        """Every level of a tree starts its line with a marker, whatever the indentation."""
+        assert skip_reason("", "src/\n├── demo\n│   └── inner\n└── other") == "directory tree representation"
+        assert skip_reason("", "  src/\n  └── demo\n      └── inner") == "directory tree representation"
+
+    def test_a_command_printing_a_marker_is_not_a_tree(self) -> None:
+        """Matching the character anywhere exempted the whole fence from parsing (#167)."""
+        assert skip_reason("", 'echo "│"\nmake test') is None
+        assert skip_reason("", 'echo "├── demo"') is None
+
     def test_a_comment_only_fence_is_excluded(self) -> None:
         """Nothing to parse, and no way for it to be wrong."""
         assert skip_reason("", "# see the Makefile") == "only comments"
