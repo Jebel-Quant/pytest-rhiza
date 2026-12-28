@@ -24,7 +24,7 @@ classifiers = [
 #
 # It was four until #53. python-dotenv bought exactly one lookup — `SOURCE_FOLDER` out of a
 # `.rhiza/.env`, on a rung kept only for repos still on rhiza v1.3 — and
-# `checks/test_docstrings._read_rhiza_env` now does that with the stdlib. A dependency in
+# `_source_folder.read_rhiza_env` now does that with the stdlib. A dependency in
 # every rhiza-managed repo's test environment is a steep price for a legacy key, and this
 # package is installed in all of them.
 #
