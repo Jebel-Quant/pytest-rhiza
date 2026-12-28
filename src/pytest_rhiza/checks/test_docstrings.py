@@ -33,6 +33,7 @@ import doctest
 import importlib
 import importlib.util
 import logging
+import os
 import sys
 import warnings
 from collections.abc import Iterator
@@ -41,8 +42,14 @@ from types import ModuleType
 
 import pytest
 
-from pytest_rhiza._skips import unmeasured
-from pytest_rhiza._source_folder import RHIZA_ENV_PATH, configured_label, doctest_folders, read_rhiza_env
+from pytest_rhiza._skips import strict_requested, unmeasured
+from pytest_rhiza._source_folder import (
+    RHIZA_ENV_PATH,
+    configured_label,
+    doctest_folders,
+    missing_folders,
+    read_rhiza_env,
+)
 
 
 def _is_missing_third_party(error: ImportError, module_name: str) -> bool:
@@ -490,8 +497,31 @@ def _measure_all(
     return tally
 
 
+def _report_missing_folders(missing: list[str], *, strict: bool) -> None:
+    """Report configured folders that do not exist beside ones that do (#158).
+
+    Strict mode is asked here, rather than left to the plugin's report hook, because the
+    other folders *were* measured: skipping in lenient mode would turn a consumer's pass
+    into a skip on upgrade, which a no-skip guard rejects.
+
+    Args:
+        missing: The names from :func:`missing_folders`.
+        strict: Whether strict mode is on.
+    """
+    if not missing:
+        return
+    reason = f"Doctest folder(s) not found: {', '.join(missing)}"
+    if strict:
+        unmeasured(reason)
+    warnings.warn(reason, stacklevel=2)
+
+
 def test_doctests(
-    logger: logging.Logger, root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    logger: logging.Logger,
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    pytestconfig: pytest.Config,
 ) -> None:
     """Run doctests for every module in the configured folders."""
     values = read_rhiza_env(root / RHIZA_ENV_PATH)
@@ -510,6 +540,10 @@ def test_doctests(
         pytest.fail(tally.message)
 
     logger.info("Doctest summary: %d tests, 0 failures", tally.attempted)
+
+    # After the failures, so a wrong example is never hidden behind a misspelt folder.
+    strict = strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ)
+    _report_missing_folders(missing_folders(root, values), strict=strict)
 
     if tally.attempted == 0:
         logger.info("No doctests were found in any module — skipping")

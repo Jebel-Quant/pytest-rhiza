@@ -112,6 +112,18 @@ def read_rhiza_env(path: Path) -> dict[str, str]:
     return values
 
 
+def _configured_names(values: TomlTable) -> list[str]:
+    """Return the folder names the precedence settles on, whether or not they exist.
+
+    Args:
+        values: The parsed ``.rhiza/.env`` mapping.
+
+    Returns:
+        The names in ``RHIZA_DOCTEST_FOLDERS``, else ``SOURCE_FOLDER``, else ``src``.
+    """
+    return os.environ.get(DOCTEST_FOLDERS_ENV, "").split() or [values.get("SOURCE_FOLDER") or "src"]
+
+
 def doctest_folders(root: Path, values: TomlTable) -> list[Path]:
     """Return the existing folders whose docstrings should be doctested.
 
@@ -133,8 +145,8 @@ def doctest_folders(root: Path, values: TomlTable) -> list[Path]:
         >>> _ = (root / "utils").mkdir()
         >>> saved = os.environ.pop(DOCTEST_FOLDERS_ENV, None)
 
-        The variable wins, is whitespace-separated, and silently drops what does not
-        exist — a configured folder a project has since renamed is not an error:
+        The variable wins, is whitespace-separated, and leaves out what does not exist —
+        :func:`missing_folders` is what names those:
 
         >>> os.environ[DOCTEST_FOLDERS_ENV] = "src utils nope"
         >>> [p.name for p in doctest_folders(root, {})]
@@ -168,16 +180,42 @@ def doctest_folders(root: Path, values: TomlTable) -> list[Path]:
         >>> if saved is not None:
         ...     os.environ[DOCTEST_FOLDERS_ENV] = saved
     """
-    configured = os.environ.get(DOCTEST_FOLDERS_ENV, "").split()
-    if not configured:
-        configured = [values.get("SOURCE_FOLDER") or "src"]
-
     folders: list[Path] = []
-    for name in configured:
+    for name in _configured_names(values):
         path = root / name
         if path.is_dir() and path not in folders:
             folders.append(path)
     return folders
+
+
+def missing_folders(root: Path, values: TomlTable) -> list[str]:
+    """Return the configured folders that do not exist, as they were spelled.
+
+    The complement of :func:`doctest_folders`. A misspelt name among several used to leave
+    the run without a trace, so its examples went unchecked under a green gate (#158).
+
+    Args:
+        root: The repository root.
+        values: The parsed ``.rhiza/.env`` mapping.
+
+    Returns:
+        Each configured name that is not a directory, in order, without duplicates.
+
+    Examples:
+        >>> import os, tempfile
+        >>> root = Path(tempfile.mkdtemp())
+        >>> _ = (root / "src").mkdir()
+        >>> saved = os.environ.pop(DOCTEST_FOLDERS_ENV, None)
+
+        >>> os.environ[DOCTEST_FOLDERS_ENV] = "src scirpts scirpts"
+        >>> missing_folders(root, {})
+        ['scirpts']
+
+        >>> _ = os.environ.pop(DOCTEST_FOLDERS_ENV, None)
+        >>> if saved is not None:
+        ...     os.environ[DOCTEST_FOLDERS_ENV] = saved
+    """
+    return [name for name in dict.fromkeys(_configured_names(values)) if not (root / name).is_dir()]
 
 
 def configured_label(values: TomlTable) -> str:
