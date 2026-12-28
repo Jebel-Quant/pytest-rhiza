@@ -193,7 +193,8 @@ The check runs every `>>>` example with `doctest.testmod`, not just a presence t
 package module whose import fails through its own fault — a missing sibling, a name that
 no longer exists — fails the gate, since its examples could not run, and so does a loose
 script that raises or exits on import. A module or script stopped only by an uninstalled
-third-party module (an optional extra) is warned about and skipped.
+third-party module (an optional extra) is warned about and left out, which fails the check
+under `--rhiza-strict` (below), since its examples did not run.
 
 A folder named in `RHIZA_DOCTEST_FOLDERS` that does not exist is warned about when others
 do exist, and fails the check under `--rhiza-strict` (below), so a typo cannot quietly drop
@@ -233,7 +234,8 @@ says which:
 - **Unmeasured** — the check could have judged the repository but its inputs were
   missing: no version tags, a shallow clone, a tagged commit not fetched, a default branch
   git cannot name, no doctest folder or no doctests in it, a configured doctest folder
-  that does not exist, no working `bash -n`. The reason starts `unmeasured:`.
+  that does not exist, a module whose doctests could not run because a third-party import
+  is not installed, no working `bash -n`. The reason starts `unmeasured:`.
 - **Not applicable** — there is nothing to judge: a version inherited from a Cargo
   workspace or derived from VCS, an optional table such as `[project.urls]` the project
   does not declare, or a missing manifest that its own existence test already reports.

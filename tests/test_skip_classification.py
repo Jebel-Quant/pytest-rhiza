@@ -117,9 +117,9 @@ CLASSIFIED: tuple[Site, ...] = (
     # Doctests.
     Site(
         "checks/test_docstrings.py",
-        "_report_missing_folders",
+        "_report_unmeasured",
         UNMEASURED,
-        "a configured folder is missing: its examples were not run",
+        "a configured folder or a third-party import is missing: those examples were not run",
     ),
     Site("checks/test_docstrings.py", "test_doctests", UNMEASURED, "no doctest folder: nothing was run"),
     Site("checks/test_docstrings.py", "test_doctests", UNMEASURED, "no doctests found: nothing was run"),
