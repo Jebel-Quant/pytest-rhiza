@@ -109,6 +109,18 @@ class TestRun:
 
         assert result.stdout.strip() == "FENCE"
 
+    def test_the_pipes_are_utf8_in_both_directions(self) -> None:
+        """Not the locale's encoding, which is a legacy code page on Windows (#160)."""
+        result = run([sys.executable, "-c", "import sys; print(ascii(sys.stdin.read()), '\\u2192')"], stdin="\u2192")
+
+        assert result.stdout.strip() == "'\\u2192' \u2192"
+
+    def test_output_that_is_not_utf8_is_replaced_rather_than_raised_on(self) -> None:
+        """A child other than Python may write anything, and must not crash the check."""
+        result = run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'caf\\xe9')"])
+
+        assert result.stdout == "caf\ufffd"
+
     def test_a_child_that_outlives_its_budget_is_killed_and_reported(self) -> None:
         """The defect #44 was filed for: a hang becomes a failure instead of a hang.
 

@@ -538,3 +538,56 @@ class TestPyconFenceExecution:
         assert "1 failed, 3 passed" in result.stdout, result.stdout
         # The legacy check's own message, so the one failure is attributed to it.
         assert "README output does not match its documented result" in result.stdout, result.stdout
+
+
+# A locale that cannot encode an arrow. On POSIX this forces ASCII; Windows ignores the
+# LC_ALL half and falls back to its own code page once UTF-8 mode is off, which is the
+# configuration #160 was filed for.
+LEGACY_LOCALE = {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
+
+
+class TestNonAsciiFences:
+    """A README is UTF-8, so its fences must survive a platform whose locale is not (#160)."""
+
+    def test_a_bash_fence_is_parsed(self, subject: Callable[..., Subject]) -> None:
+        """The reported crash: the fence is written to bash's stdin."""
+        repo = subject({"README.md": '# Demo\n\n```bash\necho "a → b"\n```\n'}, tag="v1.2.3")
+
+        result = repo.run("test_readme", env=LEGACY_LOCALE)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "3 passed" in result.stdout, result.stdout
+
+    def test_a_pycon_fence_holds(self, subject: Callable[..., Subject]) -> None:
+        """Both the example and its expected output carry the character."""
+        repo = subject({"README.md": '# Demo\n\n```pycon\n>>> print("a → b")\na → b\n```\n'}, tag="v1.2.3")
+
+        result = repo.run("test_readme_validation", env=LEGACY_LOCALE)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "4 passed" in result.stdout, result.stdout
+
+    def test_a_python_fence_matches_its_result(self, subject: Callable[..., Subject]) -> None:
+        """The platform's own locale here, with UTF-8 mode off.
+
+        The fence travels as a command-line argument, which an ASCII locale cannot carry on
+        POSIX at all. Windows passes arguments as Unicode, so there this exercises the
+        output side against the real code page.
+        """
+        readme = '# Demo\n\n```python\nprint("a → b")\n```\n\n```result\na → b\n```\n'
+        repo = subject({"README.md": readme}, tag="v1.2.3")
+
+        result = repo.run("test_readme_validation", env={"PYTHONUTF8": "0"})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "4 passed" in result.stdout, result.stdout
+
+    def test_a_python_fence_may_print_what_the_locale_cannot(self, subject: Callable[..., Subject]) -> None:
+        """The same output side on POSIX, with the character escaped so the argument is ASCII."""
+        readme = '# Demo\n\n```python\nprint("a \\u2192 b")\n```\n\n```result\na → b\n```\n'
+        repo = subject({"README.md": readme}, tag="v1.2.3")
+
+        result = repo.run("test_readme_validation", env=LEGACY_LOCALE)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "4 passed" in result.stdout, result.stdout
