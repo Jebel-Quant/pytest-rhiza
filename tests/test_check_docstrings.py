@@ -20,6 +20,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+import pytest
+
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
 
@@ -190,6 +192,50 @@ class TestDiscoveryScope:
         result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "not-here"})
 
         assert "No doctest folder found (looked for: not-here)" in result.stdout, result.stdout
+
+
+class TestPartlyMissingFolders:
+    """A misspelt folder beside a real one: named always, fatal only in strict mode (#158)."""
+
+    def test_lenient_mode_passes_and_warns_naming_the_folder(self, subject: Callable[..., Subject]) -> None:
+        """A pass, not a skip: a consumer's no-skip guard must not go red on upgrade."""
+        repo = subject({"src/demopkg/__init__.py": PASSING_PACKAGE}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "src scirpts", "RHIZA_STRICT": "0"})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout, result.stdout
+        assert "skipped" not in result.stdout, result.stdout
+        assert "Doctest folder(s) not found: scirpts" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize(
+        ("args", "env"),
+        [(("--rhiza-strict",), {}), ((), {"RHIZA_STRICT": "1"})],
+        ids=["flag", "variable"],
+    )
+    def test_strict_mode_fails_naming_the_folder(
+        self, subject: Callable[..., Subject], args: tuple[str, ...], env: dict[str, str]
+    ) -> None:
+        """Both spellings, because this check asks for strict mode itself."""
+        repo = subject({"src/demopkg/__init__.py": PASSING_PACKAGE}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", args=args, env={"RHIZA_DOCTEST_FOLDERS": "src scirpts", **env})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "--rhiza-strict: unmeasured: Doctest folder(s) not found: scirpts" in result.stdout, result.stdout
+
+    def test_a_wrong_example_takes_precedence(self, subject: Callable[..., Subject]) -> None:
+        """The defect that was measured is reported, not the folder that was not."""
+        repo = subject(
+            {"src/demopkg/__init__.py": PASSING_PACKAGE, "src/demopkg/wrong.py": FAILING_MODULE},
+            tag="v1.2.3",
+        )
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",), env={"RHIZA_DOCTEST_FOLDERS": "src scirpts"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Doctest summary" in result.stdout, result.stdout
+        assert "unmeasured:" not in result.stdout, result.stdout
 
 
 class TestDiscoveryPaths:

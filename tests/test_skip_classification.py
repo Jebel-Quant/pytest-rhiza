@@ -115,6 +115,12 @@ CLASSIFIED: tuple[Site, ...] = (
         "version inherited from the workspace",
     ),
     # Doctests.
+    Site(
+        "checks/test_docstrings.py",
+        "_report_missing_folders",
+        UNMEASURED,
+        "a configured folder is missing: its examples were not run",
+    ),
     Site("checks/test_docstrings.py", "test_doctests", UNMEASURED, "no doctest folder: nothing was run"),
     Site("checks/test_docstrings.py", "test_doctests", UNMEASURED, "no doctests found: nothing was run"),
     # Go.
