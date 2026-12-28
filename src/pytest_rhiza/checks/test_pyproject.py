@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -58,7 +59,7 @@ from pytest_rhiza._bumpversion import (
 )
 from pytest_rhiza._release_state import assert_release_not_stalled
 from pytest_rhiza._toml import TomlTable
-from pytest_rhiza._versions import assert_declared_version_not_behind_tag
+from pytest_rhiza._versions import assert_declared_version_not_behind_tag, toml_version
 
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+")
 # ``version`` is deliberately absent: it may be declared statically *or* derived from the
@@ -436,4 +437,5 @@ class TestGitTagVersion:
             latest_tag,
             static_version,
             manifest="pyproject.toml",
+            read_version=partial(toml_version, "project"),
         )

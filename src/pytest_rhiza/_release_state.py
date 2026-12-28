@@ -56,6 +56,8 @@ Security Notes:
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -119,14 +121,16 @@ def default_branch(root: Path) -> str | None:
     return None
 
 
-def merged_bump_date(root: Path, branch: str, manifest: str, declared: str) -> str | None:
-    """Return when ``declared`` was written into ``manifest`` on ``branch``.
+def merged_bump_date(
+    root: Path, branch: str, manifest: str, declared: str, *, read_version: Callable[[str], str | None]
+) -> str | None:
+    """Return when ``manifest`` on ``branch`` came to declare the version ``declared``.
 
-    Found with git's pickaxe (``-S``), which reports the commits where the number of
-    occurrences of a string in a path changed — so the bump commit is the newest one on
-    the default branch that changed how often the declared version appears in the
-    manifest. Scoping to the one path is what keeps it from matching a version-shaped
-    string elsewhere in the tree.
+    Git's pickaxe (``-G``) lists the commits that touched a line holding that string, and
+    the bump is the newest of them whose manifest *declares* it while its parent's does
+    not. The string alone is not enough (#165): a dependency pinned to the same number
+    matched too, which failed an open release PR when the pin was old, and restarted the
+    clock on a stalled release when the pin was new.
 
     Args:
         root: Repository to ask.
@@ -135,15 +139,30 @@ def merged_bump_date(root: Path, branch: str, manifest: str, declared: str) -> s
             still on an open release PR.
         manifest: Repository-relative path of the file declaring the version.
         declared: The version string to look for.
+        read_version: Reads the declared version out of the manifest's text. Supplied by
+            the language layer, since each declares it differently.
 
     Returns:
         The committer date in ISO 8601, or None when no such commit is on that branch —
         which is the ordinary answer while a release PR is still open.
     """
-    result = git(root, "log", "-1", "--format=%cI", f"-S{declared}", branch, "--", manifest)
-    if result.returncode != 0:
+
+    def declares(commit: str) -> bool:
+        """Return whether the manifest at ``commit`` declares the version."""
+        # `./` because git otherwise reads the path from the top of the repository, which
+        # `root` need not be.
+        shown = git(root, "show", f"{commit}:./{manifest}")
+        return shown.returncode == 0 and read_version(shown.stdout) == declared
+
+    if not declares(branch):
         return None
-    return result.stdout.strip() or None
+    pattern = re.sub(r"([.+])", r"[\1]", declared)
+    result = git(root, "log", "--format=%H %cI", f"-G{pattern}", branch, "--", manifest)
+    for line in result.stdout.splitlines():
+        commit, _, date = line.partition(" ")
+        if declares(commit) and not declares(f"{commit}^"):
+            return date
+    return None
 
 
 def stalled_for(committed: str, now: datetime) -> int | None:
@@ -195,6 +214,7 @@ def _stalled_release(
     declared: str,
     *,
     manifest: str,
+    read_version: Callable[[str], str | None],
     now: datetime,
 ) -> tuple[str, int] | None:
     """Return the default branch and how long the bump has sat on it, or None to say nothing.
@@ -211,6 +231,7 @@ def _stalled_release(
         latest_tag: The newest ``vX.Y.Z`` tag.
         declared: The version the manifest declares.
         manifest: Repository-relative path of that manifest.
+        read_version: Reads the declared version out of that manifest's text.
         now: The moment to measure against, timezone-aware.
 
     Returns:
@@ -240,7 +261,7 @@ def _stalled_release(
             "whether the release stalled cannot be judged."
         )
 
-    committed = merged_bump_date(root, branch, manifest, declared)
+    committed = merged_bump_date(root, branch, manifest, declared, read_version=read_version)
     if committed is None:
         return None  # the bump is not on the default branch: phase A is still in flight
 
@@ -256,6 +277,7 @@ def assert_release_not_stalled(
     declared: str,
     *,
     manifest: str,
+    read_version: Callable[[str], str | None],
     now: datetime | None = None,
 ) -> None:
     """Assert a version ahead of the newest tag is a release in flight, not an abandoned one.
@@ -271,6 +293,8 @@ def assert_release_not_stalled(
         declared: The version the layer's manifest declares.
         manifest: Repository-relative path of that manifest, for the pickaxe and the
             failure message.
+        read_version: Reads the declared version out of that manifest's text, so the bump
+            is dated by its declaration rather than by any matching string (#165).
         now: The moment to measure against; defaults to the current UTC time. Injected so
             the elapsed-time branch is testable without waiting days for it.
 
@@ -285,6 +309,7 @@ def assert_release_not_stalled(
         latest_tag,
         declared,
         manifest=manifest,
+        read_version=read_version,
         now=now or datetime.now(UTC),
     )
     if state is None:
