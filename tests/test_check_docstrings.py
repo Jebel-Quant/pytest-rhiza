@@ -238,6 +238,60 @@ class TestPartlyMissingFolders:
         assert "unmeasured:" not in result.stdout, result.stdout
 
 
+class TestUninstalledThirdPartyImports:
+    """Examples behind a missing optional extra: tolerated, but not in strict mode (#159)."""
+
+    FILES = {
+        "src/demopkg/__init__.py": PASSING_PACKAGE,
+        "src/demopkg/extra.py": "import no_such_module_anywhere  # noqa: F401\n",
+        "utils/greet.py": PASSING_MODULE,
+        "utils/plot.py": "import no_such_module_anywhere  # noqa: F401\n",
+    }
+
+    def test_lenient_mode_passes_and_warns_naming_each_module(self, subject: Callable[..., Subject]) -> None:
+        """A pass, not a skip: a consumer's no-skip guard must not go red on upgrade."""
+        repo = subject(self.FILES, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "src utils", "RHIZA_STRICT": "0"})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout, result.stdout
+        assert "skipped" not in result.stdout, result.stdout
+        assert "Could not import demopkg.extra" in result.stdout, result.stdout
+        assert "plot.py: No module named" in result.stdout, result.stdout
+
+    def test_strict_mode_fails_naming_each_module(self, subject: Callable[..., Subject]) -> None:
+        """A package module and a loose script take different walks, and both are named."""
+        repo = subject(self.FILES, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",), env={"RHIZA_DOCTEST_FOLDERS": "src utils"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        verdict = "--rhiza-strict: unmeasured: Doctests not run, third-party import missing: demopkg.extra ("
+        assert verdict in result.stdout, result.stdout
+        assert "utils/plot.py (" in result.stdout, result.stdout
+
+    def test_strict_mode_names_a_missing_folder_as_well(self, subject: Callable[..., Subject]) -> None:
+        """Both gaps in one report, so fixing the first does not uncover the second."""
+        repo = subject(self.FILES, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",), env={"RHIZA_DOCTEST_FOLDERS": "src scirpts"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Doctest folder(s) not found: scirpts; Doctests not run" in result.stdout, result.stdout
+        assert "demopkg.extra (" in result.stdout, result.stdout
+
+    def test_a_wrong_example_takes_precedence(self, subject: Callable[..., Subject]) -> None:
+        """The defect that was measured is reported, not the module that was not."""
+        repo = subject({**self.FILES, "src/demopkg/wrong.py": FAILING_MODULE}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",))
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Doctest summary" in result.stdout, result.stdout
+        assert "unmeasured:" not in result.stdout, result.stdout
+
+
 class TestDiscoveryPaths:
     """Packages, namespace-nested packages and loose scripts are three different walks."""
 

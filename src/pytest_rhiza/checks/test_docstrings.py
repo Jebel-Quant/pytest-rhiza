@@ -20,6 +20,7 @@ are discovered.
 **What an import failure means depends on whose fault it is.** A module whose import
 stops at a *third-party* module that is not installed is warned about and skipped — an
 optional extra absent from the gate's environment is not a defect in the code under test.
+Its examples did not run either, though, so ``--rhiza-strict`` fails naming it (#159).
 Any other failure **fails the gate**: for a package module, an ``ImportError`` such as a
 missing sibling, a name that no longer exists or an incompatible dependency; for a loose
 script, anything it raises on import, ``SystemExit`` included. Skipping those meant every
@@ -84,7 +85,11 @@ def _is_missing_third_party(error: ImportError, module_name: str) -> bool:
 
 
 def _iter_modules_from_path(
-    logger: logging.Logger, package_path: Path, src_path: Path, broken: list[tuple[str, str]]
+    logger: logging.Logger,
+    package_path: Path,
+    src_path: Path,
+    broken: list[tuple[str, str]],
+    uninstalled: list[tuple[str, str]],
 ) -> Iterator[ModuleType]:
     """Recursively find all Python modules in a directory.
 
@@ -94,6 +99,8 @@ def _iter_modules_from_path(
         src_path: The directory module names are derived relative to.
         broken: Receives ``(module, error)`` for every import failure that is the code's
             own fault (see :func:`_is_missing_third_party`); the caller fails on it.
+        uninstalled: Receives ``(module, error)`` for every module stopped only by an
+            uninstalled third-party one; the caller fails on it in strict mode alone.
 
     Yields:
         Each module that imported.
@@ -113,6 +120,7 @@ def _iter_modules_from_path(
             if _is_missing_third_party(e, module_name):
                 warnings.warn(f"Could not import {module_name}: {e}", stacklevel=2)
                 logger.warning("Could not import module %s (optional dependency?): %s", module_name, e)
+                uninstalled.append((module_name, str(e)))
             else:
                 logger.exception("Could not import module %s", module_name)
                 broken.append((module_name, str(e)))
@@ -244,7 +252,11 @@ def _loose_module_name(stem: str) -> str:
 
 
 def _iter_loose_modules(
-    logger: logging.Logger, monkeypatch: pytest.MonkeyPatch, folder: Path, broken: list[tuple[str, str]]
+    logger: logging.Logger,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: Path,
+    broken: list[tuple[str, str]],
+    uninstalled: list[tuple[str, str]],
 ) -> Iterator[ModuleType]:
     """Import the top-level ``*.py`` files in ``folder`` that are not part of a package.
 
@@ -265,10 +277,12 @@ def _iter_loose_modules(
             discovery path's job).
         broken: Receives ``(path, error)`` for every script whose import failed through its
             own fault; the caller fails on it.
+        uninstalled: Receives ``(path, error)`` for every script stopped only by an
+            uninstalled third-party module.
 
     Yields:
         Each imported module. A script stopped only by an uninstalled third-party module
-        is warned about and skipped, as a package module would be. Anything else it raises
+        is warned about and set aside, as a package module would be. Anything else it raises
         on import — ``SystemExit`` from an unguarded ``main()`` included — is recorded in
         ``broken``: its examples went unrun, and a green gate must not hide that (#129).
         ``KeyboardInterrupt`` is left to propagate.
@@ -287,12 +301,14 @@ def _iter_loose_modules(
             spec.loader.exec_module(module)
         except (Exception, SystemExit) as e:  # a script may raise anything, or exit, on import
             monkeypatch.delitem(sys.modules, name, raising=False)
+            label = path.relative_to(folder.parent).as_posix()
             if isinstance(e, ImportError) and _is_missing_third_party(e, name):
                 warnings.warn(f"Could not import {path}: {e}", stacklevel=2)
                 logger.warning("Could not import loose module %s (optional dependency?): %s", path, e)
+                uninstalled.append((label, str(e)))
             else:
                 logger.exception("Could not import loose module %s", path)
-                broken.append((path.relative_to(folder.parent).as_posix(), f"{type(e).__name__}: {e}"))
+                broken.append((label, f"{type(e).__name__}: {e}"))
             continue
         yield module
 
@@ -303,6 +319,7 @@ def _iter_package_modules(
     src_path: Path,
     import_root: Path,
     broken: list[tuple[str, str]],
+    uninstalled: list[tuple[str, str]],
 ) -> Iterator[ModuleType]:
     """Yield the modules of every package under one configured folder.
 
@@ -312,6 +329,7 @@ def _iter_package_modules(
         src_path: The configured folder being walked.
         import_root: The directory prepended to ``sys.path`` for that folder.
         broken: Passed through to :func:`_iter_modules_from_path`.
+        uninstalled: Passed through likewise.
 
     Yields:
         Each imported module. A module that cannot be imported is set aside by
@@ -336,13 +354,17 @@ def _iter_package_modules(
         package_name = package_dir.name
         logger.info("Discovered package: %s", package_name)
         _evict_shadowing_package(monkeypatch, logger, import_root, package_dir)
-        modules = list(_iter_modules_from_path(logger, package_dir, import_root, broken))
+        modules = list(_iter_modules_from_path(logger, package_dir, import_root, broken, uninstalled))
         logger.debug("%d module(s) found in package %s", len(modules), package_name)
         yield from modules
 
 
 def _iter_doctest_modules(
-    logger: logging.Logger, monkeypatch: pytest.MonkeyPatch, folders: list[Path], broken: list[tuple[str, str]]
+    logger: logging.Logger,
+    monkeypatch: pytest.MonkeyPatch,
+    folders: list[Path],
+    broken: list[tuple[str, str]],
+    uninstalled: list[tuple[str, str]],
 ) -> Iterator[ModuleType]:
     """Yield every module to doctest, across folders, packages and loose scripts.
 
@@ -358,6 +380,7 @@ def _iter_doctest_modules(
         folders: The configured folders that exist, from :func:`doctest_folders`.
         broken: Receives every module or loose script whose import failed through its own
             fault.
+        uninstalled: Receives every one stopped only by an uninstalled third-party module.
 
     Yields:
         Every importable module found, packages first and then loose scripts, in folder
@@ -376,10 +399,10 @@ def _iter_doctest_modules(
         monkeypatch.syspath_prepend(str(import_root))
         logger.debug("Prepended to sys.path: %s", import_root)
 
-        yield from _iter_package_modules(logger, monkeypatch, src_path, import_root, broken)
+        yield from _iter_package_modules(logger, monkeypatch, src_path, import_root, broken, uninstalled)
 
         # And the loose scripts, which no package walk reaches
-        yield from _iter_loose_modules(logger, monkeypatch, src_path, broken)
+        yield from _iter_loose_modules(logger, monkeypatch, src_path, broken, uninstalled)
 
 
 class _Tally:
@@ -397,6 +420,9 @@ class _Tally:
         broken: One ``(module, error)`` pair per package module that could not be
             imported through its own fault, filled in by the walk. Its doctests never ran,
             so it fails the gate just as a wrong example does.
+        uninstalled: One ``(module, error)`` pair per module stopped only by an
+            uninstalled third-party one. Its doctests never ran either, which strict mode
+            fails and lenient mode only warns about.
     """
 
     def __init__(self) -> None:
@@ -405,6 +431,7 @@ class _Tally:
         self.failed = 0
         self.failures: list[tuple[str, int, int]] = []
         self.broken: list[tuple[str, str]] = []
+        self.uninstalled: list[tuple[str, str]] = []
 
     def record(self, name: str, attempted: int, failed: int) -> None:
         """Fold one module's result into the totals.
@@ -482,7 +509,7 @@ def _measure_all(
         The tally, whose ``failures`` is what the gate asserts on.
     """
     tally = _Tally()
-    for module in _iter_doctest_modules(logger, monkeypatch, folders, tally.broken):
+    for module in _iter_doctest_modules(logger, monkeypatch, folders, tally.broken, tally.uninstalled):
         results = _measure(logger, capsys, module)
         tally.record(module.__name__, results.attempted, results.failed)
         if results.failed:
@@ -497,23 +524,32 @@ def _measure_all(
     return tally
 
 
-def _report_missing_folders(missing: list[str], *, strict: bool) -> None:
-    """Report configured folders that do not exist beside ones that do (#158).
+def _report_unmeasured(missing: list[str], uninstalled: list[tuple[str, str]], *, strict: bool) -> None:
+    """Report what was left out of a run that measured something else.
 
-    Strict mode is asked here, rather than left to the plugin's report hook, because the
-    other folders *were* measured: skipping in lenient mode would turn a consumer's pass
+    Two gaps: configured folders that do not exist beside ones that do (#158), and modules
+    stopped by an uninstalled third-party import (#159). Strict mode names both at once.
+    Lenient mode warns; the import warnings were already given during the walk.
+
+    Strict mode is asked here, rather than left to the plugin's report hook, because
+    everything else *was* measured: skipping in lenient mode would turn a consumer's pass
     into a skip on upgrade, which a no-skip guard rejects.
 
     Args:
         missing: The names from :func:`missing_folders`.
+        uninstalled: The ``(module, error)`` pairs from the tally.
         strict: Whether strict mode is on.
     """
-    if not missing:
-        return
-    reason = f"Doctest folder(s) not found: {', '.join(missing)}"
-    if strict:
-        unmeasured(reason)
-    warnings.warn(reason, stacklevel=2)
+    reasons = []
+    if missing:
+        reasons.append(f"Doctest folder(s) not found: {', '.join(missing)}")
+        if not strict:
+            warnings.warn(reasons[0], stacklevel=2)
+    if uninstalled:
+        named = ", ".join(f"{name} ({error})" for name, error in uninstalled)
+        reasons.append(f"Doctests not run, third-party import missing: {named}")
+    if strict and reasons:
+        unmeasured("; ".join(reasons))
 
 
 def test_doctests(
@@ -541,9 +577,9 @@ def test_doctests(
 
     logger.info("Doctest summary: %d tests, 0 failures", tally.attempted)
 
-    # After the failures, so a wrong example is never hidden behind a misspelt folder.
+    # After the failures, so a wrong example is never hidden behind something unmeasured.
     strict = strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ)
-    _report_missing_folders(missing_folders(root, values), strict=strict)
+    _report_unmeasured(missing_folders(root, values), tally.uninstalled, strict=strict)
 
     if tally.attempted == 0:
         logger.info("No doctests were found in any module — skipping")
