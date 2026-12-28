@@ -83,7 +83,7 @@ def grace_days() -> int:
     a second time.
 
     Returns:
-        Seconds' worth of days, from :data:`GRACE_DAYS_ENV` or :data:`DEFAULT_GRACE_DAYS`.
+        A number of days, from :data:`GRACE_DAYS_ENV` or :data:`DEFAULT_GRACE_DAYS`.
     """
     return budget(GRACE_DAYS_ENV, DEFAULT_GRACE_DAYS)
 
