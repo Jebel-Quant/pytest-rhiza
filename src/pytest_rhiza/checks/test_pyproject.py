@@ -48,6 +48,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from packaging.utils import canonicalize_name
 
 from pytest_rhiza._bumpversion import (
     DISCOVERABLE_CONFIGS,
@@ -281,6 +282,47 @@ class TestProjectClassifiers:
         )
 
 
+def _expand_group(groups: TomlTable, name: str, path: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
+    """Return what a dependency group requires, following ``include-group`` entries.
+
+    PEP 735 lets a group include another, and compares their names the way package names
+    are compared, so ``Base_Deps`` and ``base-deps`` are one group.
+
+    Args:
+        groups: The ``[dependency-groups]`` table.
+        name: The group to expand.
+        path: The groups being expanded already, to notice one that includes itself.
+
+    Returns:
+        The requirements, and a sentence for each include that cannot be followed.
+
+    Examples:
+        >>> groups = {"base": ["pytest>=8"], "test": [{"include-group": "Base"}, "ruff"]}
+        >>> _expand_group(groups, "test")
+        (['pytest>=8', 'ruff'], [])
+        >>> _expand_group({"test": [{"include-group": "gone"}]}, "test")
+        ([], ["'gone' is included but not declared"])
+        >>> _expand_group({"a": [{"include-group": "b"}], "b": [{"include-group": "a"}]}, "a")
+        ([], ['a -> b -> a is a cycle'])
+    """
+    key = canonicalize_name(name)
+    if key in path:
+        return [], [f"{' -> '.join((*path, key))} is a cycle"]
+    entries = next((value for group, value in groups.items() if canonicalize_name(group) == key), None)
+    if not isinstance(entries, list):
+        return [], [f"{name!r} is included but not declared" if entries is None else f"{name!r} is not a list"]
+    requirements: list[str] = []
+    problems: list[str] = []
+    for entry in entries:
+        if isinstance(entry, dict) and "include-group" in entry:
+            found, wrong = _expand_group(groups, str(entry["include-group"]), (*path, key))
+            requirements += found
+            problems += wrong
+        else:
+            requirements.append(str(entry))
+    return requirements, problems
+
+
 class TestDependencyGroups:
     """Tests for [dependency-groups] — ensures required groups are declared.
 
@@ -307,9 +349,10 @@ class TestDependencyGroups:
         assert "test" in dependency_groups, "[dependency-groups] must include a 'test' group"
 
     def test_test_group_includes_pytest(self, dependency_groups: TomlTable) -> None:
-        """The 'test' dependency group must include pytest."""
-        test_deps = dependency_groups.get("test", [])
-        assert any("pytest" in str(dep).lower() for dep in test_deps), (
+        """The 'test' dependency group must include pytest, itself or through ``include-group``."""
+        test_deps, problems = _expand_group(dependency_groups, "test") if "test" in dependency_groups else ([], [])
+        assert not problems, f"[dependency-groups.test] cannot be resolved: {'; '.join(problems)}"
+        assert any("pytest" in dep.lower() for dep in test_deps), (
             "[dependency-groups.test] must list pytest as a dependency"
         )
 

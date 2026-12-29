@@ -197,6 +197,38 @@ class TestOptionalTablesSkipRatherThanFail:
         assert result.returncode != 0
         assert "must not include any deprecated 'License :: ' entry" in result.stdout, result.stdout
 
+    @pytest.mark.parametrize(
+        ("groups", "expected"),
+        [
+            ('base = ["pytest>=8"]\ntest = [{include-group = "base"}]', None),
+            ('a = ["pytest"]\nb = [{include-group = "a"}]\ntest = ["ruff", {include-group = "b"}]', None),
+            ('Base_Deps = ["pytest"]\ntest = [{include-group = "base-deps"}]', None),
+            ('base = ["ruff"]\ntest = [{include-group = "base"}]', "must list pytest as a dependency"),
+            ('test = ["pytest", {include-group = "gone"}]', "'gone' is included but not declared"),
+            (
+                'a = [{include-group = "test"}]\ntest = ["pytest", {include-group = "a"}]',
+                "test -> a -> test is a cycle",
+            ),
+            ('test = "pytest"', "'test' is not a list"),
+        ],
+        ids=["direct", "nested", "normalised-name", "no-pytest", "unknown", "cycle", "not-a-list"],
+    )
+    def test_included_groups_are_followed(
+        self, subject: Callable[..., Subject], groups: str, expected: str | None
+    ) -> None:
+        """PEP 735 lets a group include another, which read as a group without pytest (#197)."""
+        manifest = f'[project]\nname = "demo"\nversion = "1.2.3"\n\n[dependency-groups]\n{groups}\n'
+        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
+
+        result = repo.run("test_pyproject", args=("-k", "test_group_includes_pytest"))
+
+        if expected is None:
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert "1 passed" in result.stdout, result.stdout
+        else:
+            assert result.returncode != 0, result.stdout + result.stderr
+            assert expected in result.stdout, result.stdout
+
     def test_a_test_group_without_pytest_is_rejected(self, subject: Callable[..., Subject]) -> None:
         """``make test`` has to find pytest somewhere, which is the group's only job."""
         manifest = SOUND_PYPROJECT.replace('test = ["pytest>=8.1"]', 'test = ["coverage"]')
