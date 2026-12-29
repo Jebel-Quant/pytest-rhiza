@@ -127,6 +127,31 @@ class TestBashFenceExclusions:
         assert "1 skipped" in result.stdout, result.stdout
 
 
+class TestShellFenceLabels:
+    """``sh`` and ``shell`` fences are held to what ``bash`` fences are (#175)."""
+
+    @pytest.mark.parametrize("label", ["bash", "sh", "shell"])
+    def test_a_syntax_error_is_reported_under_every_label(self, subject: Callable[..., Subject], label: str) -> None:
+        """Only ``bash`` was collected, so the other two passed without being parsed."""
+        if not bash_usable():
+            pytest.skip("no working `bash -n` on this platform")
+        repo = subject({"README.md": f"# Demo\n\n```{label}\nif then (\n```\n"}, tag="v1.2.3")
+
+        result = repo.run("test_readme")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize("label", ["sh +RHIZA_SKIP", "shell +RHIZA_SKIP", "shell-session", "shellsession"])
+    def test_a_skipped_fence_and_a_transcript_are_left_alone(self, subject: Callable[..., Subject], label: str) -> None:
+        """The flag works on the new labels, and a session's output is not shell."""
+        repo = subject({"README.md": f"# Demo\n\n```{label}\nif then (\n```\n"}, tag="v1.2.3")
+
+        result = repo.run("test_readme")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 class TestBoxDrawingInCommands:
     """A command may print a tree marker; that does not make its fence a tree (#167)."""
 
