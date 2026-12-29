@@ -227,6 +227,8 @@ def latest_tag(root: pathlib.Path) -> str:
     returned as it is, so a malformed release tag still fails the version checks instead
     of being skipped.
 
+    A git that fails has not said there are no tags, so its own error is the reason given (#187).
+
     Args:
         root: Repository root, from the :func:`root` fixture.
 
@@ -234,6 +236,9 @@ def latest_tag(root: pathlib.Path) -> str:
         str: The highest version tag, e.g. ``v1.3.1``.
     """
     result = git(root, "tag", "--list", "v*", "--sort=-version:refname")
+    if result.returncode != 0:
+        detail = result.stderr.strip() or f"exit status {result.returncode}"
+        unmeasured(f"git could not list the tags in {root}: {detail}")
     tags = [line.strip() for line in result.stdout.splitlines() if line.strip()]
     if not tags:
         unmeasured("No version tags found in repository")
