@@ -490,3 +490,20 @@ class TestStalledRelease:
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert "1 passed" in result.stdout, result.stdout
+
+
+class TestVersionShape:
+    """A version is judged whole, by the rules of its own language (#205)."""
+
+    @pytest.mark.parametrize(
+        ("version", "valid"),
+        [("1.2.3rc1", True), ("1.2.3.dev1", True), ("1.2.3.post1", True), ("1.2.3garbage", False), ("1.2.3.4", False)],
+    )
+    def test_the_suffix_is_judged_too(self, subject: Callable[..., Subject], version: str, valid: bool) -> None:
+        """Only the start used to be looked at. The newest tag is older, so a release is due."""
+        repo = subject({"pyproject.toml": f'[project]\nname = "demo"\nversion = "{version}"\n'}, tag="v1.2.2")
+
+        result = repo.run("test_pyproject", args=("-k", "semver or behind"))
+
+        assert (result.returncode == 0) is valid, result.stdout + result.stderr
+        assert ("does not follow semver" in result.stdout) is not valid, result.stdout

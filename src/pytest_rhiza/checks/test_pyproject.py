@@ -60,9 +60,8 @@ from pytest_rhiza._bumpversion import (
 )
 from pytest_rhiza._release_state import assert_release_not_stalled
 from pytest_rhiza._toml import TomlTable
-from pytest_rhiza._versions import assert_declared_version_not_behind_tag, toml_version
+from pytest_rhiza._versions import assert_declared_version_not_behind_tag, is_python_semver, toml_version
 
-_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+")
 # ``version`` is deliberately absent: it may be declared statically *or* derived from the
 # VCS, and ``test_a_version_is_declared`` states that either-or rather than this list
 # demanding the key. Everything here is required unconditionally.
@@ -195,7 +194,7 @@ class TestProjectFields:
         Skipped on a dynamic version: the shape is then whatever the backend derives from
         the tag, and a tag's own shape is asserted by ``test_release_tags.py``.
         """
-        assert _SEMVER_RE.match(static_version), (
+        assert is_python_semver(static_version), (
             f"[project].version {static_version!r} does not follow semver (expected MAJOR.MINOR.PATCH)"
         )
 
