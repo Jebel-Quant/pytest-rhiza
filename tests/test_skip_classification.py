@@ -87,6 +87,13 @@ CLASSIFIED: tuple[Site, ...] = (
         UNMEASURED,
         "no default branch to search, so a stall cannot be judged",
     ),
+    # A shallow clone whose history ends before the bump (#173).
+    Site(
+        "_release_state.py",
+        "merged_bump_date",
+        UNMEASURED,
+        "the commit that introduced the version was not fetched, so a stall cannot be judged",
+    ),
     # Cargo.
     Site("checks/test_cargo_toml.py", "cargo_toml", NOT_APPLICABLE, "not a Rust repo"),
     Site("checks/test_cargo_toml.py", "package", NOT_APPLICABLE, "a virtual workspace has no [package]"),

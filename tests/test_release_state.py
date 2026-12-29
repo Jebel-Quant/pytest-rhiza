@@ -259,6 +259,77 @@ class TestAssertReleaseNotStalled:
         assert_release_not_stalled(repo.path, "vNOPE", "0.4.1", manifest="pyproject.toml", read_version=READ)
 
 
+class TestShallowClones:
+    """A shallow clone's oldest commit seems to have written everything in it (#173)."""
+
+    @staticmethod
+    def _clone(subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, depth: int) -> Subject:
+        """Clone a stalled release: a tag, then an old bump, then one recent commit.
+
+        Args:
+            subject: The subject factory.
+            monkeypatch: Used to date the bump long ago.
+            depth: How many commits to fetch. The bump is the second newest.
+
+        Returns:
+            The clone, with every tag fetched as ``fetch-tags: true`` would.
+        """
+        origin = subject({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.4.0")}, tag="v0.4.0")
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+        origin.write({"pyproject.toml": PYPROJECT})
+        origin.commit("chore: release v0.4.1")
+        monkeypatch.delenv("GIT_COMMITTER_DATE")
+        origin.commit("later work")
+        clone = subject(git=False)
+        clone.git("clone", "--quiet", "--depth", str(depth), origin.path.as_uri(), ".")
+        clone.git("fetch", "--quiet", "--depth", "1", "origin", "refs/tags/*:refs/tags/*")
+        return clone
+
+    @pytest.mark.parametrize("depth", [1, 2])
+    def test_a_history_ending_before_the_bump_is_dated_is_unmeasured(
+        self, subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, depth: int
+    ) -> None:
+        """Neither the bump alone nor less than it shows what the version was before."""
+        clone = self._clone(subject, monkeypatch, depth)
+
+        lenient = clone.run("test_pyproject", args=("-k", "was_tagged"))
+        strict = clone.run("test_pyproject", args=("-k", "was_tagged", "--rhiza-strict"))
+
+        assert "1 skipped" in lenient.stdout, lenient.stdout
+        assert "unmeasured: shallow clone" in lenient.stdout, lenient.stdout
+        assert strict.returncode != 0, strict.stdout + strict.stderr
+
+    def test_an_open_release_pr_in_a_shallow_clone_is_quiet(self, subject: Callable[..., Subject]) -> None:
+        """The default branch's tip alone settles that the bump has not merged."""
+        origin = subject({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.4.0")}, tag="v0.4.0")
+        clone = subject(git=False)
+        clone.git("clone", "--quiet", "--depth", "1", origin.path.as_uri(), ".")
+        branch = default_branch(clone.path)
+
+        assert branch is not None
+        assert merged_bump_date(clone.path, branch, "pyproject.toml", "0.4.1", read_version=READ) is None
+
+    def test_a_shallow_clone_that_reaches_past_the_bump_still_fails(
+        self, subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With the bump's parent fetched the date is known, so the stall is reported."""
+        origin = subject({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.3.0")})
+        origin.write({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.4.0")})
+        origin.commit("chore: release v0.4.0", tag="v0.4.0")
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+        origin.write({"pyproject.toml": PYPROJECT})
+        origin.commit("chore: release v0.4.1")
+        monkeypatch.delenv("GIT_COMMITTER_DATE")
+        clone = subject(git=False)
+        clone.git("clone", "--quiet", "--depth", "2", origin.path.as_uri(), ".")
+
+        assert clone.git("rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+        result = clone.run("test_pyproject", args=("-k", "was_tagged"))
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "never tagged and never published" in result.stdout, result.stdout
+
+
 # Each layer's manifest with a version declaration and, on another line, a second number:
 # a dependency pin, or for Go another constant.
 LAYERS = [

@@ -45,9 +45,13 @@ and the no-skip guard that exists for exactly this (#34) could not see it. It is
 ordinary CI checkout has a subject at all.
 
 The other quiet states are verdicts rather than gaps, and stay quiet: no release in
-flight, a bump not yet on the default branch (an open release PR, which a shallow clone
-also looks like), and a malformed version, which
-:func:`~pytest_rhiza._versions.assert_declared_version_not_behind_tag` reports.
+flight, a bump not yet on the default branch (an open release PR), and a malformed version,
+which :func:`~pytest_rhiza._versions.assert_declared_version_not_behind_tag` reports.
+
+**A shallow clone is judged only as far as its history reaches (#173).** Its oldest commit
+has no parent to compare with, so it looks like the one that wrote every line of the
+manifest, the version included. Dating the bump by it restarted the clock on a stalled
+release; that is an *unmeasured* skip too.
 
 Security Notes:
 - S101 (assert usage): Asserts are appropriate in test code for validating conditions
@@ -121,6 +125,21 @@ def default_branch(root: Path) -> str | None:
     return None
 
 
+def _is_shallow_boundary(root: Path, commit: str) -> bool:
+    """Return whether a shallow clone's history was cut off just below ``commit``.
+
+    Args:
+        root: Repository to ask.
+        commit: The commit whose parent is wanted.
+
+    Returns:
+        True when the repository is shallow and ``commit`` has no parent in it.
+    """
+    if git(root, "rev-parse", "--verify", "--quiet", f"{commit}^").returncode == 0:
+        return False
+    return git(root, "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+
+
 def merged_bump_date(
     root: Path, branch: str, manifest: str, declared: str, *, read_version: Callable[[str], str | None]
 ) -> str | None:
@@ -145,6 +164,10 @@ def merged_bump_date(
     Returns:
         The committer date in ISO 8601, or None when no such commit is on that branch —
         which is the ordinary answer while a release PR is still open.
+
+    Raises:
+        pytest.skip.Exception: When the branch declares the version but a shallow clone's
+            history ends before the commit that introduced it, so nothing dates the bump.
     """
 
     def declares(commit: str) -> bool:
@@ -161,6 +184,12 @@ def merged_bump_date(
     for line in result.stdout.splitlines():
         commit, _, date = line.partition(" ")
         if declares(commit) and not declares(f"{commit}^"):
+            if _is_shallow_boundary(root, commit):
+                unmeasured(
+                    f"shallow clone — {branch} declares version {declared!r}, but the history "
+                    f"ends before the commit that introduced it, so whether the release "
+                    f"stalled cannot be judged. Fetch the full history (fetch-depth: 0)."
+                )
             return date
     return None
 
@@ -241,7 +270,8 @@ def _stalled_release(
 
     Raises:
         pytest.skip.Exception: When a release is in flight and git cannot name the
-            default branch, so nothing can be judged.
+            default branch, or a shallow clone does not reach the bump, so nothing can be
+            judged.
     """
     tag_version = as_version(latest_tag.lstrip("v"))
     declared_version = as_version(declared)
@@ -302,7 +332,7 @@ def assert_release_not_stalled(
         AssertionError: If the bump merged into the default branch more than
             :func:`grace_days` days ago and no tag names the version it declared.
         pytest.skip.Exception: If a release is in flight and git cannot name the default
-            branch to judge it against.
+            branch to judge it against, or a shallow clone does not reach the bump.
     """
     state = _stalled_release(
         root,

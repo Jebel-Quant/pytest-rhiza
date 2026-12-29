@@ -223,7 +223,8 @@ The default branch is read from `origin/HEAD`, falling back to `origin/main` and
 the check could not run in CI at all (#117). When git can name none of them while a
 release is in flight, the check **skips** rather than fails or passes: nothing was judged,
 and a skip is what a no-skip guard can see. A bump that is not on the default branch yet —
-an open release PR — is quiet, not skipped.
+an open release PR — is quiet, not skipped. In a shallow clone whose history ends before the
+bump, nothing says when it merged, so the check skips there too (#173). Use `fetch-depth: 0`.
 
 ### Strict mode: fail a check that measured nothing
 
