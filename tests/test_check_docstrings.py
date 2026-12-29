@@ -408,6 +408,50 @@ class TestDiscoveryPaths:
         assert "1 passed" in result.stdout, result.stdout
 
 
+class TestExcludedFiles:
+    """``RHIZA_DOCTEST_EXCLUDE`` leaves out Python files that are data, and says so (#212)."""
+
+    TREE = {
+        "src/demopkg/__init__.py": PASSING_PACKAGE,
+        "src/demopkg/core.py": PASSING_MODULE,
+        "src/demopkg/templates/job.py": "import {{ name }}\n",
+        "src/scripts/job.py": "import {{ name }}\n",
+    }
+
+    @pytest.mark.parametrize(
+        "exclude",
+        ["src/demopkg/templates src/scripts/job.py", "src/**/job.py"],
+        ids=["folder-and-file", "pattern"],
+    )
+    def test_named_files_are_left_out_visibly(self, subject: Callable[..., Subject], exclude: str) -> None:
+        """Strict mode passes too, and the summary names both files."""
+        repo = subject(self.TREE, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",), env={"RHIZA_DOCTEST_EXCLUDE": exclude})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "RHIZA_DOCTEST_EXCLUDE: src/demopkg/templates/job.py, src/scripts/job.py" in result.stdout, result.stdout
+
+    def test_a_broken_file_that_is_not_named_still_fails(self, subject: Callable[..., Subject]) -> None:
+        """Only what is named is left out, and an entry that does nothing is reported."""
+        repo = subject(self.TREE, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_EXCLUDE": "src/demopkg/templates src/typo /etc"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "1 unimportable module(s): src/scripts/job.py" in result.stdout, result.stdout
+        assert "names no Python file in the tested folders: src/typo, /etc" in result.stdout, result.stdout
+
+    def test_leaving_everything_out_is_unmeasured(self, subject: Callable[..., Subject]) -> None:
+        """An exclusion cannot turn a run that tested nothing into a pass."""
+        repo = subject(self.TREE, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",), env={"RHIZA_DOCTEST_EXCLUDE": "src"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "No doctests were found in any module" in result.stdout, result.stdout
+
+
 class TestFailureModes:
     """A wrong example or a broken internal import fails; a missing optional extra warns."""
 

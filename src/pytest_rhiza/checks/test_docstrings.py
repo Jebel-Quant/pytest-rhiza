@@ -31,9 +31,11 @@ import pytest
 from pytest_rhiza._discovery import iter_doctest_modules
 from pytest_rhiza._skips import strict_requested, unmeasured
 from pytest_rhiza._source_folder import (
+    DOCTEST_EXCLUDE_ENV,
     RHIZA_ENV_PATH,
     configured_label,
     doctest_folders,
+    excluded_files,
     missing_folders,
     read_rhiza_env,
 )
@@ -147,6 +149,7 @@ def _measure_all(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     folders: list[Path],
+    excluded: frozenset[Path],
 ) -> _Tally:
     """Doctest every module the folders yield and return the totals.
 
@@ -155,12 +158,13 @@ def _measure_all(
         capsys: The capture fixture, passed through to :func:`_measure`.
         monkeypatch: The test's monkeypatch fixture, passed through to the walk.
         folders: The configured folders that exist.
+        excluded: The files to leave out.
 
     Returns:
         The tally, whose ``failures`` is what the gate asserts on.
     """
     tally = _Tally()
-    for module in iter_doctest_modules(logger, monkeypatch, folders, tally.broken, tally.uninstalled):
+    for module in iter_doctest_modules(logger, monkeypatch, folders, tally.broken, tally.uninstalled, excluded):
         results = _measure(logger, capsys, module)
         attempted = _examples_run(results)
         tally.record(module.__name__, attempted, results.failed)
@@ -204,6 +208,25 @@ def _report_unmeasured(missing: list[str], uninstalled: list[tuple[str, str]], *
         unmeasured("; ".join(reasons))
 
 
+def _report_excluded(root: Path, excluded: frozenset[Path], unmatched: list[str]) -> None:
+    """Say what ``RHIZA_DOCTEST_EXCLUDE`` left out, and which of its entries did nothing.
+
+    Warnings, in strict mode too: the project asked for this, so it is no failure, but a
+    pass must not look as if everything had been tested.
+
+    Args:
+        root: The repository root.
+        excluded: The files left out.
+        unmatched: The entries matching no file in the tested folders.
+    """
+    if excluded:
+        names = ", ".join(sorted(path.relative_to(root).as_posix() for path in excluded))
+        warnings.warn(f"Left out of the doctests by {DOCTEST_EXCLUDE_ENV}: {names}", stacklevel=2)
+    if unmatched:
+        entries = ", ".join(unmatched)
+        warnings.warn(f"{DOCTEST_EXCLUDE_ENV} names no Python file in the tested folders: {entries}", stacklevel=2)
+
+
 def test_doctests(
     logger: logging.Logger,
     root: Path,
@@ -221,7 +244,9 @@ def test_doctests(
         logger.info("No doctest folder exists (looked for: %s) — skipping doctests", configured)
         unmeasured(f"No doctest folder found (looked for: {configured})")
 
-    tally = _measure_all(logger, capsys, monkeypatch, folders)
+    excluded, unmatched = excluded_files(root, folders)
+    _report_excluded(root, excluded, unmatched)
+    tally = _measure_all(logger, capsys, monkeypatch, folders, excluded)
 
     if tally.failures or tally.broken:
         logger.error("%s", tally.message)
