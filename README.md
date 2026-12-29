@@ -176,23 +176,16 @@ rootdir from the arguments, and under `--pyargs` those are paths inside site-pac
 
 ## How a consumer selects and pins the checks
 
-Selection is still resolved by **which layers a project has**, not by sniffing its
-manifest at runtime — so a misconfigured repo goes red instead of quietly skipping a
-check. What changed at rhiza v1.4 is where that resolution lives.
+The checks a project gets follow from **which layers it declares**, never from sniffing its
+manifest at runtime, so a misconfigured repo goes red instead of quietly skipping a check.
 
-Until v1.3 each bundle shipped a make fragment and appended to a `RHIZA_CHECKS`
-accumulator (`core`'s `quality.mk` seeded the two language-neutral checks; `python-core`,
-`rust-core`, `go-core` and `tests` each added `+=` a line). That synced make layer is
-gone — no `.rhiza/rhiza.mk`, no `.rhiza/make.d/`, no fragments. A repo generates its front
-door once:
+`rhiza-task`, the runner rhiza has used since v1.4, derives the list of checks from those
+layers. A repo generates its `Makefile` once, and `make rhiza-test` forwards to the pinned
+runner:
 
 ```bash
 uvx rhiza-task shim > Makefile
 ```
-
-`make rhiza-test` still works and is still what a stranger types, but the Makefile no
-longer *contains* the recipe: a `%:` catch-all forwards unmatched targets to the pinned
-CLI, and the check list is derived from the declared layer set.
 
 Both settings live in `[tool.rhiza-task]` in the consumer's `pyproject.toml`:
 
@@ -208,11 +201,9 @@ layers = ["python"]
 pytest-rhiza = "pytest-rhiza @ git+https://github.com/Jebel-Quant/pytest-rhiza@<version>"
 ```
 
-`<version>` is a placeholder, not a value to copy — and this README deliberately writes no
-literal there. Nothing in this repository bumps a number written in `README.md` (there is
-no `[[tool.bumpversion.files]]` entry for it) and until recently nothing read it either, so
-the pin sat at `0.1.0` for three releases (#17). `tests/test_readme_pin.py` is what notices
-now.
+`<version>` is a placeholder, not a value to copy. This README writes no number there
+because nothing would keep it up to date
+([why](CONTRIBUTING.md#two-things-that-were-decided)).
 
 ### Doctest scope comes from `source_folder`
 
@@ -320,12 +311,6 @@ declared version may be *ahead* of the newest tag, and only for
 tags. A workflow that tags in the same step as the bump never shows the gap, so neither
 ever fires there.
 
-## Two things that were decided
-
-Version pinning and removing the old `.rhiza/tests/` folder were both open questions
-while the split was designed. How they were settled is recorded in
-[CONTRIBUTING.md](CONTRIBUTING.md#two-things-that-were-decided).
-
 ## Development
 
 ```bash
@@ -383,22 +368,14 @@ uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pyte
 uv run --isolated --no-project --refresh-package pytest-rhiza --with . pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict
 ```
 
-**This is a copy, and `ci.yml` is still the definition.** Until #58 the block above did not
-exist, on the #52 reasoning that a second home for a command line is a second thing to keep
-correct — the same argument that removed the Makefile. What that left was a repository where
-reproducing a red job meant opening a workflow file and reading YAML, which is a real cost
-paid by every contributor, including the ones who never write CI.
+`ci.yml` is the definition and this block is a copy of it. `tests/test_readme_gates.py` fails
+when the two differ, so a gate is always edited in both.
 
-So the copy is allowed and **pinned**: `tests/test_readme_gates.py` asserts that every
-command above is the one its job actually runs, and that no CI gate is missing from the
-block. A threshold edited in `ci.yml` and not here fails the suite, which is what makes one
-of the two homes authoritative rather than merely first.
+Two of these need care when run by hand:
 
-Two deliberate gaps. `lowest-deps` rewrites `uv.lock`'s resolution in your working tree —
-run `git restore uv.lock` and then `uv sync --frozen` afterwards to get back. A plain
-`uv sync` may re-resolve instead of restoring (#137). And `rhiza-test`'s line stops at the pytest
-invocation: CI wraps it in a `grep` guard that fails the job if any check *skips* (#34),
-which is a property of the pipeline rather than of the gate.
+- `lowest-deps` rewrites `uv.lock`. Get back with `git restore uv.lock` and then
+  `uv sync --frozen`; a plain `uv sync` may re-resolve instead (#137).
+- `rhiza-test` in CI also fails if any check *skips* (#34). The line above does not.
 
 #### Running all of them
 
@@ -408,31 +385,13 @@ python scripts/gates.py lint test    # just these
 python scripts/gates.py --list       # what is defined, without running anything
 ```
 
-`scripts/gates.py` **runs the block above rather than restating it** (#66), which is what
-keeps it from being the second home #52 removed: it parses that fence and executes what it
-finds, so `ci.yml` is still the only place a gate command line is written. The runner and
-`tests/test_readme_gates.py` share the parser deliberately — if the runner read this file
-its own way, that test would pin a parse of the README that nothing actually executes.
+`scripts/gates.py` runs the block above, and handles what a copied command line does not:
 
-It also closes the two gaps above, which is most of why it is worth having. `lowest-deps` is
-excluded from a bare run and needs naming (or `--all`), because rewriting your lockfile
-should be something you asked for — and when the gate finishes the runner writes the lock's
-pre-run bytes back and re-syncs with `--frozen`, in a `finally`, so a failing or interrupted
-run recovers too and even `--all` leaves `git status` clean (#71, #137). And `rhiza-test`
-carries the `grep` guard, so a local pass means what CI's does instead of going green on
-`32 passed, 2 skipped`.
+- `lowest-deps` runs only when named or with `--all`, and `uv.lock` is restored afterwards.
+- `rhiza-test` fails on a skipped check, as it does in CI.
+- `lint` also covers files git does not track yet.
 
-`lint` gets a second pass over anything git neither tracks nor ignores (#89). Its
-documented command line is `prek run --all-files`, which means every file *git knows about* —
-so an untracked module is invisible to it, while `typecheck`, `docs-coverage` and `test` all
-walk the tree and see it. A fresh CI checkout has everything tracked, so the gap only ever
-showed up as a red CI job on a green local run. The extra pass is the same documented
-command with `--all-files` swapped for `--files <paths>`, not a second `prek` invocation
-written here; a file that is genuinely disposable belongs in `.gitignore`, which is what the
-note printed alongside it says.
-
-Every selected gate runs even after one fails, and the summary at the end is the whole
-picture — the same reason `ci-gate` aggregates rather than the jobs depending on each other.
+Every selected gate runs even after one fails, and the summary at the end shows them all.
 
 `weekly.yml` carries the two that are too slow or noisy for every push: a fresh
 dependency resolution, and a link check over this file.
@@ -440,31 +399,14 @@ dependency resolution, and a link check over this file.
 Day to day, `uv sync` then `uv run pytest` is the loop; `uvx prek install` wires the hooks
 so the formatting gate cannot surprise you.
 
-### Why no Makefile, and why nothing calls jebel-quant/rhiza
+### Design notes
 
-The reasoning behind both — the dependency cycle that removed rhiza's reusable CI, and
-why `scripts/gates.py` is not the second home #52 removed — is in
-[CONTRIBUTING.md](CONTRIBUTING.md#why-no-makefile-and-why-nothing-calls-jebel-quantrhiza).
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the decisions behind this setup:
 
-### The checks, self-applied
-
-The checks run against this repository too — it is a Python project with a README, a
-`pyproject.toml` and a release config, so it is a valid subject for its own assertions.
-That is what the `rhiza-test` job is:
-
-```bash
-uv run --group test pytest -ra --pyargs pytest_rhiza.checks.test_readme
-```
-
-The job names the five modules this project is a subject for, and deliberately not
-`test_cargo_toml` or `test_go_module`: there is no `Cargo.toml` or `go.mod` here for them
-to judge, and a check with no subject skips, which reads as a pass (#34).
-
-Every assertion in those five has to *run*, not just not fail. rhiza's own `Rhiza repository
-checks` job used to report `32 passed, 2 skipped`: its checkout fetched no tags, so the two
-assertions comparing `[project].version` with the newest `vX.Y.Z` had nothing to compare. So
-the `rhiza-test` job checks out with `fetch-depth: 0`, and fails if anything skipped at all
-(#34).
+- [how the gates are wired](CONTRIBUTING.md#how-the-gates-are-wired), and why this repository
+  runs its own checks
+- [why there is no Makefile, and why nothing calls jebel-quant/rhiza](CONTRIBUTING.md#why-no-makefile-and-why-nothing-calls-jebel-quantrhiza)
+- [how version pinning and the old `.rhiza/tests/` folder were settled](CONTRIBUTING.md#two-things-that-were-decided)
 
 ## License
 
