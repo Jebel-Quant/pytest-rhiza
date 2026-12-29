@@ -205,7 +205,7 @@ under `--rhiza-strict` (below), since its examples did not run.
 
 Files outside any package are checked too, at the top level of a folder and in subfolders
 without an `__init__.py`: a namespace package, or a directory of scripts (#174). Hidden
-directories such as `.venv` are left out of that search.
+directories such as `.venv` are never searched, for packages or for other files.
 
 A folder named in `RHIZA_DOCTEST_FOLDERS` that does not exist is warned about when others
 do exist, and fails the check under `--rhiza-strict` (below), so a typo cannot quietly drop

@@ -332,6 +332,22 @@ class TestDiscoveryPaths:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "1 passed" in result.stdout, result.stdout
 
+    @pytest.mark.parametrize(
+        ("folder", "hidden"),
+        [("src", "src/.venv/lib/dep/"), (".", ".venv/lib/dep/"), ("src", "src/demopkg/.cache/")],
+        ids=["below-src", "at-the-root", "inside-a-package"],
+    )
+    def test_a_hidden_package_is_left_out(self, subject: Callable[..., Subject], folder: str, hidden: str) -> None:
+        """Its name starts with a dot, which importlib refused with a TypeError (#185)."""
+        repo = subject(
+            {"src/demopkg/__init__.py": PASSING_PACKAGE, f"{hidden}__init__.py": FAILING_MODULE}, tag="v1.2.3"
+        )
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": folder})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout, result.stdout
+
     def test_files_in_a_subfolder_can_import_each_other(self, subject: Callable[..., Subject]) -> None:
         """As namespace-package members and as scripts run from their own directory.
 
