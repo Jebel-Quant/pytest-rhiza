@@ -27,6 +27,7 @@ and the walk goes on, so one bad module does not hide what the others have to sa
 
 from __future__ import annotations
 
+import ast
 import importlib
 import importlib.util
 import logging
@@ -130,6 +131,41 @@ def _is_hidden(path: Path, folder: Path) -> bool:
     return any(part.startswith(".") for part in path.relative_to(folder).parts[:-1])
 
 
+def _is_idle_program(path: Path) -> bool:
+    r"""Return whether ``path`` is a ``__main__.py`` without examples in its docstrings.
+
+    Such a file is there to be executed, often without a guard, so importing it would start
+    the project's own program inside the test run (#210). It is read instead, and with
+    nothing in it to test it is left alone.
+
+    Args:
+        path: A Python file.
+
+    Returns:
+        False for any other file, and for a ``__main__.py`` that does not parse: importing
+        that one reports the error without running anything.
+
+    Examples:
+        >>> import tempfile
+        >>> main = Path(tempfile.mkdtemp()) / "__main__.py"
+        >>> _ = main.write_text("import sys; sys.exit(0)")
+        >>> _is_idle_program(main)
+        True
+        >>> _ = main.write_text("def f():\n    '''Do it.\n\n    >>> 1\n    1\n    '''")
+        >>> _is_idle_program(main)
+        False
+    """
+    if path.name != "__main__.py":
+        return False
+    try:
+        tree = ast.parse(path.read_bytes())
+    except (SyntaxError, ValueError):
+        return False
+    documented = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    docstrings = [ast.get_docstring(node) or "" for node in ast.walk(tree) if isinstance(node, documented)]
+    return not any(">>>" in docstring for docstring in docstrings)
+
+
 def _iter_modules_from_path(
     logger: logging.Logger,
     package_path: Path,
@@ -163,6 +199,9 @@ def _iter_modules_from_path(
 
         # Convert path to module name in an OS-independent way
         module_name = ".".join(module_path.parts)
+        if _is_idle_program(path):
+            logger.info("Not importing %s: a program without examples", module_name)
+            continue
 
         try:
             yield importlib.import_module(module_name)
@@ -287,7 +326,8 @@ def _loose_files(folder: Path) -> Iterator[Path]:
 
     A file belongs to a package when any directory from ``folder`` down to its own holds an
     ``__init__.py``; the package walk reaches those. Hidden directories (``.venv``) are left
-    out, since they hold tools' files rather than the project's.
+    out, since they hold tools' files rather than the project's, and so is a program without
+    examples; see :func:`_is_idle_program`.
 
     Args:
         folder: The configured folder.
@@ -307,7 +347,7 @@ def _loose_files(folder: Path) -> Iterator[Path]:
     for path in sorted(folder.rglob("*.py")):
         inner = path.relative_to(folder).parts[:-1]
         directories = [folder, *(folder.joinpath(*inner[: depth + 1]) for depth in range(len(inner)))]
-        if _is_hidden(path, folder):
+        if _is_hidden(path, folder) or _is_idle_program(path):
             continue
         if not any((directory / "__init__.py").exists() for directory in directories):
             yield path
