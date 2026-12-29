@@ -257,6 +257,30 @@ def _matching_files(root: Path, entry: str) -> list[Path]:
     return inside + [match for match in matches if match.suffix == ".py" and match.is_file()]
 
 
+def _as_walked(path: Path, folders: list[Path]) -> set[Path]:
+    """Return a file as the walk of each tested folder holding it spells it.
+
+    The walk leaves files out by comparing paths, and ``src/../src/a.py`` equals none it
+    finds: the file was reported as left out and tested all the same (#231).
+
+    Args:
+        path: The file, which may be spelled with ``..``.
+        folders: The folders being tested, which may be too.
+
+    Returns:
+        One path for each of those folders the file is in.
+
+    Examples:
+        >>> [path.as_posix() for path in _as_walked(Path("src/../src/a.py"), [Path("src")])]
+        ['src/a.py']
+        >>> _as_walked(Path("src/../docs/conf.py"), [Path("src")])
+        set()
+    """
+    plain = Path(os.path.normpath(path))
+    bases = [(folder, Path(os.path.normpath(folder))) for folder in folders]
+    return {folder / plain.relative_to(base) for folder, base in bases if plain.is_relative_to(base)}
+
+
 def excluded_files(root: Path, folders: list[Path]) -> tuple[frozenset[Path], list[str]]:
     """Return the files ``RHIZA_DOCTEST_EXCLUDE`` leaves out, and its entries that match none.
 
@@ -292,9 +316,7 @@ def excluded_files(root: Path, folders: list[Path]) -> tuple[frozenset[Path], li
     files: set[Path] = set()
     unmatched: list[str] = []
     for entry in dict.fromkeys(os.environ.get(DOCTEST_EXCLUDE_ENV, "").split()):
-        found = {
-            path for path in _matching_files(root, entry) if any(path.is_relative_to(folder) for folder in folders)
-        }
+        found = {walked for path in _matching_files(root, entry) for walked in _as_walked(path, folders)}
         files |= found
         if not found:
             unmatched.append(entry)
