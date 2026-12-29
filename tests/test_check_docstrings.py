@@ -390,6 +390,32 @@ class TestFailureModes:
         assert "1 unimportable module(s): demopkg.greet" in result.stdout, result.stdout
 
     @pytest.mark.parametrize(
+        ("importer", "label"),
+        [("src/alpha/user.py", "alpha.user"), ("scripts/user.py", "scripts/user.py")],
+        ids=["package", "script"],
+    )
+    def test_a_missing_module_of_another_local_package_fails_the_gate(
+        self, subject: Callable[..., Subject], importer: str, label: str
+    ) -> None:
+        """``beta`` is in the tested folders, so ``beta.gone`` is no optional extra (#176).
+
+        It used to warn, because only the importer's own top-level name was compared.
+        """
+        repo = subject(
+            {
+                "src/alpha/__init__.py": PASSING_PACKAGE,
+                "src/beta/__init__.py": PASSING_PACKAGE,
+                importer: PASSING_MODULE + "\nimport beta.gone  # noqa: F401\n",
+            },
+            tag="v1.2.3",
+        )
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "src scripts"})
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert f"1 unimportable module(s): {label}" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize(
         ("name", "body"),
         [("boom", 'raise ValueError("needs config")\n'), ("__main__", "import sys\n\nsys.exit(0)\n")],
         ids=["value-error", "unguarded-main"],
