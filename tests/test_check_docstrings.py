@@ -313,6 +313,47 @@ class TestDiscoveryPaths:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "1 passed" in result.stdout, result.stdout
 
+    @pytest.mark.parametrize("path", ["src/ns/mod.py", "src/ns/deeper/mod.py"])
+    def test_a_file_in_a_subfolder_without_an_init_is_run(self, subject: Callable[..., Subject], path: str) -> None:
+        """Neither walk reached these, so a wrong example passed even in strict mode (#174)."""
+        repo = subject({"src/demopkg/__init__.py": PASSING_PACKAGE, path: FAILING_MODULE}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Doctest summary" in result.stdout, result.stdout
+
+    def test_a_hidden_directory_is_left_out(self, subject: Callable[..., Subject]) -> None:
+        """A virtual environment under a configured folder is not the project's code."""
+        repo = subject({"scripts/ok.py": PASSING_MODULE, "scripts/.venv/bad.py": FAILING_MODULE}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", env={"RHIZA_DOCTEST_FOLDERS": "scripts"})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout, result.stdout
+
+    def test_files_in_a_subfolder_can_import_each_other(self, subject: Callable[..., Subject]) -> None:
+        """As namespace-package members and as scripts run from their own directory.
+
+        ``a`` loads ``b`` before the walk reaches it, and ``b`` has a relative import of its
+        own, so loading it again under another name would break it.
+        """
+        repo = subject(
+            {
+                "src/ns/a.py": PASSING_MODULE + "\nfrom . import b  # noqa: F401\n",
+                "src/ns/b.py": PASSING_MODULE + "\nfrom .c import VALUE  # noqa: F401\n",
+                "src/ns/c.py": "VALUE = 1\n",
+                "src/tools/run.py": PASSING_MODULE + "\nimport tool_helper  # noqa: F401\n",
+                "src/tools/tool_helper.py": PASSING_MODULE,
+            },
+            tag="v1.2.3",
+        )
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout, result.stdout
+
     def test_a_folder_that_is_itself_a_package_is_left_to_the_package_walk(
         self, subject: Callable[..., Subject]
     ) -> None:

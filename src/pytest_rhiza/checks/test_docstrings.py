@@ -14,8 +14,9 @@ rungs. It moved out in #60: it is a migration concern with an end date, while ru
 the measurement and the tally.
 
 **Two layouts, deliberately.** A folder may hold packages (``src/mypkg/__init__.py``) or
-loose scripts (``utils/link_dogfood.py``); both carry docstrings worth checking, so both
-are discovered.
+loose files (``utils/link_dogfood.py``), at its top level or in subfolders with no
+``__init__.py`` (``scripts/release/notes.py``, ``src/namespace/module.py``). All carry
+docstrings worth checking, so all are discovered (#174).
 
 **What an import failure means depends on whose fault it is.** A module whose import
 stops at a *third-party* module that is not installed is warned about and skipped — an
@@ -229,15 +230,65 @@ def _evict_shadowing_package(
         monkeypatch.delitem(sys.modules, cached, raising=False)
 
 
+def _loose_files(folder: Path) -> Iterator[Path]:
+    """Yield the Python files under ``folder`` that belong to no package, in sorted order.
+
+    A file belongs to a package when any directory from ``folder`` down to its own holds an
+    ``__init__.py``; the package walk reaches those. Hidden directories (``.venv``) are left
+    out, since they hold tools' files rather than the project's.
+
+    Args:
+        folder: The configured folder.
+
+    Yields:
+        Each loose file, at the top level or in a subfolder.
+
+    Examples:
+        >>> import tempfile
+        >>> root = Path(tempfile.mkdtemp())
+        >>> for name in ("top.py", "sub/tool.py", "pkg/__init__.py", "pkg/data/x.py", ".venv/y.py"):
+        ...     (root / name).parent.mkdir(parents=True, exist_ok=True)
+        ...     (root / name).touch()
+        >>> [path.relative_to(root).as_posix() for path in _loose_files(root)]
+        ['sub/tool.py', 'top.py']
+    """
+    for path in sorted(folder.rglob("*.py")):
+        inner = path.relative_to(folder).parts[:-1]
+        directories = [folder, *(folder.joinpath(*inner[: depth + 1]) for depth in range(len(inner)))]
+        if any(part.startswith(".") for part in inner):
+            continue
+        if not any((directory / "__init__.py").exists() for directory in directories):
+            yield path
+
+
+def _already_loaded(name: str, path: Path) -> ModuleType | None:
+    """Return the module ``name`` when it was already imported from ``path``.
+
+    One loose file importing another loads it before the walk gets there. Loading it a
+    second time would need a second name, under which its relative imports do not resolve.
+
+    Args:
+        name: The dotted name the file is importable as.
+        path: The file about to be loaded.
+
+    Returns:
+        The loaded module, or None when there is none or it came from somewhere else.
+    """
+    module = sys.modules.get(name)
+    origin = getattr(module, "__file__", None)
+    return module if origin and Path(origin).resolve() == path.resolve() else None
+
+
 def _loose_module_name(stem: str) -> str:
     """Return the ``sys.modules`` key to register a loose script under.
 
-    The script's own stem, unless a module of that name is already loaded: a ``utils/json.py``
-    registered as ``json`` would hand every later ``import json`` the script instead of the
-    standard library for the rest of the session. A taken name gets a private prefix instead.
+    The script's own stem, dotted below a subfolder (``release.notes``), unless a module of
+    that name is already loaded: a ``utils/json.py`` registered as ``json`` would hand every
+    later ``import json`` the script instead of the standard library for the rest of the
+    session. A taken name gets a private prefix instead.
 
     Args:
-        stem: The script's file name without ``.py``.
+        stem: The script's path below the folder, dotted and without ``.py``.
 
     Returns:
         A name not currently in ``sys.modules``.
@@ -258,12 +309,16 @@ def _iter_loose_modules(
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
 ) -> Iterator[ModuleType]:
-    """Import the top-level ``*.py`` files in ``folder`` that are not part of a package.
+    """Import the ``*.py`` files under ``folder`` that are not part of a package.
 
     A folder of standalone scripts (``utils/``, ``scripts/``, ``tools/``) has no
     ``__init__.py``, so :func:`_find_packages` never reaches it even though its docstrings
-    may carry examples. Each file is loaded from its path rather than by module name, so
-    no ``sys.path`` manipulation is needed and two folders may hold same-named scripts.
+    may carry examples. Nor does it reach a file in a subfolder without one, whether that
+    is a namespace package or just a directory of scripts (#174). Each file is loaded from
+    its path rather than by module name, so two folders may hold same-named scripts.
+
+    A subfolder is also *appended* to ``sys.path``: a script run from there finds its
+    neighbours, and appended rather than prepended it cannot shadow anything installed.
 
     Each script is registered in ``sys.modules`` before it executes, as a normal import
     would be. ``dataclasses`` looks the defining module up there while it builds a class
@@ -273,8 +328,8 @@ def _iter_loose_modules(
     Args:
         logger: The test logger.
         monkeypatch: The test's monkeypatch fixture, so each ``sys.modules`` entry is undone.
-        folder: The directory to scan (not recursed — a package below it is the other
-            discovery path's job).
+        folder: The directory to scan. A package below it is the other discovery path's
+            job.
         broken: Receives ``(path, error)`` for every script whose import failed through its
             own fault; the caller fails on it.
         uninstalled: Receives ``(path, error)`` for every script stopped only by an
@@ -290,8 +345,15 @@ def _iter_loose_modules(
     if (folder / "__init__.py").exists():
         return  # a package; _find_packages handles it
 
-    for path in sorted(folder.glob("*.py")):
-        name = _loose_module_name(path.stem)
+    for path in _loose_files(folder):
+        dotted = ".".join(path.relative_to(folder).with_suffix("").parts)
+        loaded = _already_loaded(dotted, path)
+        if loaded is not None:
+            yield loaded
+            continue
+        if str(path.parent) not in sys.path:
+            monkeypatch.setattr(sys, "path", [*sys.path, str(path.parent)])
+        name = _loose_module_name(dotted)
         spec = importlib.util.spec_from_file_location(name, path)
         if spec is None or spec.loader is None:  # pragma: no cover - defensive
             continue
