@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+import pytest
+
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
 
@@ -45,6 +47,47 @@ class TestReachability:
 
         assert result.returncode != 0
         assert "which no branch contains" in result.stdout, result.stdout
+
+    def test_a_detached_head_does_not_vouch_for_its_own_tag(self, subject: Callable[..., Subject]) -> None:
+        """A CI run for a tag push checks the tag out, and git lists that as a branch (#195)."""
+        repo = subject({"README.md": "# Demo\n"})
+        base = repo.git("rev-parse", "HEAD").stdout.strip()
+        repo.write({"README.md": "# Demo\n\nRelease content.\n"})
+        repo.commit("release", tag="v2.0.0")
+        repo.git("reset", "--hard", base)
+        repo.git("checkout", "--quiet", "v2.0.0")
+
+        result = repo.run("test_release_tags")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "which no branch contains" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize("remote_only", [False, True], ids=["local-branch", "remote-branch"])
+    def test_a_sound_tag_passes_from_a_detached_head(self, subject: Callable[..., Subject], remote_only: bool) -> None:
+        """A CI checkout may have remote-tracking branches and no local one."""
+        repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
+        branch = repo.git("branch", "--show-current").stdout.strip()
+        repo.git("checkout", "--quiet", "v1.2.3")
+        if remote_only:
+            repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+            repo.git("branch", "--quiet", "-D", branch)
+
+        result = repo.run("test_release_tags")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout, result.stdout
+
+    def test_a_checkout_without_any_branch_is_unmeasured(self, subject: Callable[..., Subject]) -> None:
+        """Only the tag was fetched, so nothing says which branch it is on."""
+        repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
+        branch = repo.git("branch", "--show-current").stdout.strip()
+        repo.git("checkout", "--quiet", "v1.2.3")
+        repo.git("branch", "--quiet", "-D", branch)
+
+        result = repo.run("test_release_tags")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "unmeasured: no branch is present locally" in result.stdout, result.stdout
 
     def test_an_untagged_repository_skips(self, subject: Callable[..., Subject]) -> None:
         """A project that has never released has nothing to be unreachable."""

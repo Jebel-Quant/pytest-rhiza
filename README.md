@@ -264,9 +264,9 @@ checks green while judging nothing (#34). Skips here come in two kinds, and the 
 says which:
 
 - **Unmeasured** — the check could have judged the repository but its inputs were missing:
-  no version tags, a repository git cannot read, a shallow clone, a tagged commit not
-  fetched, a default branch git cannot name, no doctest folder or no doctests in it, a
-  configured doctest folder that does not exist, a module whose doctests could not run
+  no version tags, a repository git cannot read, a shallow clone, a tagged commit or every
+  branch not fetched, a default branch git cannot name, no doctest folder or no doctests in
+  it, a configured doctest folder that does not exist, a module whose doctests could not run
   because a third-party import is not installed, no working `bash -n`. The reason starts
   `unmeasured:`.
 - **Not applicable** — there is nothing to judge: a version derived from VCS, or inherited
