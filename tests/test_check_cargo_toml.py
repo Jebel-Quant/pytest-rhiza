@@ -82,6 +82,29 @@ class TestSoundSubject:
         assert f"{TOTAL_CHECKS} passed" in result.stdout, result.stdout
 
 
+class TestVersionShape:
+    """A version is judged whole, by the rules of its own language (#205)."""
+
+    @pytest.mark.parametrize(
+        ("version", "valid"),
+        [
+            ("1.2.3-canary.1", True),
+            ("1.2.3-rc.1+build.5", True),
+            ("1.2.3-1", True),
+            ("1.2.3garbage", False),
+            ("1.2.3.4", False),
+        ],
+    )
+    def test_the_suffix_is_judged_too(self, subject: Callable[..., Subject], version: str, valid: bool) -> None:
+        """Only the start used to be looked at. The newest tag is older, so a release is due."""
+        repo = subject({"Cargo.toml": f'[package]\nname = "demo"\nversion = "{version}"\n'}, tag="v1.2.2")
+
+        result = repo.run("test_cargo_toml", args=("-k", "semver or behind"))
+
+        assert (result.returncode == 0) is valid, result.stdout + result.stderr
+        assert ("does not follow semver" in result.stdout) is not valid, result.stdout
+
+
 class TestManifestShape:
     """Cargo.toml's presence, parseability, and the fields cargo publish requires."""
 

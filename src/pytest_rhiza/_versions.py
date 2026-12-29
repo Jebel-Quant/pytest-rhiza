@@ -42,11 +42,16 @@ Security Notes:
 
 from __future__ import annotations
 
+import re
 import tomllib
 
 from packaging.version import InvalidVersion, Version
 
-__all__ = ["as_version", "assert_declared_version_not_behind_tag", "toml_version"]
+__all__ = ["as_version", "assert_declared_version_not_behind_tag", "is_python_semver", "toml_version"]
+
+
+# A pre-release as Cargo and Go write it: a hyphen, then any name (#205).
+_SEMVER_PRERELEASE = re.compile(r"(\d+\.\d+\.\d+)-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)(?:\+[0-9A-Za-z.-]+)?")
 
 
 def as_version(value: str) -> Version | None:
@@ -55,6 +60,11 @@ def as_version(value: str) -> Version | None:
     Split out so the caller can report a malformed version through ``assert`` like
     every other complaint in this package, rather than raising ``AssertionError`` with
     a long message built at the raise site.
+
+    Python knows only a few names for a pre-release, while Cargo and Go allow any, so
+    ``1.1.0-canary.1`` was called invalid (#205). Such a version is placed after the betas
+    and before the first release candidate, and compared by its own name and number there.
+    A bare number after the hyphen is a pre-release too, not the post-release Python reads.
 
     Args:
         value: A version string, without any leading ``v``.
@@ -67,11 +77,55 @@ def as_version(value: str) -> Version | None:
         <Version('1.2.3')>
         >>> as_version("not-a-version") is None
         True
+        >>> as_version("1.1.0-canary.1") < as_version("1.1.0-canary.2") < as_version("1.1.0")
+        True
+        >>> as_version("1.1.0-1") < as_version("1.1.0")
+        True
     """
+    prerelease = _SEMVER_PRERELEASE.fullmatch(value)
+    if prerelease and (prerelease[2].isdigit() or not _is_python_version(value)):
+        value = f"{prerelease[1]}rc0+{prerelease[2]}"
     try:
         return Version(value)
     except InvalidVersion:
         return None
+
+
+def _is_python_version(value: str) -> bool:
+    """Report whether Python's own version rules accept ``value``.
+
+    Examples:
+        >>> _is_python_version("1.1.0-rc.1"), _is_python_version("1.1.0-canary.1")
+        (True, False)
+    """
+    try:
+        Version(value)
+    except InvalidVersion:
+        return False
+    return True
+
+
+def is_python_semver(value: str) -> bool:
+    """Report whether ``value`` is a Python version of the form MAJOR.MINOR.PATCH.
+
+    A suffix is fine when Python knows it. Checking only how the string starts let
+    ``1.2.3garbage`` and ``1.2.3.4`` through (#205).
+
+    Args:
+        value: The version a ``pyproject.toml`` declares.
+
+    Returns:
+        True for three numbers, optionally followed by a valid suffix.
+
+    Examples:
+        >>> [is_python_semver(v) for v in ("1.2.3", "1.2.3rc1", "1.2.3.dev1", "1.2.3.post1")]
+        [True, True, True, True]
+        >>> [is_python_semver(v) for v in ("1.2", "1.2.3.4", "1.2.3garbage", "1.2.3-canary.1")]
+        [False, False, False, False]
+    """
+    return (
+        re.match(r"\d+\.\d+\.\d+", value) is not None and _is_python_version(value) and len(Version(value).release) == 3
+    )
 
 
 def toml_version(table: str, text: str) -> str | None:

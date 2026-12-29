@@ -39,7 +39,8 @@ from pytest_rhiza._release_state import assert_release_not_stalled
 from pytest_rhiza._toml import TomlTable
 from pytest_rhiza._versions import assert_declared_version_not_behind_tag, toml_version
 
-_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+")
+# With the pre-release and build suffixes semver allows, and nothing else after them (#205).
+_SEMVER_RE = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
 
 # cargo tolerates more than this, but a crate that cannot be published is a crate whose
 # release flow breaks at the last step rather than the first.
@@ -146,7 +147,7 @@ class TestPackageFields:
         ``tag_name = "v{new_version}"`` both assume this shape, and a version cargo
         accepts but that regex does not would fail the release rather than the build.
         """
-        assert _SEMVER_RE.match(declared_version), (
+        assert _SEMVER_RE.fullmatch(declared_version), (
             f"The version {declared_version!r} in Cargo.toml does not follow semver (expected MAJOR.MINOR.PATCH)"
         )
 
