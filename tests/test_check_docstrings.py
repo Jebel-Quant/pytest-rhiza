@@ -292,6 +292,29 @@ class TestUninstalledThirdPartyImports:
         assert "unmeasured:" not in result.stdout, result.stdout
 
 
+class TestSkippedExamples:
+    """An example marked ``+SKIP`` was not run, whatever the Python version counts (#211)."""
+
+    SKIPPED = '"""Demo.\n\n>>> 1 + 1  # doctest: +SKIP\n3\n"""\n'
+
+    def test_nothing_but_skipped_examples_is_unmeasured(self, subject: Callable[..., Subject]) -> None:
+        """Python 3.13 and later include them in ``attempted``, so this passed there."""
+        repo = subject({"src/demopkg/__init__.py": self.SKIPPED}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",))
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "No doctests were found in any module" in result.stdout, result.stdout
+
+    def test_a_skipped_example_beside_one_that_runs_is_fine(self, subject: Callable[..., Subject]) -> None:
+        """Skipping one example is ordinary, as long as something else was measured."""
+        repo = subject({"src/demopkg/__init__.py": self.SKIPPED, "src/demopkg/core.py": PASSING_MODULE}, tag="v1.2.3")
+
+        result = repo.run("test_docstrings", args=("--rhiza-strict",))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 class TestDiscoveryPaths:
     """Packages, namespace-nested packages and loose scripts are three different walks."""
 

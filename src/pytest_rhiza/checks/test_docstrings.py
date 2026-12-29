@@ -125,6 +125,23 @@ def _measure(logger: logging.Logger, capsys: pytest.CaptureFixture[str], module:
         )
 
 
+def _examples_run(results: doctest.TestResults) -> int:
+    """Return how many examples were run, without the ones marked ``+SKIP``.
+
+    Python 3.13 started to include those in ``attempted``, and to give their number as
+    ``skipped``. Counting them let a module with nothing but skipped examples pass as
+    measured there, and only there (#211).
+
+    Args:
+        results: What :func:`doctest.testmod` returned.
+
+    Returns:
+        The number of examples that were executed.
+    """
+    skipped: int = getattr(results, "skipped", 0)
+    return results.attempted - skipped
+
+
 def _measure_all(
     logger: logging.Logger,
     capsys: pytest.CaptureFixture[str],
@@ -145,16 +162,17 @@ def _measure_all(
     tally = _Tally()
     for module in iter_doctest_modules(logger, monkeypatch, folders, tally.broken, tally.uninstalled):
         results = _measure(logger, capsys, module)
-        tally.record(module.__name__, results.attempted, results.failed)
+        attempted = _examples_run(results)
+        tally.record(module.__name__, attempted, results.failed)
         if results.failed:
             logger.warning(
                 "Doctests failed for %s: %d/%d failed",
                 module.__name__,
                 results.failed,
-                results.attempted,
+                attempted,
             )
         else:
-            logger.debug("Doctests passed for %s (%d test(s))", module.__name__, results.attempted)
+            logger.debug("Doctests passed for %s (%d test(s))", module.__name__, attempted)
     return tally
 
 
