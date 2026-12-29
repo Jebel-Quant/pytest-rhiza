@@ -97,6 +97,64 @@ class TestMissingManifest:
         assert "missing a [project] table" in result.stdout, result.stdout
 
 
+class TestFieldsTheBackendSupplies:
+    """PEP 621 lets a manifest list a field in ``dynamic`` instead of writing it (#227)."""
+
+    # The lines of the sound manifest to drop, and how many tests of their values then skip.
+    WRITTEN = {
+        "description": ('description = "A demonstration project"\n', 1),
+        "readme": ('readme = "README.md"\n', 0),
+        "requires-python": ('requires-python = ">=3.11"\n', 1),
+        "license": ('license = "MIT"\n', 0),
+        "authors": ('authors = [{ name = "Demo Author" }]\n', 1),
+    }
+
+    @pytest.mark.parametrize("field", WRITTEN)
+    def test_a_listed_field_counts_as_declared(self, subject: Callable[..., Subject], field: str) -> None:
+        """Flit does this for the description, which failed as missing."""
+        line, skips = self.WRITTEN[field]
+        manifest = SOUND_PYPROJECT.replace(line, f'dynamic = ["{field}"]\n')
+        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
+
+        result = repo.run("test_pyproject", args=("--rhiza-strict",))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"{TOTAL_CHECKS - skips} passed" in result.stdout, result.stdout
+
+    def test_urls_may_be_listed_too(self, subject: Callable[..., Subject]) -> None:
+        """The table is required as well, though not in the same list of fields."""
+        start, end = SOUND_PYPROJECT.index("[project.urls]"), SOUND_PYPROJECT.index("[dependency-groups]")
+        manifest = (SOUND_PYPROJECT[:start] + SOUND_PYPROJECT[end:]).replace(
+            "[project]\n", '[project]\ndynamic = ["urls"]\n'
+        )
+        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
+
+        result = repo.run("test_pyproject")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    @pytest.mark.parametrize("field", WRITTEN)
+    def test_a_field_neither_written_nor_listed_still_fails(self, subject: Callable[..., Subject], field: str) -> None:
+        """Listing another field excuses nothing."""
+        manifest = SOUND_PYPROJECT.replace(self.WRITTEN[field][0], 'dynamic = ["keywords"]\n')
+        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
+
+        result = repo.run("test_pyproject")
+
+        assert result.returncode != 0
+        assert f"missing required field '{field}'" in result.stdout, result.stdout
+
+    def test_the_name_has_to_be_written(self, subject: Callable[..., Subject]) -> None:
+        """The standard does not allow a dynamic name."""
+        manifest = SOUND_PYPROJECT.replace('name = "demo"\n', 'dynamic = ["name"]\n', 1)
+        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
+
+        result = repo.run("test_pyproject")
+
+        assert result.returncode != 0
+        assert "missing required field 'name'" in result.stdout, result.stdout
+
+
 class TestRequiredFields:
     """The field assertions have to fail on a manifest that omits them."""
 
@@ -387,7 +445,7 @@ class TestBumpversionDiscovery:
     def test_a_manifest_declaring_no_version_at_all_is_reported(self, subject: Callable[..., Subject]) -> None:
         """Neither written nor dynamic is the one case that must still fail.
 
-        The pair to the test above, and the reason ``_version_is_dynamic`` reads the
+        The pair to the test above, and the reason ``_is_dynamic`` reads the
         ``dynamic`` list rather than inferring from an absent ``version``: without this,
         making the six assertions skip on a missing version would have excused a manifest
         that simply forgot the field, and a wheel cannot be built from one.

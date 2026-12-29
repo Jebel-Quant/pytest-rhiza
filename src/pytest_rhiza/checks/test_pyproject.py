@@ -34,6 +34,9 @@ a disagreement between a number in a file and a number in git. A version *derive
 git cannot disagree with git. What the six assert is that a project which keeps the two
 in step by hand has actually done so.
 
+Any other field but ``name`` may be dynamic too: Flit, for one, reads the description from the
+module. Such a field counts as declared, and the tests of its value skip (#227).
+
 One defect does not go away, and it is worth knowing because it is silent: a VCS-derived
 version resolves to something like ``0.1.dev1+g1234567`` in a clone with no tags, so a
 release built from a shallow checkout publishes at a version nobody asked for. That is a
@@ -88,31 +91,43 @@ def project(pyproject: TomlTable) -> TomlTable:
     return table
 
 
-def _version_is_dynamic(project: TomlTable) -> bool:
-    """Report whether the project derives its version rather than declaring it.
+def _is_dynamic(project: TomlTable, field: str) -> bool:
+    """Report whether the project leaves a field to its build backend.
 
     PEP 621's rule is that a key the backend supplies must be named in ``dynamic`` and
     must *not* also be written in the table. Read the declaration rather than inferring
-    from an absent ``version``, so that a manifest which simply forgot the field is
-    reported by :meth:`TestProjectFields.test_a_version_is_declared` instead of being
-    silently excused from six assertions.
+    from an absent key, so that a manifest which simply forgot the field is reported
+    instead of being silently excused from the assertions about it.
 
     Args:
         project: The parsed ``[project]`` table.
+        field: The key to look for.
 
     Returns:
-        True when ``version`` is listed in ``[project].dynamic``.
+        True when the field is listed in ``[project].dynamic``. Never for ``name``, the one
+        field the standard requires to be written.
 
     Examples:
-        >>> _version_is_dynamic({"dynamic": ["version"]})
+        >>> _is_dynamic({"dynamic": ["version"]}, "version")
         True
-        >>> _version_is_dynamic({"version": "1.2.3"})
+        >>> _is_dynamic({"version": "1.2.3"}, "version")
         False
-        >>> _version_is_dynamic({})
+        >>> _is_dynamic({"dynamic": ["name"]}, "name")
         False
     """
     dynamic = project.get("dynamic")
-    return isinstance(dynamic, list) and "version" in dynamic
+    return field != "name" and isinstance(dynamic, list) and field in dynamic
+
+
+def _skip_when_supplied(project: TomlTable, field: str) -> None:
+    """Skip a test of a field's value when the build backend supplies it (#227).
+
+    Args:
+        project: The parsed ``[project]`` table.
+        field: The key whose value the test is about. One written *and* dynamic is judged.
+    """
+    if field not in project and _is_dynamic(project, field):
+        pytest.skip(f"[project].{field} is dynamic — no written value to judge")
 
 
 @pytest.fixture(scope="module")
@@ -123,7 +138,7 @@ def static_version(project: TomlTable) -> str:
     project reports the same reason six times rather than six different ones -- and so
     that adding such an assertion cannot forget to handle the dynamic case.
     """
-    if _version_is_dynamic(project):
+    if _is_dynamic(project, "version"):
         pytest.skip("[project].version is dynamic — no written version to compare against git")
     version = project.get("version")
     if not isinstance(version, str):
@@ -155,8 +170,8 @@ class TestProjectFields:
 
     @pytest.mark.parametrize("field", _REQUIRED_PROJECT_FIELDS)
     def test_required_field_present(self, project: TomlTable, field: str) -> None:
-        """Each required [project] field must be present."""
-        assert field in project, f"[project] is missing required field '{field}'"
+        """Each required [project] field must be written, or left to the backend (#227)."""
+        assert field in project or _is_dynamic(project, field), f"[project] is missing required field '{field}'"
 
     def test_name_is_non_empty_string(self, project: TomlTable) -> None:
         """[project].name must be a non-empty string."""
@@ -178,12 +193,12 @@ class TestProjectFields:
         a project that builds perfectly well.
         """
         static = isinstance(project.get("version"), str)
-        assert static or _version_is_dynamic(project), (
+        assert static or _is_dynamic(project, "version"), (
             '[project] declares no version. Write one (`version = "1.2.3"`), or derive it '
             'from the VCS by listing it in `dynamic` (`dynamic = ["version"]`) with a '
             "backend plugin such as hatch-vcs."
         )
-        assert not (static and _version_is_dynamic(project)), (
+        assert not (static and _is_dynamic(project, "version")), (
             "[project] both writes `version` and lists it in `dynamic`, which PEP 621 "
             "forbids: the two can disagree and nothing says which wins. Keep whichever is "
             "the source of truth and delete the other."
@@ -201,12 +216,14 @@ class TestProjectFields:
 
     def test_requires_python_is_set(self, project: TomlTable) -> None:
         """[project].requires-python must be set to a non-empty constraint."""
+        _skip_when_supplied(project, "requires-python")
         rp = project.get("requires-python", "")
         assert isinstance(rp, str), "[project].requires-python must be a string"
         assert rp.strip(), "[project].requires-python must be a non-empty version constraint"
 
     def test_authors_have_names(self, project: TomlTable) -> None:
         """[project].authors must contain at least one entry with a non-empty 'name'."""
+        _skip_when_supplied(project, "authors")
         authors = project.get("authors", [])
         assert isinstance(authors, list), "[project].authors must be a list"
         assert len(authors) >= 1, "[project].authors must list at least one author"
@@ -215,6 +232,7 @@ class TestProjectFields:
 
     def test_description_is_non_empty_string(self, project: TomlTable) -> None:
         """[project].description must be a non-empty string."""
+        _skip_when_supplied(project, "description")
         desc = project.get("description", "")
         assert isinstance(desc, str), "[project].description must be a string"
         assert desc.strip(), "[project].description must be a non-empty string"
@@ -232,8 +250,8 @@ class TestProjectUrls:
         return table
 
     def test_urls_table_present(self, project: TomlTable) -> None:
-        """[project.urls] must be present."""
-        assert "urls" in project, "pyproject.toml is missing a [project.urls] table"
+        """[project.urls] must be present, or left to the backend."""
+        assert "urls" in project or _is_dynamic(project, "urls"), "pyproject.toml is missing a [project.urls] table"
 
     def test_homepage_configured(self, urls: TomlTable) -> None:
         """[project.urls] must include a Homepage entry."""

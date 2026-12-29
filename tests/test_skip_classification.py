@@ -122,6 +122,7 @@ CLASSIFIED: tuple[Site, ...] = (
     Site("checks/test_pyproject.py", "pyproject", NOT_APPLICABLE, "not a Python repo"),
     Site("checks/test_pyproject.py", "static_version", NOT_APPLICABLE, "dynamic version: nothing written to compare"),
     Site("checks/test_pyproject.py", "static_version", NOT_APPLICABLE, "dynamic version: nothing written to compare"),
+    Site("checks/test_pyproject.py", "_skip_when_supplied", NOT_APPLICABLE, "dynamic field: no written value to judge"),
     Site("checks/test_pyproject.py", "TestProjectUrls.urls", NOT_APPLICABLE, "optional table not declared"),
     Site(
         "checks/test_pyproject.py", "TestProjectClassifiers.classifiers", NOT_APPLICABLE, "optional field not declared"

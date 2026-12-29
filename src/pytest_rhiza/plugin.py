@@ -231,7 +231,8 @@ def latest_tag(root: pathlib.Path) -> str:
     Returns:
         str: The highest version tag, e.g. ``v1.3.1``.
     """
-    result = git(root, "tag", "--list", "v*", "--sort=-version:refname")
+    # `column.ui = always` would put several tags on one line, terminal or not (#228).
+    result = git(root, "tag", "--no-column", "--list", "v*", "--sort=-version:refname")
     if result.returncode != 0:
         detail = result.stderr.strip() or f"exit status {result.returncode}"
         unmeasured(f"git could not list the tags in {root}: {detail}")

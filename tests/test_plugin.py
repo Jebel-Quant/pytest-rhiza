@@ -26,13 +26,16 @@ def _git(cwd: Path, *args: str) -> None:
     subprocess.run([_GIT, *args], cwd=cwd, check=True, capture_output=True)  # nosec B603
 
 
-def _assert_latest_tag(pytester: pytest.Pytester, tags: tuple[str, ...], expected: str) -> None:
+def _assert_latest_tag(
+    pytester: pytest.Pytester, tags: tuple[str, ...], expected: str, *, config: tuple[str, ...] = ()
+) -> None:
     """Tag a throwaway repository and assert which tag ``latest_tag`` reports.
 
     Args:
         pytester: The inner pytest run, whose directory becomes the repository.
         tags: Tags to place on its only commit.
         expected: The tag the fixture must return.
+        config: A git setting for that repository, as a name and a value.
     """
     repo = pytester.path
     _git(repo, "init", "-q")
@@ -43,6 +46,8 @@ def _assert_latest_tag(pytester: pytest.Pytester, tags: tuple[str, ...], expecte
     _git(repo, "commit", "-q", "-m", "seed")
     for tag in tags:
         _git(repo, "tag", tag)
+    if config:
+        _git(repo, "config", *config)
 
     pytester.makeini("[pytest]\n")
     pytester.makepyfile(
@@ -139,6 +144,10 @@ class TestLatestTag:
     def test_reports_the_newest_tag_by_version_order(self, pytester: pytest.Pytester) -> None:
         """v0.10.0 beats v0.9.0 — version order, not the lexicographic order git defaults to."""
         _assert_latest_tag(pytester, ("v0.9.0", "v0.10.0", "v0.2.0"), "v0.10.0")
+
+    def test_tags_printed_in_columns_are_told_apart(self, pytester: pytest.Pytester) -> None:
+        """``column.ui = always`` applies without a terminal, and made one tag of them all (#228)."""
+        _assert_latest_tag(pytester, ("v0.9.0", "v1.0.0", "v0.1.0"), "v1.0.0", config=("column.ui", "always"))
 
     def test_a_final_release_beats_its_own_pre_release(self, pytester: pytest.Pytester) -> None:
         """Git sorts v1.0.0-rc1 above v1.0.0, which reported a completed release as stalled (#157)."""
