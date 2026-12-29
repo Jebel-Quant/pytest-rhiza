@@ -16,9 +16,9 @@ plugin instead of synced into every consumer repository as `.rhiza/tests/`.
 
 ## Why
 
-The seven modules the template syncs into `.rhiza/tests/` are parameterised by exactly two
-things: the repository root, and `SOURCE_FOLDER` from `.rhiza/.env`. Nothing else about
-them varies per project. Distributing them by file copy costs every consumer repo:
+The rhiza template used to sync these checks into every repository as seven files under
+`.rhiza/tests/`. They vary between projects by two things only: the repository root and the
+source folder. Copying the files cost every consumer repo:
 
 - seven template-owned files in the tree, plus a `conftest.py` nobody may edit
 - `pythonpath = .rhiza/tests` in `pytest.ini`, so the synced suite can import itself
@@ -26,10 +26,10 @@ them varies per project. Distributing them by file copy costs every consumer rep
   code to the project's 100% docstring bar
 - `--with pytest-timeout --with python-dotenv --with packaging` spelled out in the
   `rhiza-test` recipe, because a copied file carries no dependency metadata
-- the template's own `TestSkipFlag` meta-tests re-running in every project, testing rhiza
+- the template's own `TestSkipFlag` meta-tests running again in every project, testing rhiza
   against itself
 
-All five go away when the checks are a dependency. The dependency list is deliberately
+All five go away now that the checks are a dependency. The dependency list is deliberately
 three small packages — folding them into `rhiza` would pull `jinja2`, `typer`, `rich` and
 `loguru` into every test environment, and into `rhiza-tools` would add `pandas` and
 `plotly`. It was four until #53 traded python-dotenv for ten lines of stdlib parsing: it
@@ -42,12 +42,36 @@ installed in every rhiza-managed repo's test environment.
 uv add --dev pytest-rhiza
 ```
 
-Or, the way a consumer's `rhiza-test` gate does it, without touching the project's
-dependencies:
+Then name the checks you want. For a Python project, from the repository root:
+
+```bash
+uv run pytest --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings
+```
+
+Or run them without touching the project's dependencies, the way a consumer's `rhiza-test`
+gate does:
 
 ```bash
 uv run --with pytest-rhiza pytest --pyargs pytest_rhiza.checks.test_readme
 ```
+
+In CI, add `--rhiza-strict` and check out with `fetch-depth: 0`, so that a check which could
+not measure anything fails instead of skipping. See
+[Strict mode](#strict-mode-fail-a-check-that-measured-nothing).
+
+## Settings
+
+Everything is optional.
+
+| setting | default | what it does |
+| --- | --- | --- |
+| `--rhiza-root DIR` | [detected](#which-repository-is-root) | the repository to check |
+| `--rhiza-strict`, or `RHIZA_STRICT=1` | off | [fail a check that measured nothing](#strict-mode-fail-a-check-that-measured-nothing) |
+| `RHIZA_DOCTEST_FOLDERS` | `src` | [folders whose doctests run](#doctest-scope-comes-from-source_folder), separated by spaces |
+| `RHIZA_RELEASE_GRACE_DAYS` | 3 | [days a merged version bump may stay untagged](#how-long-a-release-may-stay-in-flight) |
+| `RHIZA_RELEASE_FLOW=1` | off | [declare that the repository releases with `/rhiza:release`](#using-it-without-rhiza) |
+| `RHIZA_EXECUTE_TIMEOUT` | 120 | [seconds a README example may run](#readme-examples-are-doctest-transcripts) |
+| `RHIZA_INSPECT_TIMEOUT` | 30 | seconds a git query or a `bash -n` may take |
 
 ## How it is put together
 
@@ -65,17 +89,20 @@ in the session without a `conftest.py`:
 **The checks** are tests, which an entry point cannot contribute, so they are named
 explicitly with `--pyargs`. One module per file the template used to sync, names unchanged:
 
-| module | named by | replaces |
+| module | layer | what it checks |
 | --- | --- | --- |
-| `test_readme` | `core` | `.rhiza/tests/test_readme.py` |
-| `test_release_tags` | `core` | `.rhiza/tests/test_release_tags.py` |
-| `test_pyproject` | `python-core` | `.rhiza/tests/test_pyproject.py` |
-| `test_docstrings` | `python-core` | `.rhiza/tests/test_docstrings.py` |
-| `test_readme_validation` | `tests` | `.rhiza/tests/test_readme_validation.py` |
-| `test_cargo_toml` | `rust-core` | `.rhiza/tests/test_cargo_toml.py` |
-| `test_go_module` | `go-core` | `.rhiza/tests/test_go_module.py` |
+| `test_readme` | `core` | `README.md` exists, and its shell fences parse |
+| `test_release_tags` | `core` | the newest version tag is on a commit some branch contains |
+| `test_pyproject` | `python-core` | `pyproject.toml` metadata, and its version against the tags |
+| `test_docstrings` | `python-core` | the examples in docstrings give the output they show |
+| `test_readme_validation` | `tests` | the README's Python examples give the output they show |
+| `test_cargo_toml` | `rust-core` | `Cargo.toml` metadata, and its version against the tags |
+| `test_go_module` | `go-core` | `go.mod`, and the version constant against the tags |
 
-That table is not prose. The fence below enumerates what the installed package actually
+The layer is the rhiza template bundle that selects the module. The three manifest checks
+also check the bump-my-version config.
+
+The list of modules is checked. The fence below enumerates what the installed package actually
 ships, and the `rhiza-test` job in `.github/workflows/ci.yml` executes it against this
 README — so adding or removing a check without updating the list above turns that job
 red:
@@ -189,18 +216,19 @@ now.
 
 ### Doctest scope comes from `source_folder`
 
-`checks/test_docstrings.py` takes its folders from the `RHIZA_DOCTEST_FOLDERS`
-environment variable, falling back to `src`. `rhiza-task rhiza-test` sets that variable to
-the project's `source_folder` setting (since rhiza-task 0.3.1,
-Jebel-Quant/rhiza-task#18), so under the CLI the doctests run wherever the project keeps
-its Python — no wrapper needed. Only a bare `pytest --pyargs pytest_rhiza.checks.*` run,
-outside the CLI, resolves `src` alone; export the variable around it if your Python lives
+`checks/test_docstrings.py` takes its folders from the `RHIZA_DOCTEST_FOLDERS` environment
+variable, then from `SOURCE_FOLDER` in a legacy `.rhiza/.env`, then `src`. `rhiza-task
+rhiza-test` sets that variable to the project's `source_folder` setting (since rhiza-task
+0.3.1, Jebel-Quant/rhiza-task#18), so under the CLI the doctests run wherever the project
+keeps its Python — no wrapper needed. Only a bare `pytest --pyargs pytest_rhiza.checks.*`
+run, outside the CLI, has to fall back; export the variable around it if your Python lives
 elsewhere.
 
 The check runs every `>>>` example with `doctest.testmod`, not just a presence test. A
 package module whose import fails through its own fault — a missing sibling, a missing
-module of another package in the tested folders, a name that no longer exists — fails the gate, since its examples could not run, and so does a loose
-script that raises or exits on import. A module or script stopped only by an uninstalled
+module of another package in the tested folders, a name that no longer exists — fails the
+gate, since its examples could not run, and so does a loose script that raises or exits on
+import. A module or script stopped only by an uninstalled
 third-party module (an optional extra) is warned about and left out, which fails the check
 under `--rhiza-strict` (below), since its examples did not run.
 
@@ -244,14 +272,16 @@ A skipped check reads as a pass, which is how a CI checkout with no tags kept th
 checks green while judging nothing (#34). Skips here come in two kinds, and the reason
 says which:
 
-- **Unmeasured** — the check could have judged the repository but its inputs were
-  missing: no version tags, a shallow clone, a tagged commit not fetched, a default branch
-  git cannot name, no doctest folder or no doctests in it, a configured doctest folder
-  that does not exist, a module whose doctests could not run because a third-party import
-  is not installed, no working `bash -n`. The reason starts `unmeasured:`.
-- **Not applicable** — there is nothing to judge: a version derived from VCS, or
-  inherited from a Cargo workspace whose root manifest is not the one being checked, an optional table such as `[project.urls]` the project
-  does not declare, or a missing manifest that its own existence test already reports.
+- **Unmeasured** — the check could have judged the repository but its inputs were missing:
+  no version tags, a repository git cannot read, a shallow clone, a tagged commit not
+  fetched, a default branch git cannot name, no doctest folder or no doctests in it, a
+  configured doctest folder that does not exist, a module whose doctests could not run
+  because a third-party import is not installed, no working `bash -n`. The reason starts
+  `unmeasured:`.
+- **Not applicable** — there is nothing to judge: a version derived from VCS, or inherited
+  from a Cargo workspace whose root manifest is not the one being checked, an optional table
+  such as `[project.urls]` the project does not declare, or a missing manifest that its own
+  existence test already reports.
 
 `--rhiza-strict` turns every *unmeasured* skip into a failure and leaves the others alone.
 `RHIZA_STRICT=1` does the same for a runner that builds the pytest command line itself:
@@ -388,8 +418,9 @@ It also closes the two gaps above, which is most of why it is worth having. `low
 excluded from a bare run and needs naming (or `--all`), because rewriting your lockfile
 should be something you asked for — and when the gate finishes the runner writes the lock's
 pre-run bytes back and re-syncs with `--frozen`, in a `finally`, so a failing or interrupted
-run recovers too and even `--all` leaves `git status` clean (#71, #137). And `rhiza-test` carries the `grep` guard, so a local pass means
-what CI's does instead of going green on `32 passed, 2 skipped`.
+run recovers too and even `--all` leaves `git status` clean (#71, #137). And `rhiza-test`
+carries the `grep` guard, so a local pass means what CI's does instead of going green on
+`32 passed, 2 skipped`.
 
 `lint` gets a second pass over anything git neither tracks nor ignores (#89). Its
 documented command line is `prek run --all-files`, which means every file *git knows about* —
@@ -429,14 +460,11 @@ The job names the five modules this project is a subject for, and deliberately n
 `test_cargo_toml` or `test_go_module`: there is no `Cargo.toml` or `go.mod` here for them
 to judge, and a check with no subject skips, which reads as a pass (#34).
 
-The five come to 34 assertions, and all 34 *run* — which is the part worth checking,
-because rhiza's own `Rhiza repository checks` job used to report `32 passed, 2
-skipped`: its checkout fetched no tags, so the two assertions comparing
-`[project].version` against the newest `vX.Y.Z` had nothing to compare and skipped. That is
-the one place where local was *stronger* than that job rather than weaker, and it is why
-the `rhiza-test` job checks out with `fetch-depth: 0` and then fails if anything skipped at
-all (#34) — fetching tags fixes today's symptom, and the no-skip guard is what stops the
-failure mode returning through some other change.
+Every assertion in those five has to *run*, not just not fail. rhiza's own `Rhiza repository
+checks` job used to report `32 passed, 2 skipped`: its checkout fetched no tags, so the two
+assertions comparing `[project].version` with the newest `vX.Y.Z` had nothing to compare. So
+the `rhiza-test` job checks out with `fetch-depth: 0`, and fails if anything skipped at all
+(#34).
 
 ## License
 
