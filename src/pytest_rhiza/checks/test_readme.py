@@ -28,15 +28,16 @@ from pathlib import Path
 
 import pytest
 
-from pytest_rhiza._fences import BASH, bash_usable, classify_bash_blocks
+from pytest_rhiza._fences import classify_bash_blocks, working_bash
 from pytest_rhiza._process import run
 from pytest_rhiza._skips import unmeasured
 
 
-def _assert_parses(index: int, code: str) -> None:
+def _assert_parses(bash: str, index: int, code: str) -> None:
     """Fail the test unless ``bash -n`` accepts one fence.
 
     Args:
+        bash: The bash to ask, from :func:`~pytest_rhiza._fences.working_bash`.
         index: The fence's position among all shell fences, for the failure message.
         code: The fence body.
 
@@ -44,12 +45,12 @@ def _assert_parses(index: int, code: str) -> None:
         Failed: via :func:`pytest.fail`, when bash rejects the snippet.
     """
     result = run(
-        [BASH, "-n"],
+        [bash, "-n"],
         stdin=code,
         on_timeout=(
             f"`bash -n` never finished parsing block {index}. It parses without executing, "
             f"so this is the shell itself wedging rather than the fence running — see "
-            f"`pytest_rhiza._fences.bash_usable` for the platform this tends to be."
+            f"`pytest_rhiza._fences.working_bash` for the platform this tends to be."
         ),
     )
     if result.returncode == 0:
@@ -86,7 +87,7 @@ class TestReadmeBashFragments:
     def test_bash_blocks_basic_syntax(self, root: Path, logger: logging.Logger) -> None:
         """Every non-skipped `bash`, `sh` or `shell` block should parse under `bash -n`.
 
-        Skips where no working bash exists — see :func:`pytest_rhiza._fences.bash_usable`.
+        Skips where no working bash exists — see :func:`pytest_rhiza._fences.working_bash`.
         A README's fences are the same text on every platform, so one runner that can
         parse them is enough; a runner that cannot must not invent syntax errors.
 
@@ -94,7 +95,8 @@ class TestReadmeBashFragments:
         :func:`pytest_rhiza._fences.classify_bash_blocks` — doctested there rather than
         settled inline here.
         """
-        if not bash_usable():
+        bash = working_bash()
+        if bash is None:
             unmeasured("no working `bash -n` on this platform; README fences unchecked")
 
         blocks = classify_bash_blocks((root / "README.md").read_text(encoding="utf-8"))
@@ -105,4 +107,4 @@ class TestReadmeBashFragments:
                 logger.info("Skipping bash block %d (%s)", index, reason)
                 continue
             logger.debug("Checking bash block %d:\n%s", index, code)
-            _assert_parses(index, code)
+            _assert_parses(bash, index, code)

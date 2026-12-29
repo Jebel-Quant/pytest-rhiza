@@ -11,6 +11,7 @@ from __future__ import annotations
 import doctest
 import json
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ from pytest_rhiza._fences import (
     pycon_doctest,
     should_skip,
     skip_reason,
+    working_bash,
 )
 
 
@@ -374,7 +376,7 @@ class TestBashUsable:
     error message. Probing a known-good snippet is what tells the two apart.
     """
 
-    def test_agrees_with_the_real_interpreter(self) -> None:
+    def test_agrees_with_the_real_interpreter(self, monkeypatch) -> None:
         """The probe's verdict matches what this platform's bash actually does.
 
         The one test here that talks to the real interpreter, so it asserts agreement
@@ -383,7 +385,8 @@ class TestBashUsable:
         version asserted True unless ``os.name == "nt"``, which confused the platform
         for the capability and failed the moment a broken bash was put on PATH.
         """
-        bash_usable.cache_clear()
+        working_bash.cache_clear()
+        monkeypatch.setattr(_fences, "GIT", "no-git-anywhere")
         try:
             direct = subprocess.run([_fences.BASH, "-n"], input=":\n", capture_output=True, text=True)
         except OSError:
@@ -400,7 +403,7 @@ class TestBashUsable:
         belongs to a Windows-only stub, and a stand-in like ``false`` does not exist
         there, so the test would pass on Windows for the wrong reason.
         """
-        bash_usable.cache_clear()
+        working_bash.cache_clear()
 
         def _silent_failure(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
             """Stand in for a bash that exits non-zero saying nothing at all."""
@@ -411,7 +414,8 @@ class TestBashUsable:
 
     def test_rejects_a_missing_bash(self, monkeypatch) -> None:
         """No bash on PATH raises OSError, which the probe swallows into False."""
-        bash_usable.cache_clear()
+        working_bash.cache_clear()
+        monkeypatch.setattr(_fences, "GIT", "no-git-anywhere")
         monkeypatch.setattr(_fences, "BASH", "no-such-shell-anywhere")
         assert bash_usable() is False
 
@@ -427,7 +431,7 @@ class TestBashUsable:
 
         Faked, because a bash that hangs on ``:`` cannot be produced on demand.
         """
-        bash_usable.cache_clear()
+        working_bash.cache_clear()
 
         def _hangs(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
             """Stand in for a bash that never returns."""
@@ -435,11 +439,11 @@ class TestBashUsable:
 
         monkeypatch.setattr(_fences.subprocess, "run", _hangs)
         assert bash_usable() is False
-        bash_usable.cache_clear()
+        working_bash.cache_clear()
 
     def test_accepts_an_interpreter_that_parses(self, monkeypatch) -> None:
         """A bash that exits zero is usable — the mirror of the silent-failure case."""
-        bash_usable.cache_clear()
+        working_bash.cache_clear()
         monkeypatch.setattr(_fences.subprocess, "run", _parses_cleanly)
         assert bash_usable() is True
 
@@ -449,10 +453,66 @@ class TestBashUsable:
         Driven through the fake so it holds on Windows too, where the real probe is
         legitimately False and the caching question is the same either way.
         """
-        bash_usable.cache_clear()
+        working_bash.cache_clear()
         monkeypatch.setattr(_fences.subprocess, "run", _parses_cleanly)
         assert bash_usable() is True
 
         monkeypatch.setattr(_fences, "BASH", "no-such-shell-anywhere")
         assert bash_usable() is True, "cached result should survive a later BASH change"
-        bash_usable.cache_clear()
+        working_bash.cache_clear()
+
+
+class TestGitBash:
+    """Git for Windows ships a bash that is usually not on the PATH (#218).
+
+    The layout is recreated with empty files and the child process is faked, so the choice
+    is tested on every platform. ``test_check_readme.py`` runs the check for real.
+    """
+
+    @pytest.fixture
+    def installed(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+        """Lay out ``<Git>``, put its ``cmd`` git in use, and forget the cached answer around it."""
+        for name in ("cmd/git.exe", "bin/bash.exe", "mingw64/bin/git.exe"):
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).touch()
+        monkeypatch.setattr(_fences, "BASH", "path-bash")
+        monkeypatch.setattr(_fences, "GIT", str(tmp_path / "cmd" / "git.exe"))
+        working_bash.cache_clear()
+        yield tmp_path
+        working_bash.cache_clear()
+
+    @staticmethod
+    def _only_works(monkeypatch: pytest.MonkeyPatch, *working: str) -> None:
+        """Let just these commands parse the probe; any other exits non-zero in silence."""
+
+        def _run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            """Stand in for the probe's child process."""
+            return subprocess.CompletedProcess(command, 0 if command[0] in working else 1, stdout="", stderr="")
+
+        monkeypatch.setattr(_fences.subprocess, "run", _run)
+
+    @pytest.mark.parametrize("git", ["cmd/git.exe", "mingw64/bin/git.exe"])
+    def test_it_is_used_when_the_one_on_the_path_does_not_work(
+        self, installed: Path, monkeypatch: pytest.MonkeyPatch, git: str
+    ) -> None:
+        """From either place Git may be started from."""
+        bash = str(installed / "bin" / "bash.exe")
+        monkeypatch.setattr(_fences, "GIT", str(installed / git))
+        self._only_works(monkeypatch, bash)
+
+        assert working_bash() == bash
+
+    def test_a_working_one_on_the_path_is_preferred(self, installed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The PATH is the user's choice (#143)."""
+        self._only_works(monkeypatch, "path-bash", str(installed / "bin" / "bash.exe"))
+
+        assert working_bash() == "path-bash"
+
+    def test_neither_working_is_no_bash(self, installed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Whether Git's own is broken or missing."""
+        self._only_works(monkeypatch)
+        assert working_bash() is None
+
+        (installed / "bin" / "bash.exe").unlink()
+        working_bash.cache_clear()
+        assert working_bash() is None

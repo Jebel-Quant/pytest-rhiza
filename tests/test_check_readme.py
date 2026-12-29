@@ -19,6 +19,8 @@ nothing", which is why the counts are asserted rather than just the exit status.
 
 from __future__ import annotations
 
+import shutil
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -125,6 +127,35 @@ class TestBashFenceExclusions:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "no working `bash -n` on this platform" in result.stdout, result.stdout
         assert "1 skipped" in result.stdout, result.stdout
+
+    def test_the_bash_beside_git_is_used_when_only_git_is_on_the_path(
+        self, subject: Callable[..., Subject], tmp_path: Path
+    ) -> None:
+        """The PATH a default Git for Windows installation leaves behind (#218).
+
+        On Windows this is the installed Git. Elsewhere its folders are recreated around the
+        system's bash, so the same command line is covered there.
+        """
+        if sys.platform == "win32":
+            found = shutil.which("git")
+            assert found is not None
+            installed = next(folder for folder in Path(found).parents if (folder / "cmd" / "git.exe").is_file())
+        else:
+            bash = shutil.which("bash")
+            if bash is None:
+                pytest.skip("no bash on this machine to put beside git")
+            installed = tmp_path / "Git"
+            (installed / "cmd").mkdir(parents=True)
+            (installed / "bin").mkdir()
+            (installed / "cmd" / "git").symlink_to(sys.executable)
+            (installed / "bin" / "bash.exe").symlink_to(bash)
+        repo = subject({"README.md": "# Demo\n\n```bash\nif true; then\n```\n"}, tag="v1.2.3")
+
+        result = repo.run("test_readme", args=("--rhiza-strict",), env={"PATH": str(installed / "cmd")})
+
+        assert result.returncode != 0
+        assert "no working `bash -n`" not in result.stdout, result.stdout
+        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
 
 
 class TestShellFenceLabels:
