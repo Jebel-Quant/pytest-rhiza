@@ -17,6 +17,9 @@ Validates that Cargo.toml:
 - carries a license or license-file, which deny.toml's allow-list checks against
 - version matches the latest git tag (vX.Y.Z → X.Y.Z)
 
+The version is ``[package].version``, or ``[workspace.package].version`` when the root
+manifest writes one for its members to inherit (#184).
+
 …and that the shipped .bumpversion.toml can still write the version back:
 - it is the config bump-my-version discovers, and nothing shadows it
 - it points at Cargo.toml's [package] table, anchored
@@ -27,7 +30,6 @@ from __future__ import annotations
 
 import re
 import tomllib
-from functools import partial
 from pathlib import Path
 
 import pytest
@@ -69,6 +71,46 @@ def package(cargo_toml: TomlTable) -> TomlTable:
     return table
 
 
+def _manifest_version(text: str) -> str | None:
+    r"""Return the version a root Cargo.toml writes, for its package or for its members.
+
+    Args:
+        text: The manifest's content, possibly from an old commit.
+
+    Returns:
+        ``[package].version``, else ``[workspace.package].version``, else None.
+
+    Examples:
+        >>> _manifest_version('[package]\nversion.workspace = true\n[workspace.package]\nversion = "1.2.3"')
+        '1.2.3'
+        >>> _manifest_version('[workspace]\nmembers = ["a"]') is None
+        True
+    """
+    return toml_version("package", text) or toml_version("workspace.package", text)
+
+
+@pytest.fixture(scope="module")
+def declared_version(root: Path, cargo_toml: TomlTable) -> str:
+    """Return the version this manifest writes, or skip when it writes none.
+
+    A workspace usually writes one version in ``[workspace.package]`` for its members to
+    inherit. Skipping on every inherited version left that number unchecked, although it
+    is in this file (#184). Only a version written elsewhere is a skip: by the members of
+    a workspace that shares none, or by the workspace of a member checked on its own.
+    """
+    package = cargo_toml.get("package")
+    if not isinstance(package, dict) and "workspace" not in cargo_toml:
+        pytest.fail("Cargo.toml is missing a [package] table")
+    version = _manifest_version((root / "Cargo.toml").read_text(encoding="utf-8"))
+    if version is not None:
+        return version
+    if not isinstance(package, dict):
+        pytest.skip("virtual workspace manifest — the members carry the versions")
+    if isinstance(package.get("version"), dict):
+        pytest.skip("[package].version is inherited from the workspace, which is not in this file")
+    return str(package.get("version", ""))
+
+
 class TestCargoToml:
     """Tests for basic Cargo.toml existence and validity."""
 
@@ -97,18 +139,15 @@ class TestPackageFields:
         assert isinstance(name, str), "[package].name must be a string"
         assert name.strip(), "[package].name must be a non-empty string"
 
-    def test_version_follows_semver(self, package: TomlTable) -> None:
-        """[package].version must follow semver (MAJOR.MINOR.PATCH).
+    def test_version_follows_semver(self, declared_version: str) -> None:
+        """The declared version must follow semver (MAJOR.MINOR.PATCH).
 
         Not merely a convention here: ``.bumpversion.toml``'s ``parse`` regex and its
         ``tag_name = "v{new_version}"`` both assume this shape, and a version cargo
         accepts but that regex does not would fail the release rather than the build.
         """
-        version = package.get("version", "")
-        if isinstance(version, dict):
-            pytest.skip("[package].version is inherited from the workspace")
-        assert _SEMVER_RE.match(str(version)), (
-            f"[package].version {version!r} does not follow semver (expected MAJOR.MINOR.PATCH)"
+        assert _SEMVER_RE.match(declared_version), (
+            f"The version {declared_version!r} in Cargo.toml does not follow semver (expected MAJOR.MINOR.PATCH)"
         )
 
     def test_description_is_non_empty_string(self, package: TomlTable) -> None:
@@ -170,8 +209,8 @@ class TestGitTagVersion:
     ships for every language layer.
     """
 
-    def test_cargo_version_is_not_behind_the_latest_tag(self, latest_tag: str, package: TomlTable) -> None:
-        """[package].version must be the newest vX.Y.Z tag, or ahead of it.
+    def test_cargo_version_is_not_behind_the_latest_tag(self, latest_tag: str, declared_version: str) -> None:
+        """The declared version must be the newest vX.Y.Z tag, or ahead of it.
 
         This is the invariant ``.bumpversion.toml`` relies on rather than a style
         preference. With no ``current_version`` key, bump-my-version reads the current
@@ -181,13 +220,10 @@ class TestGitTagVersion:
         out. A manifest ahead of the tag is the opposite situation and is expected; see
         :mod:`pytest_rhiza._versions`.
         """
-        version = package.get("version")
-        if isinstance(version, dict):
-            pytest.skip("[package].version is inherited from the workspace")
         assert_declared_version_not_behind_tag(
             latest_tag,
-            str(version),
-            location="[package].version in Cargo.toml",
+            declared_version,
+            location="Cargo.toml",
             consequence=(
                 "bump-my-version derives the current version from the tag and then looks for "
                 "it in Cargo.toml, so the next release would fail to find it."
@@ -195,7 +231,7 @@ class TestGitTagVersion:
         )
 
     def test_the_bump_that_produced_this_version_was_tagged(
-        self, latest_tag: str, package: TomlTable, root: Path
+        self, latest_tag: str, declared_version: str, root: Path
     ) -> None:
         """The bump that produced this version must have been tagged (#85).
 
@@ -205,13 +241,10 @@ class TestGitTagVersion:
         while declaring a version that was never tagged and never published. See
         :mod:`pytest_rhiza._release_state`.
         """
-        version = package.get("version")
-        if isinstance(version, dict):
-            pytest.skip("[package].version is inherited from the workspace")
         assert_release_not_stalled(
             root,
             latest_tag,
-            str(version),
+            declared_version,
             manifest="Cargo.toml",
-            read_version=partial(toml_version, "package"),
+            read_version=_manifest_version,
         )

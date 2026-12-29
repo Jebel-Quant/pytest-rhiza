@@ -78,7 +78,8 @@ def toml_version(table: str, text: str) -> str | None:
     r"""Return the version a TOML manifest declares in ``table``, or ``None``.
 
     Args:
-        table: The table holding ``version``: ``project`` or ``package``.
+        table: The table holding ``version``, dotted when nested: ``project``, ``package``
+            or ``workspace.package``.
         text: The manifest's content, possibly from an old commit.
 
     Returns:
@@ -90,15 +91,18 @@ def toml_version(table: str, text: str) -> str | None:
         '1.2.3'
         >>> toml_version("package", "[package]\nversion.workspace = true") is None
         True
+        >>> toml_version("workspace.package", '[workspace.package]\nversion = "1.2.3"')
+        '1.2.3'
         >>> toml_version("project", "[project") is None
         True
     """
     try:
-        declared = tomllib.loads(text).get(table)
+        value: object = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         return None
-    version = declared.get("version") if isinstance(declared, dict) else None
-    return version if isinstance(version, str) else None
+    for key in (*table.split("."), "version"):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value if isinstance(value, str) else None
 
 
 def assert_declared_version_not_behind_tag(

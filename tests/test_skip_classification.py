@@ -97,29 +97,13 @@ CLASSIFIED: tuple[Site, ...] = (
     # Cargo.
     Site("checks/test_cargo_toml.py", "cargo_toml", NOT_APPLICABLE, "not a Rust repo"),
     Site("checks/test_cargo_toml.py", "package", NOT_APPLICABLE, "a virtual workspace has no [package]"),
-    Site(
-        "checks/test_cargo_toml.py",
-        "TestPackageFields.test_version_follows_semver",
-        NOT_APPLICABLE,
-        "version inherited from the workspace",
-    ),
+    Site("checks/test_cargo_toml.py", "declared_version", NOT_APPLICABLE, "the workspace shares no version"),
+    Site("checks/test_cargo_toml.py", "declared_version", NOT_APPLICABLE, "version inherited from another manifest"),
     Site(
         "checks/test_cargo_toml.py",
         "TestPackageFields.test_description_is_non_empty_string",
         NOT_APPLICABLE,
         "description inherited from the workspace",
-    ),
-    Site(
-        "checks/test_cargo_toml.py",
-        "TestGitTagVersion.test_cargo_version_is_not_behind_the_latest_tag",
-        NOT_APPLICABLE,
-        "version inherited from the workspace",
-    ),
-    Site(
-        "checks/test_cargo_toml.py",
-        "TestGitTagVersion.test_the_bump_that_produced_this_version_was_tagged",
-        NOT_APPLICABLE,
-        "version inherited from the workspace",
     ),
     # Doctests.
     Site(
