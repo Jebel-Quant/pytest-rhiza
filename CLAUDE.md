@@ -82,10 +82,17 @@ Two gates have side effects worth knowing before running them:
   `argv[0]` — so the value has two homes, and `tests/test_readme_gates.py` pins them
   together in both directions the way it already pins the README to `ci.yml`.
 
-Thresholds are deliberately single-homed: the 100% docstring floor, the 90% coverage floor
+Thresholds are deliberately single-homed: the 100% docstring floor, the 100% coverage floor
 and `mypy`'s `--strict` all live on their CI command lines and are **not** mirrored into
 `pyproject.toml`, so there is one place to change each. There is no `[tool.mypy]` table and
 adding one would create a second home.
+
+The complexity limit is the exception: it is ruff's, so it lives in `ruff.toml`.
+
+**Some tests hold a rule or a list rather than a behaviour**, so that a quality once reached
+does not slip: `test_architecture.py`, `test_public_interface.py`, `test_workflows.py` and
+`test_valid_projects.py`. When one fails because of a deliberate change, such as a renamed check
+or a new setting, change its list in the same pull request. Don't loosen the rule to get past it.
 
 **Type checking runs two checkers** (#67), over `src` and `scripts` but never `tests/`.
 `ty` is fast inference; `mypy --strict` additionally demands annotations, which `ty` has no

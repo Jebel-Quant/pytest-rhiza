@@ -456,6 +456,37 @@ class TestExcludedFiles:
         assert "1 unimportable module(s): src/scripts/job.py" in result.stdout, result.stdout
         assert "names no Python file in the tested folders: src/typo, /etc" in result.stdout, result.stdout
 
+    @pytest.mark.parametrize("folder", ["src", "./src", "lib/../src", "src/../src"])
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            "src/pkg/job.py",
+            "./src/pkg/job.py",
+            "src//pkg/job.py",
+            "src/../src/pkg/job.py",
+            "lib/../src/pkg/job.py",
+            "src/pkg/../pkg/job.py",
+            "src/*/job.py",
+            "src/**/job.py",
+            "src/pkg",
+            "src/pkg/",
+        ],
+    )
+    def test_what_is_reported_as_left_out_is_never_tested(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str, entry: str
+    ) -> None:
+        """The report and the walk have to mean the same file, however either is spelled (#231)."""
+        (tmp_path / "lib").mkdir()
+        (tmp_path / "src" / "pkg").mkdir(parents=True)
+        (tmp_path / "src" / "pkg" / "job.py").touch()
+        monkeypatch.setenv("RHIZA_DOCTEST_EXCLUDE", entry)
+        tested = tmp_path / folder
+
+        excluded, unmatched = excluded_files(tmp_path, [tested])
+
+        assert excluded == set(tested.rglob("*.py"))
+        assert not unmatched
+
     def test_a_tested_folder_may_be_spelled_with_dots_too(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

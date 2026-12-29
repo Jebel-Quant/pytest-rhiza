@@ -73,6 +73,7 @@ extend-select = [
     "B",     # flake8-bugbear - Find likely bugs and design problems
     "BLE",   # flake8-blind-except - No bare `except Exception` swallowing
     "C4",    # flake8-comprehensions - Better list/set/dict comprehensions
+    "C901",  # mccabe - No function more complex than the limit below
     "PIE",   # flake8-pie - Miscellaneous lints (duplicate class fields, useless spread, ...)
     "SIM",   # flake8-simplify - Simplify code
     "PT",    # flake8-pytest-style - Check pytest best practices
@@ -107,6 +108,11 @@ ignore = [
     "D203",  # one-blank-line-before-class (conflicts with D211)
     "D213",  # multi-line-summary-second-line (conflicts with D212)
 ]
+
+# Where the most complex function was when the limit was set. Ruff leaves out boolean
+# operators and comprehensions, which radon counts, so radon may report one or two more.
+[lint.mccabe]
+max-complexity = 7
 
 [lint.pydocstyle]
 convention = "google"
@@ -183,6 +189,7 @@ line-ending = "auto"
 ]
 # Project test suite only — allowances the synced .rhiza/tests should not inherit
 "tests/**/*.py" = [
+    "C901",    # the hand-written YAML readers in test_readme_gates.py branch once per line shape
     "RUF002",  # docstrings quote prose with typographic unicode (e.g. en dash)
     "RUF012",  # pytest class attributes are conventionally bare mutables, not ClassVar
 ]
