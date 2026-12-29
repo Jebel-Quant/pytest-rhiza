@@ -262,6 +262,29 @@ def _untracked_pass(name: str, commands: list[str]) -> list[str]:
     return [command.replace(flag, _files_flag(paths)) for command in scoped]
 
 
+def _run_commands(name: str, commands: list[str]) -> bool:
+    """Run the command lines of one gate, in order, stopping at the first failure.
+
+    Args:
+        name: The gate name, which selects the guard in :data:`SKIP_GUARD` and the
+            environment in :data:`GATE_ENV`.
+        commands: The command lines.
+
+    Returns:
+        Whether all of them passed, and none skipped a test where that counts as a failure.
+    """
+    guarded = name in SKIP_GUARD
+    for command in commands:
+        print(f"\n\033[1m→ {name}\033[0m: {command}", flush=True)
+        status, stdout = _run(command, capture=guarded, env=GATE_ENV.get(name))
+        if status != 0:
+            return False
+        if guarded and "skipped" in stdout:
+            print(f"\033[31m{_SKIPPED_MESSAGE}\033[0m")
+            return False
+    return True
+
+
 def run_gate(name: str, commands: list[str]) -> bool:
     """Run every command of one gate, in order, stopping at the first failure.
 
@@ -273,15 +296,13 @@ def run_gate(name: str, commands: list[str]) -> bool:
     own bytes rather than from git, so an uncommitted lock edit survives the run too (#137).
 
     Args:
-        name: The gate name, which selects the guard in :data:`SKIP_GUARD`, the restore
-            in :data:`DESTRUCTIVE` and the environment in :data:`GATE_ENV`.
+        name: The gate name, which selects the restore in :data:`DESTRUCTIVE`; see
+            :func:`_run_commands` for what else it selects.
         commands: Its command lines, from :func:`documented_gates`.
 
     Returns:
         Whether the gate passed.
     """
-    guarded = name in SKIP_GUARD
-    env = GATE_ENV.get(name)
     extra = _untracked_pass(name, commands)
     if extra:
         print(
@@ -290,15 +311,7 @@ def run_gate(name: str, commands: list[str]) -> bool:
         )
     snapshot = LOCKFILE.read_bytes() if name in DESTRUCTIVE and LOCKFILE.exists() else None
     try:
-        for command in [*commands, *extra]:
-            print(f"\n\033[1m→ {name}\033[0m: {command}", flush=True)
-            status, stdout = _run(command, capture=guarded, env=env)
-            if status != 0:
-                return False
-            if guarded and "skipped" in stdout:
-                print(f"\033[31m{_SKIPPED_MESSAGE}\033[0m")
-                return False
-        return True
+        return _run_commands(name, [*commands, *extra])
     finally:
         if name in DESTRUCTIVE:
             if snapshot is not None:

@@ -159,6 +159,31 @@ def toml_version(table: str, text: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def newest_tag(tags: list[str]) -> str:
+    """Return the tag naming the highest version.
+
+    Ordered by :mod:`packaging`, not by git (#157). ``--sort=-version:refname`` puts
+    ``v1.0.0-rc1`` above ``v1.0.0``, which made a completed release look like a stalled one,
+    and the ``v*`` pattern also matches tags that are not versions at all. Those are ignored
+    while any valid version tag exists. When none does, the first tag is returned as it is,
+    so a malformed release tag still fails the version checks instead of being skipped.
+
+    Args:
+        tags: The tags, in git's order. At least one.
+
+    Returns:
+        One of them.
+
+    Examples:
+        >>> newest_tag(["v1.0.0-rc1", "v1.0.0", "vendored"])
+        'v1.0.0'
+        >>> newest_tag(["vendored", "v-next"])
+        'vendored'
+    """
+    versions = [(version, tag) for tag in tags if (version := as_version(tag.removeprefix("v"))) is not None]
+    return max(versions, key=lambda pair: pair[0])[1] if versions else tags[0]
+
+
 def assert_declared_version_not_behind_tag(
     latest_tag: str,
     declared: str,

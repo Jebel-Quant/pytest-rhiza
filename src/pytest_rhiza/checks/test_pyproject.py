@@ -282,6 +282,20 @@ class TestProjectClassifiers:
         )
 
 
+def _group_entries(groups: TomlTable, key: str) -> object:
+    """Return what is declared for a dependency group, however its name is spelled there.
+
+    Args:
+        groups: The ``[dependency-groups]`` table.
+        key: The group's normalised name.
+
+    Returns:
+        The value as written, which a malformed manifest may not have made a list, or None
+        when no group has that name.
+    """
+    return next((value for group, value in groups.items() if canonicalize_name(group) == key), None)
+
+
 def _expand_group(groups: TomlTable, name: str, path: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
     """Return what a dependency group requires, following ``include-group`` entries.
 
@@ -308,7 +322,7 @@ def _expand_group(groups: TomlTable, name: str, path: tuple[str, ...] = ()) -> t
     key = canonicalize_name(name)
     if key in path:
         return [], [f"{' -> '.join((*path, key))} is a cycle"]
-    entries = next((value for group, value in groups.items() if canonicalize_name(group) == key), None)
+    entries = _group_entries(groups, key)
     if not isinstance(entries, list):
         return [], [f"{name!r} is included but not declared" if entries is None else f"{name!r} is not a list"]
     requirements: list[str] = []

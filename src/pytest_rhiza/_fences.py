@@ -203,6 +203,21 @@ def _comment_length(lines: Sequence[str]) -> int:
     return next((number for number, line in enumerate(lines, 1) if "-->" in line), len(lines))
 
 
+def _is_paragraph_text(rest: str) -> bool:
+    """Return whether a line, once inside its containers, is ordinary paragraph text.
+
+    Asked twice by :func:`find_fences`: whether the line starts a paragraph, and whether it
+    carries on the one before it.
+
+    Args:
+        rest: The line without the prefixes of the containers holding it.
+
+    Returns:
+        False for a blank line and for one that starts another kind of block.
+    """
+    return bool(rest.strip()) and not _BLOCK_START.match(rest)
+
+
 def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
     r"""Yield the fences written with one of ``labels``, in document order.
 
@@ -241,7 +256,7 @@ def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
     while index < len(lines):
         rest, depth = _enter(lines[index], containers)
         index += 1
-        if in_paragraph and rest.strip() and not _BLOCK_START.match(rest):
+        if in_paragraph and _is_paragraph_text(rest):
             continue  # the paragraph goes on, even where the line is not indented like it
         del containers[depth:]
         rest = _nest(rest, containers)
@@ -255,7 +270,7 @@ def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
         elif _COMMENT.match(rest):
             index += _comment_length(lines[index - 1 :]) - 1
         else:
-            in_paragraph = bool(rest.strip()) and not _BLOCK_START.match(rest)
+            in_paragraph = _is_paragraph_text(rest)
 
 
 # Bash executable used for syntax checking; `bash -n` parses without executing.
