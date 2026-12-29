@@ -37,7 +37,7 @@ def _assert_parses(index: int, code: str) -> None:
     """Fail the test unless ``bash -n`` accepts one fence.
 
     Args:
-        index: The fence's position among all bash fences, for the failure message.
+        index: The fence's position among all shell fences, for the failure message.
         code: The fence body.
 
     Raises:
@@ -84,7 +84,7 @@ class TestReadmeBashFragments:
     """
 
     def test_bash_blocks_basic_syntax(self, root: Path, logger: logging.Logger) -> None:
-        """Every non-skipped bash block should parse under `bash -n`.
+        """Every non-skipped `bash`, `sh` or `shell` block should parse under `bash -n`.
 
         Skips where no working bash exists — see :func:`pytest_rhiza._fences.bash_usable`.
         A README's fences are the same text on every platform, so one runner that can

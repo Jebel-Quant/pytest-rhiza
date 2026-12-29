@@ -121,10 +121,17 @@ Every child process the checks start has its own time limit, whatever the consum
 `pytest-timeout` setting. There are two budgets. `RHIZA_EXECUTE_TIMEOUT` (default 120s)
 covers processes that *execute* documentation, as above. `RHIZA_INSPECT_TIMEOUT`
 (default 30s) covers processes that only *inspect*: the git queries behind the tag and
-release checks, `bash -n` on each bash fence, and the probe for a usable bash. Raise it
+release checks, `bash -n` on each shell fence, and the probe for a usable bash. Raise it
 if git is slow on your runner, for example a very large repository. Either variable
 takes a whole number of seconds. A value that is not a positive integer falls back to
 the default, so a typo cannot remove the limit.
+
+### Shell fences have to parse
+
+`test_readme` runs `bash -n` on every `bash`, `sh` and `shell` fence in `README.md`. That
+parses the fence without executing it. Directory trees and comment-only fences are passed
+over, and `+RHIZA_SKIP` after the language excludes any other. Label a transcript that
+shows prompts and output `console` or `shell-session`, which are not parsed.
 
 ### Which repository is "root"
 

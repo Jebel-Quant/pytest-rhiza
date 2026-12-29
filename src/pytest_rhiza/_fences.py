@@ -38,8 +38,13 @@ from typing import NamedTuple
 
 from pytest_rhiza._process import inspect_timeout
 
-# Bash code blocks — captures optional flags (e.g. "+RHIZA_SKIP") and the code body.
-BASH_BLOCK = re.compile(r"```bash([^\n]*)\n(.*?)```", re.DOTALL)
+# Shell code blocks — captures optional flags (e.g. "+RHIZA_SKIP") and the code body.
+#
+# `sh` and `shell` are the same documentation under another label, and went unparsed until
+# #175. Those two are anchored to the start of a line, for the reason given for PYCON_BLOCK
+# below, and must be the whole label: `shell-session` and `shellsession` hold a transcript
+# with its output, not a script. The `bash` half keeps its upstream shape.
+BASH_BLOCK = re.compile(r"(?:```bash|^[ \t]*```(?:shell|sh)(?![\w-]))([^\n]*)\n(.*?)```", re.DOTALL | re.MULTILINE)
 
 # Doctest transcripts — the convention for a runnable README example. Same shape as the
 # others: optional flags after the language, then the body. Written as its own pattern
@@ -182,20 +187,26 @@ def skip_reason(flags: str, code: str) -> str | None:
 
 
 def classify_bash_blocks(content: str) -> list[tuple[int, str, str | None]]:
-    r"""Return every bash fence in a markdown document, with its exclusion verdict.
+    r"""Return every ``bash``, ``sh`` or ``shell`` fence in a document, with its exclusion verdict.
 
     Args:
         content: The markdown source.
 
     Returns:
         One ``(index, code, skip_reason)`` triple per fence, in document order. The index
-        is the fence's position among *all* bash fences, so a failure message names the
+        is the fence's position among *all* such fences, so a failure message names the
         same block a reader counting fences would.
 
     Examples:
         >>> doc = "```bash\nmake test\n```\n\n```bash +RHIZA_SKIP\nrm -rf /\n```\n"
         >>> [(i, reason) for i, _code, reason in classify_bash_blocks(doc)]
         [(0, None), (1, '+RHIZA_SKIP flag')]
+
+        ``sh`` and ``shell`` are parsed alike; a session transcript is not a script:
+
+        >>> doc = "```sh\nls\n```\n```shell +RHIZA_SKIP\nx\n```\n```shell-session\n$ ls\na (b\n```\n"
+        >>> classify_bash_blocks(doc)
+        [(0, 'ls\n', None), (1, 'x\n', '+RHIZA_SKIP flag')]
 
         A document with no bash fences is empty rather than an error — a Rust project's
         README may legitimately have none:

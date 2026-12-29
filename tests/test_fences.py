@@ -112,6 +112,11 @@ class TestClassifyBashBlocks:
         """A Rust or Go README may legitimately have none; that is not an error."""
         assert classify_bash_blocks("# Title\n\nProse only.\n") == []
 
+    def test_prose_mentioning_an_sh_fence_does_not_open_one(self) -> None:
+        """The label in inline code is prose; the real fence after it is what is parsed."""
+        doc = "Write a ` ```sh ` fence.\n\n```sh\nmake test\n```\n"
+        assert [code for _index, code, _reason in classify_bash_blocks(doc)] == ["make test\n"]
+
     def test_python_fences_are_not_collected(self) -> None:
         """Only bash fences — the python half belongs to test_readme_validation."""
         assert classify_bash_blocks("```python\nprint(1)\n```\n") == []
