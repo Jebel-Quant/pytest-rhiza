@@ -164,6 +164,7 @@ CLASSIFIED: tuple[Site, ...] = (
     ),
     # The fixture every tag-comparing check depends on.
     Site("plugin.py", "latest_tag", UNMEASURED, "no tags: nothing to compare against"),
+    Site("plugin.py", "latest_tag", UNMEASURED, "git failed: whether there are tags is unknown"),
 )
 
 

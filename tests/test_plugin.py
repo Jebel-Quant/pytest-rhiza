@@ -107,6 +107,7 @@ class TestLatestTag:
 
     def test_skips_when_the_repository_has_no_tags(self, pytester: pytest.Pytester) -> None:
         """A project that has never released must not fail the version checks."""
+        _git(pytester.path, "init", "-q")
         pytester.makeini("[pytest]\n")
         pytester.makepyfile(
             test_tag="""
@@ -114,7 +115,26 @@ class TestLatestTag:
                 raise AssertionError("should not run")
             """
         )
-        pytester.runpytest().assert_outcomes(skipped=1)
+        result = pytester.runpytest("-rs")
+        result.assert_outcomes(skipped=1)
+        result.stdout.fnmatch_lines(["*No version tags found in repository*"])
+
+    def test_a_git_failure_is_reported_as_one(self, pytester: pytest.Pytester) -> None:
+        """An unreadable repository was reported as one with no tags (#187)."""
+        (pytester.path / ".git").write_text("gitdir: nowhere\n", encoding="utf-8")
+        pytester.makeini("[pytest]\n")
+        pytester.makepyfile(
+            test_tag="""
+            def test_needs_a_tag(latest_tag):
+                raise AssertionError("should not run")
+            """
+        )
+
+        result = pytester.runpytest("-rs")
+
+        result.assert_outcomes(skipped=1)
+        result.stdout.fnmatch_lines(["*unmeasured: git could not list the tags in *fatal: *"])
+        result.stdout.no_fnmatch_line("*No version tags found*")
 
     def test_reports_the_newest_tag_by_version_order(self, pytester: pytest.Pytester) -> None:
         """v0.10.0 beats v0.9.0 — version order, not the lexicographic order git defaults to."""
