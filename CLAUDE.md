@@ -124,6 +124,10 @@ other, so a shared helper would have needed a third home both bundles shipped. O
 distribution *is* that third home, so the trade reversed. Each module's docstring records
 the specific reason; read it before folding one back into a check.
 
+`_discovery` and `_source_folder` are the doctest check's other two jobs, split out because
+`checks/test_docstrings.py` kept outgrowing one (#60, #186): which folders are searched, and
+which modules they hold. A change to the walk belongs in `_discovery`, not in the check.
+
 `_toml` is the exception to that story: it holds one type alias, `TomlTable`, and exists
 so the reason TOML values are `Any` is written once instead of implied at forty call sites.
 
