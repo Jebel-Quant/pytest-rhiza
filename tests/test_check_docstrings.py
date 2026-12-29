@@ -541,8 +541,8 @@ class TestFailureModes:
 
     @pytest.mark.parametrize(
         ("name", "body"),
-        [("boom", 'raise ValueError("needs config")\n'), ("__main__", "import sys\n\nsys.exit(0)\n")],
-        ids=["value-error", "unguarded-main"],
+        [("boom", 'raise ValueError("needs config")\n'), ("stops", "import sys\n\nsys.exit(0)\n")],
+        ids=["value-error", "system-exit"],
     )
     def test_a_module_that_raises_on_import_is_named_and_hides_nothing(
         self, subject: Callable[..., Subject], name: str, body: str
@@ -566,6 +566,38 @@ class TestFailureModes:
         assert result.returncode != 0, result.stdout + result.stderr
         assert f"1 unimportable module(s): demopkg.{name}" in result.stdout, result.stdout
         assert "in demopkg.wrong" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize("folder", ["src/demopkg", "src"], ids=["package", "loose"])
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ("{run}", None),
+            ('"""Entry.\n\n>>> 1 + 1\n3\n"""\n{run}', "__main__"),
+            ("{run}def broken(:\n", "1 unimportable module(s): "),
+        ],
+        ids=["no-examples", "wrong-example", "does-not-parse"],
+    )
+    def test_a_program_is_only_imported_for_its_examples(
+        self, subject: Callable[..., Subject], folder: str, body: str, message: str | None
+    ) -> None:
+        """An unguarded ``__main__.py`` used to run the project's program during the check (#210)."""
+        run = "import pathlib\nimport sys\n\npathlib.Path(__file__).with_name('ran').touch()\n"
+        repo = subject(
+            {
+                "src/demopkg/__init__.py": PASSING_PACKAGE,
+                f"{folder}/__main__.py": body.format(run=run) + ("" if message else "sys.exit(0)\n"),
+            },
+            tag="v1.2.3",
+        )
+
+        result = repo.run("test_docstrings")
+
+        if message is None:
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert not (repo.path / folder / "ran").exists()
+        else:
+            assert result.returncode != 0, result.stdout + result.stderr
+            assert message in result.stdout, result.stdout
 
     def test_a_name_that_no_longer_exists_fails_the_gate(self, subject: Callable[..., Subject]) -> None:
         """A plain ``ImportError`` (``cannot import name``) is never treated as an optional extra."""
