@@ -381,3 +381,33 @@ class TestTagAgreement:
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert "No version tags found" in result.stdout, result.stdout
+
+
+class TestWorkspaceConfigAnchor:
+    """The release config must point at the table that writes the version (#203)."""
+
+    SHARED = '[workspace]\nmembers = ["a"]\n\n[workspace.package]\nversion = "1.2.3"\n'
+    INHERITING = SHARED + '\n[package]\nname = "demo"\nversion.workspace = true\n'
+    OWN = SHARED + '\n[package]\nname = "demo"\nversion = "1.2.3"\n'
+
+    @pytest.mark.parametrize(
+        ("manifest", "table"),
+        [(SHARED, "workspace.package"), (INHERITING, "workspace.package"), (OWN, "package"), (SOUND_CARGO, "package")],
+        ids=["virtual-workspace", "root-crate-inherits", "root-crate-has-its-own", "crate"],
+    )
+    def test_only_the_table_with_the_version_is_accepted(
+        self, subject: Callable[..., Subject], manifest: str, table: str
+    ) -> None:
+        """The other table is rejected, whether it is missing or just not the right one."""
+        for anchored in ("package", "workspace.package"):
+            escaped = anchored.replace(".", "\\.")
+            config = SOUND_BUMPVERSION.replace("\\[package\\]", f"\\[{escaped}\\]")
+            repo = subject(_crate(**{"Cargo.toml": manifest, ".bumpversion.toml": config}), tag="v1.2.3")
+
+            result = repo.run("test_cargo_toml", args=("-k", "anchored"))
+
+            if anchored == table:
+                assert result.returncode == 0, result.stdout + result.stderr
+            else:
+                assert result.returncode != 0, result.stdout + result.stderr
+                assert f"does not mention the [{table}] table" in result.stdout, result.stdout
