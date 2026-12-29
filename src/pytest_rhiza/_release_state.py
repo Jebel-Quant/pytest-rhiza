@@ -24,7 +24,7 @@ level up: not a check that skipped, but a check whose subject was never created.
 2. the commit that wrote that version into the manifest is reachable from the **default
    branch** — phase A is done, so phase B is what is outstanding. While the release PR is
    still open the bump lives only on its branch, and nothing here fires;
-3. that commit is older than :func:`grace_days` — phase B follows a merge by minutes when
+3. it got there more than :func:`grace_days` ago — phase B follows a merge by minutes when
    it runs at all, so age is what separates "tagging shortly" from "never tagged".
 
 **Why a grace period rather than "merged implies tagged".** ``rhiza_release.yml`` triggers
@@ -60,7 +60,6 @@ Security Notes:
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -145,11 +144,15 @@ def merged_bump_date(
 ) -> str | None:
     """Return when ``manifest`` on ``branch`` came to declare the version ``declared``.
 
-    Git's pickaxe (``-G``) lists the commits that touched a line holding that string, and
-    the bump is the newest of them whose manifest *declares* it while its parent's does
-    not. The string alone is not enough (#165): a dependency pinned to the same number
-    matched too, which failed an open release PR when the pin was old, and restarted the
-    clock on a stalled release when the pin was new.
+    The bump is the newest commit whose manifest *declares* the version while the one before
+    it does not. Searching for the number itself was not enough: a dependency pinned to the
+    same number matched too (#165), and a crate that starts inheriting a version already
+    written for its workspace changes its version without touching that line (#196).
+
+    Only the default branch's own commits are walked, so a release PR landed by a merge
+    commit is dated by the merge. The bump inside it may be older than the grace period
+    already, which failed a release on the day it merged (#196). A fast-forward leaves no
+    trace of when it happened, so there the bump's own date is all there is.
 
     Args:
         root: Repository to ask.
@@ -179,11 +182,11 @@ def merged_bump_date(
 
     if not declares(branch):
         return None
-    pattern = re.sub(r"([.+])", r"[\1]", declared)
-    result = git(root, "log", "--format=%H %cI", f"-G{pattern}", branch, "--", manifest)
+    # First parents only, so a merge is compared with what the branch held before it.
+    result = git(root, "log", "--first-parent", "--format=%H %cI", branch, "--", manifest)
     for line in result.stdout.splitlines():
         commit, _, date = line.partition(" ")
-        if declares(commit) and not declares(f"{commit}^"):
+        if not declares(f"{commit}^"):
             if _is_shallow_boundary(root, commit):
                 unmeasured(
                     f"shallow clone — {branch} declares version {declared!r}, but the history "
@@ -191,7 +194,7 @@ def merged_bump_date(
                     f"stalled cannot be judged. Fetch the full history (fetch-depth: 0)."
                 )
             return date
-    return None
+    return None  # pragma: no cover - defensive; the oldest commit has no parent to declare it
 
 
 def stalled_for(committed: str, now: datetime) -> int | None:
@@ -321,8 +324,8 @@ def assert_release_not_stalled(
         root: The repository under test.
         latest_tag: The newest ``vX.Y.Z`` tag, from the ``latest_tag`` fixture.
         declared: The version the layer's manifest declares.
-        manifest: Repository-relative path of that manifest, for the pickaxe and the
-            failure message.
+        manifest: Repository-relative path of that manifest, for dating the bump and for
+            the failure message.
         read_version: Reads the declared version out of that manifest's text, so the bump
             is dated by its declaration rather than by any matching string (#165).
         now: The moment to measure against; defaults to the current UTC time. Injected so

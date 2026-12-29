@@ -175,7 +175,7 @@ Some of them encode non-obvious decisions:
   tagged and never published kept every gate green. This package sat in that state for
   three and a half days while `rhiza-test` reported `34 passed, 0 skipped`. The check fires
   only once the bump is on the **default branch** (an open release PR is not a stall) and
-  older than `RHIZA_RELEASE_GRACE_DAYS`, default 3. A bump the pickaxe cannot find on the
+  older than `RHIZA_RELEASE_GRACE_DAYS`, default 3. A version not declared on the
   default branch is a return (an open release PR looks exactly like that); a default branch
   git cannot name at all is a **skip** — never red, which would mirror #34, and never a
   return either (#117). `actions/checkout` writes no `origin/HEAD`, so `default_branch`
