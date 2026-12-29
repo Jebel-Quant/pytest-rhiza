@@ -506,7 +506,7 @@ class TestFailureModes:
         [
             ("{run}", None),
             ('"""Entry.\n\n>>> 1 + 1\n3\n"""\n{run}', "__main__"),
-            ("{run}def broken(:\n", "SyntaxError"),
+            ("{run}def broken(:\n", "1 unimportable module(s): "),
         ],
         ids=["no-examples", "wrong-example", "does-not-parse"],
     )
