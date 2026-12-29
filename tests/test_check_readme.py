@@ -201,6 +201,40 @@ class TestFenceSpellings:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+class TestFencesInContext:
+    """What surrounds a fence decides whether it is one, and where it ends (#202)."""
+
+    @pytest.mark.parametrize(
+        "readme",
+        [
+            "- ```bash\n  ls\n\nProse with an (odd paren.\n",
+            "- item\n\n  ```python\n  if True:\n      x = 1\n  ```\n",
+            "Shown as text:\n\n    ```bash\n    if then (\n    ```\n",
+            "<!--\n```bash\nif then (\n```\n-->\n",
+        ],
+        ids=["left-open-in-a-list", "python-in-a-list", "code-block", "comment"],
+    )
+    def test_a_valid_readme_passes(self, subject: Callable[..., Subject], readme: str) -> None:
+        """Each of these is fine as Markdown shows it, and was reported as broken."""
+        repo = subject({"README.md": f"# Demo\n\n{readme}"}, tag="v1.2.3")
+
+        for check in ("test_readme", "test_readme_validation"):
+            result = repo.run(check)
+            assert result.returncode == 0, result.stdout + result.stderr
+
+    @pytest.mark.parametrize("end", ["  ```\n", "\nProse.\n"], ids=["closed", "left-open"])
+    def test_a_broken_fence_in_a_list_is_reported(self, subject: Callable[..., Subject], end: str) -> None:
+        """Ending the fence with its list item must not end the check with it."""
+        if not bash_usable():
+            pytest.skip("no working `bash -n` on this platform")
+        repo = subject({"README.md": f"# Demo\n\n- ```bash\n  if then (\n{end}"}, tag="v1.2.3")
+
+        result = repo.run("test_readme")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
+
+
 class TestTildeFences:
     """A fence written with ``~~~`` is held to what its backtick form is (#182)."""
 

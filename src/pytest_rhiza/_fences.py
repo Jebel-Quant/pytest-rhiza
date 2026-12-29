@@ -54,13 +54,21 @@ PYCON_LABELS = ("pycon",)
 PYTHON_LABELS = ("python", "python3")
 RESULT_LABELS = ("result",)
 
-# A line that opens a fence. Before the marker may come indentation, a list bullet or a
-# block quote's `>`. A line of backticks with another backtick after them is inline code: a
-# paragraph that mentions a fence does not open one.
-_OPENING = re.compile(
-    r"(?P<prefix>(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)"
-    r"(?P<marker>`{3,}(?=[^`]*$)|~{3,})[ \t]*(?P<label>[\w-]*)(?P<flags>.*)$"
-)
+# A line that opens a fence. A line of backticks with another backtick after them is inline
+# code: a paragraph that mentions a fence does not open one. Like every block below it may be
+# indented by three spaces at most; with four it is an indented code block, shown as text.
+_OPENING = re.compile(r"(?P<indent> {0,3})(?P<marker>`{3,}(?=[^`]*$)|~{3,})[ \t]*(?P<label>[\w-]*)(?P<flags>.*)$")
+
+# What may hold a fence: a block quote, or a list item with its content after the bullet.
+_QUOTE = re.compile(r" {0,3}> ?")
+_ITEM = re.compile(r"(?P<bullet> {0,3}(?:[-*+]|\d{1,9}[.)]))(?P<gap> +|$)")
+_COMMENT = re.compile(r" {0,3}<!--")
+
+# Everything that starts a block of its own, and so cannot carry on the paragraph above it.
+_BLOCK_START = re.compile(r" {0,3}(?:#{1,6}(?:[ \t]|$)|```|~~~|<!--|>|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))")
+
+# The part of a line that can say what it is nested in. Tabs in it count to the next stop.
+_LEADING = re.compile(r"(?:[ \t>]|[-*+](?=[ \t])|\d+[.)](?=[ \t]))+")
 
 
 class Fence(NamedTuple):
@@ -69,7 +77,7 @@ class Fence(NamedTuple):
     Attributes:
         label: The language on the opening line, in lower case.
         flags: Text following the language on the opening line.
-        body: The fence body, verbatim.
+        body: The fence body, without the indentation of the list or quote around it.
         line: Zero-based line of the document on which the body starts.
     """
 
@@ -79,53 +87,120 @@ class Fence(NamedTuple):
     line: int
 
 
-def _unquote(line: str, depth: int) -> str | None:
-    """Return ``line`` without the ``>`` markers of ``depth`` nested block quotes.
+def _expand_tabs(line: str) -> str:
+    r"""Return ``line`` with the tabs before its content written as spaces.
+
+    Examples:
+        >>> _expand_tabs("-\tcut -f\t2") == "-   cut -f\t2"
+        True
+    """
+    leading = _LEADING.match(line)
+    return line if leading is None else leading[0].expandtabs(4) + line[leading.end() :]
+
+
+def _enter(line: str, containers: Sequence[int]) -> tuple[str, int]:
+    """Return ``line`` without the marks of the containers it is still in, and their number.
 
     Args:
         line: One line of the document.
-        depth: How many quotes the fence around it was opened in.
+        containers: The open containers, outermost first: 0 for a block quote, and for a
+            list item the width its content is indented by.
 
     Returns:
-        The rest of the line, or None when it has fewer markers and so ends the quote.
+        The rest of the line, and how many of the containers it belongs to.
 
     Examples:
-        >>> _unquote("> make test", 1)
-        'make test'
-        >>> _unquote("make test", 1) is None
-        True
+        >>> _enter("> - make", [0])
+        ('- make', 1)
+        >>> _enter("    make", [2])
+        ('  make', 1)
+        >>> _enter("make", [2])
+        ('make', 0)
     """
-    for _ in range(depth):
-        marker = re.match(r"[ \t]*> ?", line)
-        if marker is None:
-            return None
-        line = line[marker.end() :]
+    if containers:
+        line = _expand_tabs(line)
+    for depth, width in enumerate(containers):
+        if width == 0:
+            quote = _QUOTE.match(line)
+            if quote is None:
+                return line, depth
+            line = line[quote.end() :]
+        elif line.strip() and not line.startswith(" " * width):
+            return line, depth
+        else:
+            line = line[width:]
+    return line, len(containers)
+
+
+def _nest(line: str, containers: list[int]) -> str:
+    """Open the block quotes and list items that start on ``line``.
+
+    Args:
+        line: The line, without the marks of the containers it was already in.
+        containers: The open containers; the new ones are added to it.
+
+    Returns:
+        The rest of the line.
+
+    Examples:
+        >>> containers = []
+        >>> _nest("> 1. ls", containers), containers
+        ('ls', [0, 3])
+    """
+    line = _expand_tabs(line)
+    while found := _QUOTE.match(line) or _ITEM.match(line):
+        width = 0
+        if found.re is _ITEM:
+            # Five spaces or more after the bullet are one, and then an indented code block.
+            gap = len(found["gap"])
+            width = len(found["bullet"]) + (gap if 1 <= gap <= 4 else 1)
+        containers.append(width)
+        line = line[width or found.end() :]
     return line
 
 
-def _fence_body(lines: Sequence[str], marker: str, depth: int) -> tuple[list[str], int]:
+def _fence_body(lines: Sequence[str], opening: re.Match[str], containers: Sequence[int]) -> tuple[list[str], int]:
     """Return the body of a fence, and how many lines it takes up.
 
     Args:
         lines: The document after the opening line.
-        marker: The characters that opened the fence. It is closed by a line holding only
-            the same character, at least as many times.
-        depth: How many block quotes the fence was opened in.
+        opening: The :data:`_OPENING` match. The fence is closed by a line holding only the
+            same character, at least as many times.
+        containers: What the fence was opened in, as for :func:`_enter`.
 
     Returns:
-        The body, and the number of lines read, the closing one included. A fence that is
-        never closed runs to the end of its quote or of the document, as Markdown shows it.
+        The body, without the indentation that places it in its container, and the number of
+        lines read, the closing one included. A fence that is never closed runs to the end
+        of its list item, its quote or the document, as Markdown shows it.
     """
-    closing = re.compile(rf"[ \t]*{marker}{marker[0]}*[ \t]*")
+    marker = opening["marker"]
+    closing = re.compile(rf" {{0,3}}{marker}{marker[0]}*[ \t]*")
+    indent = re.compile(rf" {{0,{len(opening['indent'])}}}")
     body: list[str] = []
     for raw in lines:
-        line = _unquote(raw, depth)
-        if line is None:
+        line, depth = _enter(raw, containers)
+        if depth < len(containers):
             break
         if closing.fullmatch(line):
             return body, len(body) + 1
-        body.append(line)
+        body.append(indent.sub("", line, count=1))
     return body, len(body)
+
+
+def _comment_length(lines: Sequence[str]) -> int:
+    """Return how many lines an HTML comment takes up; nothing in it is shown.
+
+    Args:
+        lines: The document from the line that opens the comment.
+
+    Returns:
+        The number of lines up to the one with ``-->``, or all of them without one.
+
+    Examples:
+        >>> _comment_length(["<!-- a", "b -->", "c"]), _comment_length(["<!-- a", "b"])
+        (2, 2)
+    """
+    return next((number for number, line in enumerate(lines, 1) if "-->" in line), len(lines))
 
 
 def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
@@ -136,7 +211,7 @@ def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
     ``~~~`` (#182), then a space or a capital in the label and an unclosed fence (#194).
 
     A fence inside another is that fence's text, so a script writing markdown is not read
-    twice.
+    twice. One in an indented code block or an HTML comment is not a fence either (#202).
 
     Args:
         content: The markdown source.
@@ -153,23 +228,34 @@ def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
         Fence(label='bash', flags='', body='b\n', line=4)
         Fence(label='sh', flags='', body='~~~\n', line=7)
 
-        A list item or a block quote may hold one, and its end closes a fence left open:
+        A list item or a block quote may hold one, and its end closes a fence left open. The
+        indentation that places the fence there is not part of the body:
 
-        >>> [f.body for f in find_fences("- ```sh\n  a\n  ```\n> ```sh\n> b\nprose\n", SHELL_LABELS)]
-        ['  a\n', 'b\n']
+        >>> [f.body for f in find_fences("- ```sh\n  a\n\nprose\n\n> ```sh\n> b\nprose\n", SHELL_LABELS)]
+        ['a\n\n', 'b\n']
     """
-    lines = content.split("\n")
+    lines = content.removesuffix("\n").split("\n")
+    containers: list[int] = []
+    in_paragraph = False
     index = 0
     while index < len(lines):
-        opening = _OPENING.match(lines[index])
+        rest, depth = _enter(lines[index], containers)
         index += 1
-        if opening is None:
-            continue
-        body, length = _fence_body(lines[index:], opening["marker"], opening["prefix"].count(">"))
-        label = opening["label"].lower()
-        if label in labels:
-            yield Fence(label, opening["flags"], "".join(f"{line}\n" for line in body), index)
-        index += length
+        if in_paragraph and rest.strip() and not _BLOCK_START.match(rest):
+            continue  # the paragraph goes on, even where the line is not indented like it
+        del containers[depth:]
+        rest = _nest(rest, containers)
+        in_paragraph = False
+        if opening := _OPENING.match(rest):
+            body, length = _fence_body(lines[index:], opening, containers)
+            label = opening["label"].lower()
+            if label in labels:
+                yield Fence(label, opening["flags"], "".join(f"{line}\n" for line in body), index)
+            index += length
+        elif _COMMENT.match(rest):
+            index += _comment_length(lines[index - 1 :]) - 1
+        else:
+            in_paragraph = bool(rest.strip()) and not _BLOCK_START.match(rest)
 
 
 # Bash executable used for syntax checking; `bash -n` parses without executing.

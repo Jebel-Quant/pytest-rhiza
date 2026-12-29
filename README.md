@@ -162,8 +162,9 @@ prompts and output `console` or `shell-session`, which are not parsed.
 
 Fences are read the way Markdown reads them, for the Python examples above as well: written
 with backticks or `~~~`, with a space before the language or a capital in it, inside a list or
-a quote. One that is never closed runs to the end of the file. A fence shown inside another
-fence is text and is not checked (#194).
+a quote. One that is never closed runs to the end of the list item, the quote or the file. A
+fence shown inside another fence, an indented code block or an HTML comment is text and is
+not checked (#194, #202).
 
 ### Which repository is "root"
 
