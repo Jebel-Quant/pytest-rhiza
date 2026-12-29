@@ -12,13 +12,16 @@ are: what is being asserted is what git actually answers.
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
+from pytest_rhiza import _release_state
 from pytest_rhiza._release_state import (
     DEFAULT_GRACE_DAYS,
     GRACE_DAYS_ENV,
@@ -111,6 +114,23 @@ class TestDefaultBranch:
         repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
 
         assert default_branch(repo.path) == "origin/develop"
+
+    @pytest.mark.parametrize(("status", "printed"), [(1, "origin/stale\n"), (0, "\n")], ids=["failed", "silent"])
+    def test_an_unusable_answer_falls_back(self, monkeypatch: pytest.MonkeyPatch, status: int, printed: str) -> None:
+        """Git has to succeed *and* name a branch; either alone is no answer (#216).
+
+        Faked, because no repository makes a real git do either on demand.
+        """
+
+        def _git(_root: object, command: str, *_args: str) -> subprocess.CompletedProcess[str]:
+            """Answer the lookup of origin/HEAD unusably, and find every ref asked for."""
+            if command == "symbolic-ref":
+                return subprocess.CompletedProcess([], status, stdout=printed, stderr="")
+            return subprocess.CompletedProcess([], 0, stdout="", stderr="")
+
+        monkeypatch.setattr(_release_state, "git", _git)
+
+        assert default_branch(Path()) == "origin/main"
 
 
 class TestMergedBumpDate:
@@ -212,6 +232,18 @@ class TestAssertReleaseNotStalled:
         repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
 
         assert_release_not_stalled(repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ)
+
+    def test_the_last_day_of_the_grace_period_still_passes(self, subject: Callable[..., Subject]) -> None:
+        """A release fails once it is older than the grace period, not when it is as old (#216)."""
+        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
+        check = partial(
+            assert_release_not_stalled, repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ
+        )
+        last_day = datetime.now(UTC) + timedelta(days=grace_days(), hours=1)
+
+        check(now=last_day)
+        with pytest.raises(AssertionError, match="never tagged and never published"):
+            check(now=last_day + timedelta(days=1))
 
     def test_the_steady_state_is_quiet(self, subject: Callable[..., Subject]) -> None:
         """Declared equals the newest tag: no release in flight, nothing to bound."""

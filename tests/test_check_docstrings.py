@@ -18,9 +18,12 @@ this file existed:
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+
+from pytest_rhiza._source_folder import read_rhiza_env
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -156,6 +159,13 @@ class TestDiscoveryScope:
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert "1 passed" in result.stdout, result.stdout
+
+    def test_a_commented_out_setting_is_not_read(self, tmp_path: Path) -> None:
+        """A comment may hold an ``=``, and is still a comment (#216)."""
+        env = tmp_path / ".env"
+        env.write_text("# SOURCE_FOLDER=old\n#OTHER=1\nSOURCE_FOLDER=lib\n", encoding="utf-8")
+
+        assert read_rhiza_env(env) == {"SOURCE_FOLDER": "lib"}
 
     def test_an_env_file_pointing_at_nothing_skips_naming_the_folder(self, subject: Callable[..., Subject]) -> None:
         """The skip reason has to name the configured folder, or it is unactionable."""
