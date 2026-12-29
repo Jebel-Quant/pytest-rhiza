@@ -22,7 +22,7 @@ manifest writes one for its members to inherit (#184).
 
 …and that the shipped .bumpversion.toml can still write the version back:
 - it is the config bump-my-version discovers, and nothing shadows it
-- it points at Cargo.toml's [package] table, anchored
+- it points at the table in Cargo.toml that writes the version, anchored
 - it leaves the commit and the tag to /rhiza:release
 """
 
@@ -195,11 +195,23 @@ class TestBumpversionConfig(SyncedBumpversionConfig):
     search_is_regex = True
     bundle = "rust-core"
     missing_config_consequence = ", so a release can be cut at a version that already exists"
-    untargeted_consequence = "a bump would leave [package].version untouched"
+    untargeted_consequence = "a bump would leave the version in Cargo.toml untouched"
     unanchored_complaint = (
-        "does not mention the [package] table; an unanchored version pattern also rewrites a "
+        "does not mention the {anchor} table, which holds the version; an unanchored version pattern also rewrites a "
         "[dependencies] entry that happens to share the crate's number"
     )
+
+    def anchor(self, root: Path) -> str:
+        """Return the table that writes the version, as :func:`_manifest_version` finds it.
+
+        A workspace that shares one version writes it in ``[workspace.package]``. Asking for
+        ``[package]`` there rejected the config that works and accepted one that finds
+        nothing to rewrite (#203).
+        """
+        path = root / "Cargo.toml"
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        shared = toml_version("package", text) is None and toml_version("workspace.package", text) is not None
+        return "[workspace.package]" if shared else self.search_anchor
 
 
 class TestGitTagVersion:

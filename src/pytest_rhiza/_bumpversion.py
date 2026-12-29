@@ -316,7 +316,8 @@ class SyncedBumpversionConfig:
         version_file: Repository-relative path a ``[[files]]`` entry must target, in
             ``filename`` form — forward slashes, as TOML carries it.
         search_anchor: Text the entry's ``search`` must contain, so the rewrite cannot
-            match a version elsewhere in the same file.
+            match a version elsewhere in the same file. Where it depends on the
+            repository, override :meth:`anchor`.
         search_is_regex: Whether the entry must also declare ``regex = true``. True only
             where the anchor cannot be expressed literally.
         bundle: The rhiza bundle that ships the config, named in the restore hint.
@@ -324,7 +325,7 @@ class SyncedBumpversionConfig:
             this language specifically.
         untargeted_consequence: What a bump does when no entry targets the version file.
         unanchored_complaint: How an unanchored ``search`` is wrong here, and what it
-            would rewrite instead.
+            would rewrite instead. ``{anchor}`` stands for the anchor.
     """
 
     version_file: str
@@ -347,6 +348,17 @@ class SyncedBumpversionConfig:
             The basename of :attr:`version_file`.
         """
         return PurePosixPath(self.version_file).name
+
+    def anchor(self, root: Path) -> str:
+        """Return the text a ``search`` must contain in this repository.
+
+        Args:
+            root: Repository root.
+
+        Returns:
+            :attr:`search_anchor`, unless a layer has to look at the version file first.
+        """
+        return self.search_anchor
 
     @pytest.fixture
     def bumpversion(self, root: Path) -> TomlTable:
@@ -415,7 +427,7 @@ class SyncedBumpversionConfig:
             f"{targets}); {self.untargeted_consequence}"
         )
 
-    def test_the_search_is_anchored_to_the_version_declaration(self, bumpversion: TomlTable) -> None:
+    def test_the_search_is_anchored_to_the_version_declaration(self, bumpversion: TomlTable, root: Path) -> None:
         """The search must be anchored, or it rewrites some other matching version.
 
         ``search``/``replace`` are applied to *every* occurrence in the file, so a bare
@@ -425,18 +437,20 @@ class SyncedBumpversionConfig:
         entries = [entry for entry in bumpversion.get("files", []) if entry.get("filename") == self.version_file]
         if not entries:
             pytest.skip(f"no {self.version_file_label} entry — reported by test_the_config_targets_the_version_file")
+        anchor = self.anchor(root)
+        complaint = self.unanchored_complaint.format(anchor=anchor)
         for entry in entries:
             search = str(entry.get("search", ""))
             if self.search_is_regex:
                 assert entry.get("regex") is True, (
                     f"the {self.version_file_label} entry's search {search!r} is not a regex, so it "
-                    f"cannot be anchored to {self.search_anchor} — and an unanchored pattern is "
+                    f"cannot be anchored to {anchor} — and an unanchored pattern is "
                     f"applied to every occurrence in the file, not just the declaration"
                 )
             # Backslashes stripped before matching: where the anchored form is a regex,
             # the anchor is escaped there — `[package]` is written `\[package\]`.
-            assert self.search_anchor in search.replace("\\", ""), (
-                f"the {self.version_file_label} entry's search {search!r} {self.unanchored_complaint}"
+            assert anchor in search.replace("\\", ""), (
+                f"the {self.version_file_label} entry's search {search!r} {complaint}"
             )
 
     def test_the_release_flow_owns_the_commit_and_the_tag(self, bumpversion: TomlTable, root: Path) -> None:
