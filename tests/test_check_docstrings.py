@@ -430,8 +430,12 @@ class TestExcludedFiles:
 
     @pytest.mark.parametrize(
         "exclude",
-        ["src/demopkg/templates src/scripts/job.py", "src/**/job.py"],
-        ids=["folder-and-file", "pattern"],
+        [
+            "src/demopkg/templates src/scripts/job.py",
+            "src/**/job.py",
+            "src/../src/demopkg/templates src/demopkg/../scripts/job.py",
+        ],
+        ids=["folder-and-file", "pattern", "parent-folder"],
     )
     def test_named_files_are_left_out_visibly(self, subject: Callable[..., Subject], exclude: str) -> None:
         """Strict mode passes too, and the summary names both files."""
@@ -451,6 +455,28 @@ class TestExcludedFiles:
         assert result.returncode != 0, result.stdout + result.stderr
         assert "1 unimportable module(s): src/scripts/job.py" in result.stdout, result.stdout
         assert "names no Python file in the tested folders: src/typo, /etc" in result.stdout, result.stdout
+
+    def test_a_tested_folder_may_be_spelled_with_dots_too(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The files come back as the walk of that folder spells them (#231)."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "lib").mkdir()
+        (tmp_path / "lib" / "job.py").touch()
+        folder = tmp_path / "src" / ".." / "lib"
+        monkeypatch.setenv("RHIZA_DOCTEST_EXCLUDE", "lib/job.py")
+
+        assert excluded_files(tmp_path, [folder]) == (frozenset(folder.rglob("*.py")), [])
+
+    def test_a_file_outside_the_tested_folders_is_not_left_out(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Going through a tested folder does not put a file inside it (#231)."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "conf.py").touch()
+        monkeypatch.setenv("RHIZA_DOCTEST_EXCLUDE", "src/../conf.py")
+
+        assert excluded_files(tmp_path, [tmp_path / "src"]) == (frozenset(), ["src/../conf.py"])
 
     def test_only_python_files_can_be_left_out(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Another file, or a folder named like one, was never going to be tested (#225)."""
