@@ -13,7 +13,7 @@ second cost that is easy to miss: the ``TestSkipFlag`` classes exercising these 
 shipped into every consumer repository, where they tested template code against itself.
 They now live in this package's own suite instead.
 
-The regexes and the flag keep their upstream names so the ported checks read as a move.
+The flag keeps its upstream name so the ported checks read as a move.
 
 **The pycon fence is the convention; python + result is legacy.** A runnable README
 example is written as a ```pycon fence holding a doctest transcript — ``>>>`` and ``...``
@@ -38,107 +38,138 @@ from typing import NamedTuple
 
 from pytest_rhiza._process import inspect_timeout
 
-# Shell code blocks — captures optional flags (e.g. "+RHIZA_SKIP") and the code body.
+# The labels each kind of fence is written with, in lower case; a README may capitalise them.
 #
-# `sh` and `shell` are the same documentation under another label, and went unparsed until
-# #175. Those two are anchored to the start of a line, for the reason given for PYCON_BLOCK
-# below, and must be the whole label: `shell-session` and `shellsession` hold a transcript
-# with its output, not a script. The `bash` half keeps its upstream shape.
-BASH_BLOCK = re.compile(r"(?:```bash|^[ \t]*```(?:shell|sh)(?![\w-]))([^\n]*)\n(.*?)```", re.DOTALL | re.MULTILINE)
+# `shell-session` and `shellsession` are absent on purpose: they hold a transcript with its
+# output, not a script (#175).
+SHELL_LABELS = ("bash", "sh", "shell")
 
-# Doctest transcripts — the convention for a runnable README example. Same shape as the
-# others: optional flags after the language, then the body. Written as its own pattern
-# rather than folded into CODE_BLOCK because the two are *judged* differently — a pycon
-# body is a doctest, a python body is a script — and a combined pattern would only move
-# that decision into every caller.
-#
-# Unlike the legacy patterns, both fence lines are anchored to the start of a line (after
-# optional indentation, for a fence inside a list item). Unanchored, prose that *mentions*
-# the fence in inline code — as this package's own README does — would open a "fence" at
-# the mention and run everything up to the next triple backtick as a transcript. The
-# legacy patterns keep their upstream shape so their behaviour does not move under
-# consumers that have not migrated.
-PYCON_BLOCK = re.compile(r"^[ \t]*```pycon([^\n]*)\n(.*?)^[ \t]*```", re.DOTALL | re.MULTILINE)
+# Doctest transcripts — the convention for a runnable README example. A list of their own
+# because the two Python kinds are *judged* differently: a pycon body is a doctest, a python
+# body is a script.
+PYCON_LABELS = ("pycon",)
 
-# Legacy: python code blocks whose stdout is diffed against the ```result fences below.
-# Still collected so a consumer that has not migrated to ```pycon keeps its coverage.
-CODE_BLOCK = re.compile(r"```python([^\n]*)\n(.*?)```", re.DOTALL)
+# Legacy: scripts whose stdout is diffed against the `result` fences. Still collected so a
+# consumer that has not migrated to `pycon` keeps its coverage.
+PYTHON_LABELS = ("python", "python3")
+RESULT_LABELS = ("result",)
 
-# Legacy: the ```result fences a python fence's stdout is diffed against.
-RESULT = re.compile(r"```result\n(.*?)```", re.DOTALL)
-
-
-def _tilde(labels: str) -> re.Pattern[str]:
-    """Return the pattern for a fence written with ``~~~`` rather than backticks.
-
-    Markdown treats the two alike, but only backticks were matched until #182. Tildes get
-    patterns of their own, so the backtick ones keep the upstream shape consumers rely on.
-    Both fence lines are anchored, the label must be exact, and the closing line needs at
-    least as many tildes as the opening one.
-
-    Args:
-        labels: The accepted language labels, as a regex alternation.
-
-    Returns:
-        A pattern whose last two groups are the flags and the body.
-    """
-    return re.compile(
-        rf"^[ \t]*(~{{3,}})[ \t]*(?:{labels})(?![\w-])([^\n]*)\n(.*?)^[ \t]*\1~*[ \t]*$", re.DOTALL | re.MULTILINE
-    )
-
-
-TILDE_BASH = _tilde("bash|shell|sh")
-TILDE_PYCON = _tilde("pycon")
-TILDE_CODE = _tilde("python")
-TILDE_RESULT = _tilde("result")
+# A line that opens a fence. Before the marker may come indentation, a list bullet or a
+# block quote's `>`. A line of backticks with another backtick after them is inline code: a
+# paragraph that mentions a fence does not open one.
+_OPENING = re.compile(
+    r"(?P<prefix>(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)"
+    r"(?P<marker>`{3,}(?=[^`]*$)|~{3,})[ \t]*(?P<label>[\w-]*)(?P<flags>.*)$"
+)
 
 
 class Fence(NamedTuple):
     """One fence of a markdown document, whichever character it is written with.
 
     Attributes:
-        flags: Text following the language label on the opening line.
+        label: The language on the opening line, in lower case.
+        flags: Text following the language on the opening line.
         body: The fence body, verbatim.
         line: Zero-based line of the document on which the body starts.
     """
 
+    label: str
     flags: str
     body: str
     line: int
 
 
-def find_fences(content: str, backtick: re.Pattern[str], tilde: re.Pattern[str]) -> Iterator[Fence]:
-    r"""Yield the fences either pattern matches, in document order.
+def _unquote(line: str, depth: int) -> str | None:
+    """Return ``line`` without the ``>`` markers of ``depth`` nested block quotes.
 
-    A match starting inside an earlier one is that fence's text, not a fence, so a shell
-    script writing markdown is not read twice.
+    Args:
+        line: One line of the document.
+        depth: How many quotes the fence around it was opened in.
+
+    Returns:
+        The rest of the line, or None when it has fewer markers and so ends the quote.
+
+    Examples:
+        >>> _unquote("> make test", 1)
+        'make test'
+        >>> _unquote("make test", 1) is None
+        True
+    """
+    for _ in range(depth):
+        marker = re.match(r"[ \t]*> ?", line)
+        if marker is None:
+            return None
+        line = line[marker.end() :]
+    return line
+
+
+def _fence_body(lines: Sequence[str], marker: str, depth: int) -> tuple[list[str], int]:
+    """Return the body of a fence, and how many lines it takes up.
+
+    Args:
+        lines: The document after the opening line.
+        marker: The characters that opened the fence. It is closed by a line holding only
+            the same character, at least as many times.
+        depth: How many block quotes the fence was opened in.
+
+    Returns:
+        The body, and the number of lines read, the closing one included. A fence that is
+        never closed runs to the end of its quote or of the document, as Markdown shows it.
+    """
+    closing = re.compile(rf"[ \t]*{marker}{marker[0]}*[ \t]*")
+    body: list[str] = []
+    for raw in lines:
+        line = _unquote(raw, depth)
+        if line is None:
+            break
+        if closing.fullmatch(line):
+            return body, len(body) + 1
+        body.append(line)
+    return body, len(body)
+
+
+def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
+    r"""Yield the fences written with one of ``labels``, in document order.
+
+    This reads the document line by line, as Markdown does. One pattern per spelling came
+    before it, and every spelling without a pattern went unchecked in silence: ``sh`` (#175),
+    ``~~~`` (#182), then a space or a capital in the label and an unclosed fence (#194).
+
+    A fence inside another is that fence's text, so a script writing markdown is not read
+    twice.
 
     Args:
         content: The markdown source.
-        backtick: The pattern for the backtick form.
-        tilde: The pattern for the ``~~~`` form, from :func:`_tilde`.
+        labels: The languages wanted, in lower case.
 
     Yields:
         Each fence.
 
     Examples:
-        >>> doc = "~~~bash +RHIZA_SKIP\na\n~~~\n```bash\nb\n```\n~~~~sh\n~~~\n~~~~\n"
-        >>> for fence in find_fences(doc, BASH_BLOCK, TILDE_BASH):
+        >>> doc = "~~~bash +RHIZA_SKIP\na\n~~~\n``` Bash\nb\n```\n~~~~sh\n~~~\n~~~~\n"
+        >>> for fence in find_fences(doc, SHELL_LABELS):
         ...     print(fence)
-        Fence(flags=' +RHIZA_SKIP', body='a\n', line=1)
-        Fence(flags='', body='b\n', line=4)
-        Fence(flags='', body='~~~\n', line=7)
-        >>> [f.body for f in find_fences("~~~sh\necho '\n```sh\n```'\n~~~\n", BASH_BLOCK, TILDE_BASH)]
-        ["echo '\n```sh\n```'\n"]
+        Fence(label='bash', flags=' +RHIZA_SKIP', body='a\n', line=1)
+        Fence(label='bash', flags='', body='b\n', line=4)
+        Fence(label='sh', flags='', body='~~~\n', line=7)
+
+        A list item or a block quote may hold one, and its end closes a fence left open:
+
+        >>> [f.body for f in find_fences("- ```sh\n  a\n  ```\n> ```sh\n> b\nprose\n", SHELL_LABELS)]
+        ['  a\n', 'b\n']
     """
-    end = 0
-    for match in sorted([*backtick.finditer(content), *tilde.finditer(content)], key=re.Match.start):
-        if match.start() < end:
+    lines = content.split("\n")
+    index = 0
+    while index < len(lines):
+        opening = _OPENING.match(lines[index])
+        index += 1
+        if opening is None:
             continue
-        end = match.end()
-        # RESULT captures the body alone, so the flags may be missing.
-        *_, flags, body = ("", *match.groups())
-        yield Fence(flags, body, content.count("\n", 0, match.start(match.re.groups)))
+        body, length = _fence_body(lines[index:], opening["marker"], opening["prefix"].count(">"))
+        label = opening["label"].lower()
+        if label in labels:
+            yield Fence(label, opening["flags"], "".join(f"{line}\n" for line in body), index)
+        index += length
 
 
 # Bash executable used for syntax checking; `bash -n` parses without executing.
@@ -288,7 +319,7 @@ def classify_bash_blocks(content: str) -> list[tuple[int, str, str | None]]:
         >>> classify_bash_blocks("# Title\n")
         []
     """
-    fences = find_fences(content, BASH_BLOCK, TILDE_BASH)
+    fences = find_fences(content, SHELL_LABELS)
     return [(index, fence.body, skip_reason(fence.flags, fence.body)) for index, fence in enumerate(fences)]
 
 
@@ -389,12 +420,12 @@ def classify_pycon_blocks(content: str) -> list[PyconFence]:
     """
     return [
         PyconFence(index, fence.line, fence.body, should_skip(fence.flags))
-        for index, fence in enumerate(find_fences(content, PYCON_BLOCK, TILDE_PYCON))
+        for index, fence in enumerate(find_fences(content, PYCON_LABELS))
     ]
 
 
 class TranscriptError(ValueError):
-    """A pycon fence that doctest's parser refuses, located in the document.
+    """A pycon fence that cannot be run as a transcript, located in the document.
 
     A ``ValueError`` subclass because that is what doctest raises and what a caller
     catching doctest's own error would already expect; the subclass exists to carry the
@@ -409,7 +440,7 @@ class TranscriptError(ValueError):
         Args:
             fence: The fence that failed to parse.
             filename: What the report calls the document, e.g. ``README.md``.
-            error: The ``ValueError`` doctest's parser raised.
+            error: What is wrong with it, usually the ``ValueError`` doctest's parser raised.
         """
         line = fence.line + 1 + _first_offending_line(str(error))
         super().__init__(f"pycon fence {fence.position} ({filename} line {line}): {error}")
@@ -446,8 +477,9 @@ def pycon_doctest(fences: Sequence[PyconFence], filename: str, globs: dict[str, 
 
     Raises:
         TranscriptError: A fence is not a well-formed transcript — doctest's own parser
-            refuses, e.g., a prompt with no space after it. The message is doctest's,
-            prefixed with the fence and README line it concerns.
+            refuses, e.g., a prompt with no space after it — or it holds no example at all,
+            which would pass having run nothing (#194). The message is prefixed with the
+            fence and README line it concerns.
 
     Examples:
         >>> fences = [PyconFence(0, 4, ">>> x = 21\n", False), PyconFence(1, 9, ">>> x * 2\n42\n", False)]
@@ -484,6 +516,8 @@ def pycon_doctest(fences: Sequence[PyconFence], filename: str, globs: dict[str, 
             # Doctest's own line number is relative to the body; add where the body
             # starts, so the reader is sent to a line of the file they can open.
             raise TranscriptError(fence, filename, error) from error
+        if not parsed:
+            raise TranscriptError(fence, filename, ValueError("no line starts with `>>>`, so nothing in it runs"))
         for example in parsed:
             example.lineno += fence.line
             examples.append(example)

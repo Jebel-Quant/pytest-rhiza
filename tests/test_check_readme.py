@@ -152,6 +152,55 @@ class TestShellFenceLabels:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+class TestFenceSpellings:
+    """However a fence is written, a broken example in it is reported (#194)."""
+
+    @pytest.mark.parametrize(
+        "fence",
+        ["``` bash\nif then (\n```\n", "```Bash\nif then (\n```\n", "```bash\nif then (\n"],
+        ids=["space", "capital", "unclosed"],
+    )
+    def test_a_shell_syntax_error_is_reported(self, subject: Callable[..., Subject], fence: str) -> None:
+        """These passed strict mode without being parsed."""
+        if not bash_usable():
+            pytest.skip("no working `bash -n` on this platform")
+        repo = subject({"README.md": f"# Demo\n\n{fence}"}, tag="v1.2.3")
+
+        result = repo.run("test_readme")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize(
+        ("fence", "expected"),
+        [
+            ("``` pycon\n>>> 1 + 1\n3\n```\n", "README pycon fences failed as a doctest"),
+            ("``` python\nraise SystemExit(3)\n```\n", "README code exited with 3"),
+            ("```pycon\n1 + 1\n3\n```\n", "pycon fence 0 (README.md line 4): no line starts with `>>>`"),
+        ],
+        ids=["pycon-space", "python-space", "pycon-without-examples"],
+    )
+    def test_a_wrong_python_example_is_reported(
+        self, subject: Callable[..., Subject], fence: str, expected: str
+    ) -> None:
+        """A transcript without a prompt passed as well, having run nothing."""
+        repo = subject({"README.md": f"# Demo\n\n{fence}"}, tag="v1.2.3")
+
+        result = repo.run("test_readme_validation")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert expected in result.stdout, result.stdout
+
+    def test_a_skipped_result_fence_is_left_out(self, subject: Callable[..., Subject]) -> None:
+        """The output of a skipped script is skipped along with it."""
+        readme = "# Demo\n\n```python +RHIZA_SKIP\nprint(1)\n```\n\n```result +RHIZA_SKIP\n1\n```\n"
+        repo = subject({"README.md": readme}, tag="v1.2.3")
+
+        result = repo.run("test_readme_validation")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 class TestTildeFences:
     """A fence written with ``~~~`` is held to what its backtick form is (#182)."""
 
