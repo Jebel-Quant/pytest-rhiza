@@ -159,7 +159,8 @@ the default, so a typo cannot remove the limit.
 `test_readme` runs `bash -n` on every `bash`, `sh` and `shell` fence in `README.md`. That
 parses the fence without executing it. Directory trees and comment-only fences are passed
 over, and `+RHIZA_SKIP` after the language excludes any other. Label a transcript that shows
-prompts and output `console` or `shell-session`, which are not parsed.
+prompts and output `console` or `shell-session`, which are not parsed. If the `bash` on the
+PATH does not work, the one that comes with Git for Windows is used.
 
 Fences are read the way Markdown reads them, for the Python examples above as well: written
 with backticks or `~~~`, with a space before the language or a capital in it, inside a list or

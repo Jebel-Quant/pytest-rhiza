@@ -34,9 +34,10 @@ import re
 import shutil
 import subprocess  # nosec B404
 from collections.abc import Iterator, Sequence
+from pathlib import Path
 from typing import NamedTuple
 
-from pytest_rhiza._process import inspect_timeout
+from pytest_rhiza._process import GIT, inspect_timeout
 
 # The labels each kind of fence is written with, in lower case; a README may capitalise them.
 #
@@ -409,9 +410,50 @@ def classify_bash_blocks(content: str) -> list[tuple[int, str, str | None]]:
     return [(index, fence.body, skip_reason(fence.flags, fence.body)) for index, fence in enumerate(fences)]
 
 
-@functools.cache
-def bash_usable() -> bool:
-    r"""Return True when ``bash -n`` actually parses a trivially valid snippet.
+def _git_bash() -> list[str]:
+    r"""Return the ``bash`` shipped with the git in use, if it ships one.
+
+    Git for Windows does, but its default installation puts only ``<Git>\cmd`` on the PATH,
+    where ``git`` is and ``bash`` is not (#218). Git itself may sit one or two folders below
+    ``<Git>``, as in ``<Git>\mingw64\bin``. No other system has a ``bash.exe``, so this
+    finds nothing there.
+
+    Returns:
+        The path as a list of one, or an empty list.
+    """
+    places = [folder / "bin" / "bash.exe" for folder in Path(GIT).parents[1:3]]
+    return [str(place) for place in places if place.is_file()][:1]
+
+
+def _parses(bash: str) -> bool:
+    """Return whether this ``bash`` accepts :data:`_PROBE`.
+
+    Args:
+        bash: A name or path to run.
+
+    Returns:
+        False too when it is absent, not executable, or does not answer in time: whatever
+        the reason, it cannot parse fences.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argument list, no shell  # nosec B603
+            [bash, "-n"],
+            input=_PROBE,
+            capture_output=True,
+            text=True,
+            timeout=inspect_timeout(),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+@functools.lru_cache(maxsize=1)
+def working_bash() -> str | None:
+    r"""Return a ``bash`` whose ``-n`` actually parses a trivially valid snippet.
+
+    The one on the PATH is the first choice, since the user chose it (#143). When it does
+    not work, the one belonging to git is tried; see :func:`_git_bash`.
 
     **Why probe instead of just running the check.** ``bash -n`` reports a syntax error
     by exiting non-zero, so anything else that exits non-zero is indistinguishable from
@@ -426,25 +468,18 @@ def bash_usable() -> bool:
     because it cannot change within a session and every fence would otherwise re-pay it.
 
     Returns:
+        The name or path to run, or None when there is no usable bash.
+    """
+    return next((bash for bash in (BASH, *_git_bash()) if _parses(bash)), None)
+
+
+def bash_usable() -> bool:
+    """Return whether shell fences can be parsed on this machine; see :func:`working_bash`.
+
+    Returns:
         True when a working bash was found, False otherwise.
     """
-    try:
-        result = subprocess.run(  # noqa: S603 - fixed argument list, no shell  # nosec B603
-            [BASH, "-n"],
-            input=_PROBE,
-            capture_output=True,
-            text=True,
-            timeout=inspect_timeout(),
-        )
-    except OSError:
-        # bash is absent entirely, or not executable.
-        return False
-    except subprocess.TimeoutExpired:
-        # A `bash` that cannot parse `:` within the budget is not a usable bash. Reported
-        # the same way as an absent one rather than as a failure: this function's whole
-        # job is to answer "can this platform parse fences at all", and "it hung" is a no.
-        return False
-    return result.returncode == 0
+    return working_bash() is not None
 
 
 class PyconFence(NamedTuple):
