@@ -40,7 +40,13 @@ def test_latest_tag_is_reachable_from_a_branch(latest_tag: str, root: Path) -> N
     if commit.returncode != 0:
         unmeasured(f"tagged commit for {latest_tag} is not present locally")
 
-    contains = git(root, "branch", "-a", "--contains", commit.stdout.strip(), "--format=%(refname:short)")
+    # Real refs only: `git branch --contains` also lists a detached HEAD, which is how a CI
+    # run for a tag push checks out, so an orphaned tag vouched for itself there (#195).
+    refs = ("refs/heads", "refs/remotes")
+    if not git(root, "for-each-ref", "--count=1", *refs).stdout.strip():
+        unmeasured("no branch is present locally, so whether one contains the tag is unknown")
+
+    contains = git(root, "for-each-ref", f"--contains={commit.stdout.strip()}", *refs)
     assert contains.stdout.strip(), (
         f"Tag {latest_tag} points at {commit.stdout.strip()[:12]}, which no branch contains. "
         f"It is most likely the pre-squash commit of a squash-merged release branch: "

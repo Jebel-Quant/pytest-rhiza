@@ -162,6 +162,12 @@ CLASSIFIED: tuple[Site, ...] = (
         UNMEASURED,
         "tagged commit not fetched",
     ),
+    Site(
+        "checks/test_release_tags.py",
+        "test_latest_tag_is_reachable_from_a_branch",
+        UNMEASURED,
+        "no branch fetched",
+    ),
     # The fixture every tag-comparing check depends on.
     Site("plugin.py", "latest_tag", UNMEASURED, "no tags: nothing to compare against"),
     Site("plugin.py", "latest_tag", UNMEASURED, "git failed: whether there are tags is unknown"),
