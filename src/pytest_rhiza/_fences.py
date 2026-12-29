@@ -33,7 +33,7 @@ import functools
 import re
 import shutil
 import subprocess  # nosec B404
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import NamedTuple
 
 from pytest_rhiza._process import inspect_timeout
@@ -66,6 +66,80 @@ CODE_BLOCK = re.compile(r"```python([^\n]*)\n(.*?)```", re.DOTALL)
 
 # Legacy: the ```result fences a python fence's stdout is diffed against.
 RESULT = re.compile(r"```result\n(.*?)```", re.DOTALL)
+
+
+def _tilde(labels: str) -> re.Pattern[str]:
+    """Return the pattern for a fence written with ``~~~`` rather than backticks.
+
+    Markdown treats the two alike, but only backticks were matched until #182. Tildes get
+    patterns of their own, so the backtick ones keep the upstream shape consumers rely on.
+    Both fence lines are anchored, the label must be exact, and the closing line needs at
+    least as many tildes as the opening one.
+
+    Args:
+        labels: The accepted language labels, as a regex alternation.
+
+    Returns:
+        A pattern whose last two groups are the flags and the body.
+    """
+    return re.compile(
+        rf"^[ \t]*(~{{3,}})[ \t]*(?:{labels})(?![\w-])([^\n]*)\n(.*?)^[ \t]*\1~*[ \t]*$", re.DOTALL | re.MULTILINE
+    )
+
+
+TILDE_BASH = _tilde("bash|shell|sh")
+TILDE_PYCON = _tilde("pycon")
+TILDE_CODE = _tilde("python")
+TILDE_RESULT = _tilde("result")
+
+
+class Fence(NamedTuple):
+    """One fence of a markdown document, whichever character it is written with.
+
+    Attributes:
+        flags: Text following the language label on the opening line.
+        body: The fence body, verbatim.
+        line: Zero-based line of the document on which the body starts.
+    """
+
+    flags: str
+    body: str
+    line: int
+
+
+def find_fences(content: str, backtick: re.Pattern[str], tilde: re.Pattern[str]) -> Iterator[Fence]:
+    r"""Yield the fences either pattern matches, in document order.
+
+    A match starting inside an earlier one is that fence's text, not a fence, so a shell
+    script writing markdown is not read twice.
+
+    Args:
+        content: The markdown source.
+        backtick: The pattern for the backtick form.
+        tilde: The pattern for the ``~~~`` form, from :func:`_tilde`.
+
+    Yields:
+        Each fence.
+
+    Examples:
+        >>> doc = "~~~bash +RHIZA_SKIP\na\n~~~\n```bash\nb\n```\n~~~~sh\n~~~\n~~~~\n"
+        >>> for fence in find_fences(doc, BASH_BLOCK, TILDE_BASH):
+        ...     print(fence)
+        Fence(flags=' +RHIZA_SKIP', body='a\n', line=1)
+        Fence(flags='', body='b\n', line=4)
+        Fence(flags='', body='~~~\n', line=7)
+        >>> [f.body for f in find_fences("~~~sh\necho '\n```sh\n```'\n~~~\n", BASH_BLOCK, TILDE_BASH)]
+        ["echo '\n```sh\n```'\n"]
+    """
+    end = 0
+    for match in sorted([*backtick.finditer(content), *tilde.finditer(content)], key=re.Match.start):
+        if match.start() < end:
+            continue
+        end = match.end()
+        # RESULT captures the body alone, so the flags may be missing.
+        *_, flags, body = ("", *match.groups())
+        yield Fence(flags, body, content.count("\n", 0, match.start(match.re.groups)))
+
 
 # Bash executable used for syntax checking; `bash -n` parses without executing.
 #
@@ -214,7 +288,8 @@ def classify_bash_blocks(content: str) -> list[tuple[int, str, str | None]]:
         >>> classify_bash_blocks("# Title\n")
         []
     """
-    return [(index, code, skip_reason(flags, code)) for index, (flags, code) in enumerate(BASH_BLOCK.findall(content))]
+    fences = find_fences(content, BASH_BLOCK, TILDE_BASH)
+    return [(index, fence.body, skip_reason(fence.flags, fence.body)) for index, fence in enumerate(fences)]
 
 
 @functools.cache
@@ -313,8 +388,8 @@ def classify_pycon_blocks(content: str) -> list[PyconFence]:
         []
     """
     return [
-        PyconFence(index, content.count("\n", 0, match.start(2)), match.group(2), should_skip(match.group(1)))
-        for index, match in enumerate(PYCON_BLOCK.finditer(content))
+        PyconFence(index, fence.line, fence.body, should_skip(fence.flags))
+        for index, fence in enumerate(find_fences(content, PYCON_BLOCK, TILDE_PYCON))
     ]
 
 

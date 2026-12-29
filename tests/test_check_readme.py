@@ -152,6 +152,88 @@ class TestShellFenceLabels:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+class TestTildeFences:
+    """A fence written with ``~~~`` is held to what its backtick form is (#182)."""
+
+    @pytest.mark.parametrize("label", ["bash", "sh", "shell"])
+    def test_a_shell_syntax_error_is_reported(self, subject: Callable[..., Subject], label: str) -> None:
+        """These passed strict mode without being parsed."""
+        if not bash_usable():
+            pytest.skip("no working `bash -n` on this platform")
+        repo = subject({"README.md": f"# Demo\n\n~~~{label}\nif then (\n~~~\n"}, tag="v1.2.3")
+
+        result = repo.run("test_readme")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize(
+        ("fences", "expected"),
+        [
+            ("~~~pycon\n>>> 1 + 1\n3\n~~~\n", "README pycon fences failed as a doctest"),
+            ("~~~python\nraise SystemExit(3)\n~~~\n", "README code exited with 3"),
+            ("~~~python\nx = (\n~~~\n", "Code block 0 has syntax error"),
+            ("~~~python\nprint(1)\n~~~\n\n~~~result\n2\n~~~\n", "README output does not match"),
+        ],
+        ids=["pycon", "python-exit", "python-syntax", "result"],
+    )
+    def test_a_wrong_python_example_is_reported(
+        self, subject: Callable[..., Subject], fences: str, expected: str
+    ) -> None:
+        """The Python half had the same gap, in every label it reads."""
+        repo = subject({"README.md": f"# Demo\n\n{fences}"}, tag="v1.2.3")
+
+        result = repo.run("test_readme_validation")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert expected in result.stdout, result.stdout
+
+    def test_correct_and_skipped_fences_pass(self, subject: Callable[..., Subject]) -> None:
+        """The two forms mix in one document, and the skip flag works on both."""
+        readme = """
+        # Demo
+
+        ~~~bash
+        make install
+        ~~~
+
+        ~~~sh +RHIZA_SKIP
+        if then (
+        ~~~
+
+        ~~~pycon
+        >>> x = 2
+        ~~~
+
+        ```pycon
+        >>> x
+        2
+        ```
+
+        ~~~pycon +RHIZA_SKIP
+        >>> boom()
+        ~~~
+
+        ~~~python
+        print("hi")
+        ~~~
+
+        ```result
+        hi
+        ```
+
+        ~~~python +RHIZA_SKIP
+        raise SystemExit(3)
+        ~~~
+        """
+        repo = subject({"README.md": readme}, tag="v1.2.3")
+
+        result = repo.run("test_readme", "test_readme_validation")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "7 passed" in result.stdout, result.stdout
+
+
 class TestBoxDrawingInCommands:
     """A command may print a tree marker; that does not make its fence a tree (#167)."""
 
