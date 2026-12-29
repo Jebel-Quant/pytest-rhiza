@@ -406,8 +406,9 @@ python scripts/gates.py --list       # what is defined, without running anything
 
 Every selected gate runs even after one fails, and the summary at the end shows them all.
 
-`weekly.yml` carries the two that are too slow or noisy for every push: a fresh
-dependency resolution, and a link check over this file.
+`weekly.yml` carries the three that are too slow or noisy for every push: a fresh dependency
+resolution, a link check over this file, and `scripts/planted_bugs.py`, which plants small bugs
+in the code and fails when the tests notice fewer than 90% of them.
 
 Day to day, `uv sync` then `uv run pytest` is the loop; `uvx prek install` wires the hooks
 so the formatting gate cannot surprise you.

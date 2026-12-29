@@ -63,6 +63,7 @@ defect are still worth looking for.
 | Subcategory | Held by |
 | --- | --- |
 | Coverage | the 100% floor in `ci.yml` |
+| Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
 | Complexity | `C901` in `ruff.toml` |
 | Architecture, messages, encodings, dependencies | `tests/test_architecture.py` |
 | Public interface, documented settings | `tests/test_public_interface.py` |

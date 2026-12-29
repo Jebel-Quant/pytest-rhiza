@@ -156,6 +156,7 @@ class TestBashFenceExclusions:
         assert result.returncode != 0
         assert "no working `bash -n`" not in result.stdout, result.stdout
         assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
+        assert "saying nothing" not in result.stdout, "bash gave a reason, and it was left out"
 
 
 class TestShellFenceLabels:

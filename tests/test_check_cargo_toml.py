@@ -124,6 +124,8 @@ class TestManifestShape:
         result = repo.run("test_cargo_toml")
 
         assert "virtual workspace manifest" in result.stdout, result.stdout
+        assert "missing a [package] table" not in result.stdout, result.stdout
+        assert "AttributeError" not in result.stdout, result.stdout
 
     def test_a_manifest_that_is_neither_package_nor_workspace_fails(self, subject: Callable[..., Subject]) -> None:
         """Without either table there is nothing legitimate to skip for."""

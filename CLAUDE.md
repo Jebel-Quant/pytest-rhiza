@@ -94,6 +94,9 @@ does not slip: `test_architecture.py`, `test_public_interface.py`, `test_workflo
 `test_valid_projects.py`. When one fails because of a deliberate change, such as a renamed check
 or a new setting, change its list in the same pull request. Don't loosen the rule to get past it.
 
+`scripts/planted_bugs.py` asks the question coverage cannot: would the tests notice a bug? It
+runs weekly, not as a gate. A new module in the package needs an entry in its `TESTS`.
+
 **Type checking runs two checkers** (#67), over `src` and `scripts` but never `tests/`.
 `ty` is fast inference; `mypy --strict` additionally demands annotations, which `ty` has no
 opinion on — on adoption it found 61 errors in code `ty` passed clean, including a real
