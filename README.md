@@ -241,8 +241,8 @@ indefinitely while declaring a version that was never tagged and never published
 This package sat in exactly that state.
 
 `RHIZA_RELEASE_GRACE_DAYS` is that bound, defaulting to **3 days**. It is measured from
-the commit that wrote the version into the manifest, and only once that commit is on the
-default branch — while the release PR is open, nothing fires. A project whose cadence is
+the commit that brought the version to the default branch, which is the merge commit where
+there is one (#196) — while the release PR is open, nothing fires. A project whose cadence is
 genuinely slower raises it:
 
 ```bash +RHIZA_SKIP

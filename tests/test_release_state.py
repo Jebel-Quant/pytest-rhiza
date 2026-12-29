@@ -143,8 +143,8 @@ class TestMergedBumpDate:
 
         assert merged_bump_date(repo.path, "origin/main", "pyproject.toml", "0.4.1", read_version=READ) is None
 
-    def test_a_version_written_only_by_a_merge_commit_answers_none(self, subject: Callable[..., Subject]) -> None:
-        """``git log`` shows no diff for a merge, so a bump made inside one cannot be dated."""
+    def test_a_version_written_only_by_a_merge_commit_is_dated(self, subject: Callable[..., Subject]) -> None:
+        """Plain ``git log`` shows no diff for a merge, so a bump made inside one went undated."""
         repo = subject({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.4.0")}, tag="v0.4.0")
         repo.git("checkout", "-q", "-b", "side")
         repo.commit("side work")
@@ -154,7 +154,26 @@ class TestMergedBumpDate:
         repo.commit("merge side, and bump")
         _with_origin(repo)
 
-        assert merged_bump_date(repo.path, "origin/main", "pyproject.toml", "0.4.1", read_version=READ) is None
+        found = merged_bump_date(repo.path, "origin/main", "pyproject.toml", "0.4.1", read_version=READ)
+
+        assert found == repo.git("log", "-1", "--format=%cI").stdout.strip()
+
+    def test_a_version_adopted_without_writing_it_is_dated(self, subject: Callable[..., Subject]) -> None:
+        """A crate starting to inherit its workspace's version never touches the number (#196)."""
+
+        def read(text: str) -> str | None:
+            """Read the version as the Rust layer does."""
+            return toml_version("package", text) or toml_version("workspace.package", text)
+
+        shared = '[package]\n{version}\n\n[workspace.package]\nversion = "0.4.1"\n'
+        repo = subject({"Cargo.toml": shared.format(version='version = "0.4.0"')}, tag="v0.4.0")
+        repo.write({"Cargo.toml": shared.format(version="version.workspace = true")})
+        repo.commit("inherit the version")
+        _with_origin(repo)
+
+        found = merged_bump_date(repo.path, "origin/main", "Cargo.toml", "0.4.1", read_version=read)
+
+        assert found == repo.git("log", "-1", "--format=%cI").stdout.strip()
 
 
 class TestStalledFor:
@@ -257,6 +276,50 @@ class TestAssertReleaseNotStalled:
 
         assert_release_not_stalled(repo.path, "v0.4.0", "not-a-version", manifest="pyproject.toml", read_version=READ)
         assert_release_not_stalled(repo.path, "vNOPE", "0.4.1", manifest="pyproject.toml", read_version=READ)
+
+
+class TestMergeCommits:
+    """The clock starts when the bump reaches the default branch, not when it was written (#196)."""
+
+    @pytest.mark.parametrize("squash", [False, True], ids=["merge-commit", "squash"])
+    @pytest.mark.parametrize(("merged", "stalled"), [("2026-03-01", False), ("2026-02-01", True)])
+    def test_the_merge_starts_the_clock(
+        self,
+        subject: Callable[..., Subject],
+        monkeypatch: pytest.MonkeyPatch,
+        squash: bool,
+        merged: str,
+        stalled: bool,
+    ) -> None:
+        """A bump from January is judged by the day it merged, with work on both sides."""
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+        repo = subject({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.4.0")}, tag="v0.4.0")
+        repo.git("checkout", "-q", "-b", "release")
+        repo.write({"pyproject.toml": PYPROJECT})
+        repo.commit("chore: release v0.4.1")
+        repo.git("checkout", "-q", "-")
+        repo.write({"other.txt": "work on the default branch\n"})
+        repo.commit("other work")
+        monkeypatch.setenv("GIT_COMMITTER_DATE", f"{merged}T00:00:00+00:00")
+        if squash:
+            repo.git("merge", "-q", "--squash", "release")
+            repo.commit("chore: release v0.4.1 (#1)")
+        else:
+            repo.git("merge", "-q", "--no-ff", "-m", "Merge the release", "release")
+        _with_origin(repo)
+        now = datetime(2026, 3, 2, tzinfo=UTC)
+
+        def judge() -> None:
+            """Run the assertion as it would run on the second of March."""
+            assert_release_not_stalled(
+                repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ, now=now
+            )
+
+        if stalled:
+            with pytest.raises(AssertionError, match="merged into origin/main for 29 days"):
+                judge()
+        else:
+            judge()
 
 
 class TestShallowClones:
