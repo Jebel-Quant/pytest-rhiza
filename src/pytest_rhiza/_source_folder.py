@@ -44,6 +44,9 @@ RHIZA_ENV_PATH = Path(".rhiza/.env")
 # it, so an unset variable means "fall back", not "misconfigured".
 DOCTEST_FOLDERS_ENV = "RHIZA_DOCTEST_FOLDERS"
 
+# Whitespace-separated paths or patterns below the repository root (#212).
+DOCTEST_EXCLUDE_ENV = "RHIZA_DOCTEST_EXCLUDE"
+
 
 def read_rhiza_env(path: Path) -> dict[str, str]:
     r"""Parse the ``KEY=value`` lines of a legacy ``.rhiza/.env``, if it is there.
@@ -233,3 +236,66 @@ def configured_label(values: TomlTable) -> str:
         The environment variable, else ``SOURCE_FOLDER``, else ``src``.
     """
     return os.environ.get(DOCTEST_FOLDERS_ENV) or values.get("SOURCE_FOLDER") or "src"
+
+
+def _matching_files(root: Path, entry: str) -> list[Path]:
+    """Return the Python files one exclusion names: a file, a folder's content or a pattern.
+
+    Args:
+        root: The repository root.
+        entry: A path or pattern relative to it.
+
+    Returns:
+        The files, or an empty list for an entry :meth:`~pathlib.Path.glob` does not accept,
+        such as an absolute path.
+    """
+    try:
+        matches = list(root.glob(entry))
+    except (ValueError, IndexError, NotImplementedError):
+        return []
+    inside = [path for match in matches if match.is_dir() for path in match.rglob("*.py")]
+    return inside + [match for match in matches if match.suffix == ".py" and match.is_file()]
+
+
+def excluded_files(root: Path, folders: list[Path]) -> tuple[frozenset[Path], list[str]]:
+    """Return the files ``RHIZA_DOCTEST_EXCLUDE`` leaves out, and its entries that match none.
+
+    A package may ship Python files that are data, such as templates, which cannot be
+    imported. The project names them; guessing from a syntax error would also leave out a
+    module that is really broken (#212).
+
+    Args:
+        root: The repository root.
+        folders: The folders being tested, from :func:`doctest_folders`.
+
+    Returns:
+        The files left out of those folders, and each entry matching no file in them, as it
+        was spelled.
+
+    Examples:
+        >>> import os, tempfile
+        >>> root = Path(tempfile.mkdtemp())
+        >>> for name in ("src/pkg/a.py", "src/pkg/templates/job.py", "docs/conf.py"):
+        ...     (root / name).parent.mkdir(parents=True, exist_ok=True)
+        ...     (root / name).touch()
+        >>> saved = os.environ.pop(DOCTEST_EXCLUDE_ENV, None)
+        >>> excluded_files(root, [root / "src"])
+        (frozenset(), [])
+        >>> os.environ[DOCTEST_EXCLUDE_ENV] = "src/*/templates docs /nope"
+        >>> files, unmatched = excluded_files(root, [root / "src"])
+        >>> [path.name for path in files], unmatched
+        (['job.py'], ['docs', '/nope'])
+        >>> _ = os.environ.pop(DOCTEST_EXCLUDE_ENV, None)
+        >>> if saved is not None:
+        ...     os.environ[DOCTEST_EXCLUDE_ENV] = saved
+    """
+    files: set[Path] = set()
+    unmatched: list[str] = []
+    for entry in dict.fromkeys(os.environ.get(DOCTEST_EXCLUDE_ENV, "").split()):
+        found = {
+            path for path in _matching_files(root, entry) if any(path.is_relative_to(folder) for folder in folders)
+        }
+        files |= found
+        if not found:
+            unmatched.append(entry)
+    return frozenset(files), unmatched

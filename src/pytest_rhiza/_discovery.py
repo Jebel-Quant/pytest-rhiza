@@ -137,6 +137,7 @@ def _iter_modules_from_path(
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
     roots: list[Path],
+    excluded: frozenset[Path],
 ) -> Iterator[ModuleType]:
     """Recursively find all Python modules in a directory, in sorted order.
 
@@ -149,11 +150,12 @@ def _iter_modules_from_path(
         uninstalled: Receives ``(module, error)`` for every module stopped only by an
             uninstalled third-party one; the caller fails on it in strict mode alone.
         roots: Passed to :func:`_is_missing_third_party`.
+        excluded: Files to leave out.
 
     Yields:
         Each module that imported.
     """
-    for path in sorted(package_path.rglob("*.py")):
+    for path in sorted(set(package_path.rglob("*.py")) - excluded):
         if _is_hidden(path, package_path):
             continue
         if path.name == "__init__.py":
@@ -361,6 +363,7 @@ def _iter_loose_modules(
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
     roots: list[Path],
+    excluded: frozenset[Path],
 ) -> Iterator[ModuleType]:
     """Import the ``*.py`` files under ``folder`` that are not part of a package.
 
@@ -388,6 +391,7 @@ def _iter_loose_modules(
         uninstalled: Receives ``(path, error)`` for every script stopped only by an
             uninstalled third-party module.
         roots: Passed to :func:`_is_missing_third_party`.
+        excluded: Files to leave out.
 
     Yields:
         Each imported module. A script stopped only by an uninstalled third-party module
@@ -399,7 +403,7 @@ def _iter_loose_modules(
     if (folder / "__init__.py").exists():
         return  # a package; _find_packages handles it
 
-    for path in _loose_files(folder):
+    for path in (file for file in _loose_files(folder) if file not in excluded):
         dotted = ".".join(path.relative_to(folder).with_suffix("").parts)
         loaded = _already_loaded(dotted, path)
         if loaded is not None:
@@ -437,6 +441,7 @@ def _iter_package_modules(
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
     roots: list[Path],
+    excluded: frozenset[Path],
 ) -> Iterator[ModuleType]:
     """Yield the modules of every package under one configured folder.
 
@@ -448,6 +453,7 @@ def _iter_package_modules(
         broken: Passed through to :func:`_iter_modules_from_path`.
         uninstalled: Passed through likewise.
         roots: Passed through likewise.
+        excluded: Passed through likewise.
 
     Yields:
         Each imported module. A module that cannot be imported is set aside by
@@ -472,7 +478,7 @@ def _iter_package_modules(
         package_name = package_dir.name
         logger.info("Discovered package: %s", package_name)
         _evict_shadowing_package(monkeypatch, logger, import_root, package_dir)
-        modules = list(_iter_modules_from_path(logger, package_dir, import_root, broken, uninstalled, roots))
+        modules = list(_iter_modules_from_path(logger, package_dir, import_root, broken, uninstalled, roots, excluded))
         logger.debug("%d module(s) found in package %s", len(modules), package_name)
         yield from modules
 
@@ -502,6 +508,7 @@ def iter_doctest_modules(
     folders: list[Path],
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
+    excluded: frozenset[Path] = frozenset(),
 ) -> Iterator[ModuleType]:
     """Yield every module to doctest, across folders, packages and loose scripts.
 
@@ -518,6 +525,7 @@ def iter_doctest_modules(
         broken: Receives every module or loose script whose import failed through its own
             fault.
         uninstalled: Receives every one stopped only by an uninstalled third-party module.
+        excluded: Files to leave out, from :func:`~pytest_rhiza._source_folder.excluded_files`.
 
     Yields:
         Every importable module found, packages first and then loose scripts, in folder
@@ -529,7 +537,9 @@ def iter_doctest_modules(
         monkeypatch.syspath_prepend(str(import_root))
         logger.debug("Prepended to sys.path: %s", import_root)
 
-        yield from _iter_package_modules(logger, monkeypatch, src_path, import_root, broken, uninstalled, roots)
+        yield from _iter_package_modules(
+            logger, monkeypatch, src_path, import_root, broken, uninstalled, roots, excluded
+        )
 
         # And the loose scripts, which no package walk reaches
-        yield from _iter_loose_modules(logger, monkeypatch, src_path, broken, uninstalled, roots)
+        yield from _iter_loose_modules(logger, monkeypatch, src_path, broken, uninstalled, roots, excluded)

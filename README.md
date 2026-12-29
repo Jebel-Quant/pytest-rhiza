@@ -68,6 +68,7 @@ Everything is optional.
 | `--rhiza-root DIR` | [detected](#which-repository-is-root) | the repository to check |
 | `--rhiza-strict`, or `RHIZA_STRICT=1` | off | [fail a check that measured nothing](#strict-mode-fail-a-check-that-measured-nothing) |
 | `RHIZA_DOCTEST_FOLDERS` | `src` | [folders whose doctests run](#doctest-scope-comes-from-source_folder), separated by spaces |
+| `RHIZA_DOCTEST_EXCLUDE` | nothing | [files the doctests leave out](#doctest-scope-comes-from-source_folder), separated by spaces |
 | `RHIZA_RELEASE_GRACE_DAYS` | 3 | [days a merged version bump may stay untagged](#how-long-a-release-may-stay-in-flight) |
 | `RHIZA_RELEASE_FLOW=1` | off | [declare that the repository releases with `/rhiza:release`](#using-it-without-rhiza) |
 | `RHIZA_EXECUTE_TIMEOUT` | 120 | [seconds a README example may run](#readme-examples-are-doctest-transcripts) |
@@ -235,6 +236,11 @@ directories such as `.venv` are never searched, for packages or for other files.
 A folder named in `RHIZA_DOCTEST_FOLDERS` that does not exist is warned about when others
 do exist, and fails the check under `--rhiza-strict` (below), so a typo cannot quietly drop
 a folder from the run.
+
+A package may ship Python files that are data, such as templates, and importing those fails.
+Name them in `RHIZA_DOCTEST_EXCLUDE`, as files, folders or patterns below the repository root:
+`RHIZA_DOCTEST_EXCLUDE="src/*/templates"`. Each run warns about what it left out, and about an
+entry that matches nothing (#212).
 
 ### How long a release may stay in flight
 
