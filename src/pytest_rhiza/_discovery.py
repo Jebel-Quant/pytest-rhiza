@@ -396,6 +396,36 @@ def _loose_module_name(stem: str) -> str:
     return stem if stem not in sys.modules else f"_rhiza_loose_{stem}"
 
 
+def _load_script(monkeypatch: pytest.MonkeyPatch, name: str, path: Path) -> ModuleType:
+    """Execute a loose file as the module ``name``, the way a normal import would.
+
+    Its folder is *appended* to ``sys.path``: a script run from there finds its neighbours,
+    and appended rather than prepended it cannot shadow anything installed.
+
+    It is registered in ``sys.modules`` before it executes. ``dataclasses`` looks the
+    defining module up there while it builds a class whose annotations are strings, so an
+    unregistered script defining one raised on import and was skipped unmeasured
+    (rhiza#1879). ``monkeypatch`` removes the entry at teardown.
+
+    Args:
+        monkeypatch: The test's monkeypatch fixture, so both changes are undone.
+        name: The name to register it under, from :func:`_loose_module_name`.
+        path: The file.
+
+    Returns:
+        The module. Whatever the file raises is left to the caller.
+    """
+    if str(path.parent) not in sys.path:
+        monkeypatch.setattr(sys, "path", [*sys.path, str(path.parent)])
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:  # pragma: no cover - defensive
+        raise ImportError(path)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _iter_loose_modules(
     logger: logging.Logger,
     monkeypatch: pytest.MonkeyPatch,
@@ -413,13 +443,7 @@ def _iter_loose_modules(
     is a namespace package or just a directory of scripts (#174). Each file is loaded from
     its path rather than by module name, so two folders may hold same-named scripts.
 
-    A subfolder is also *appended* to ``sys.path``: a script run from there finds its
-    neighbours, and appended rather than prepended it cannot shadow anything installed.
-
-    Each script is registered in ``sys.modules`` before it executes, as a normal import
-    would be. ``dataclasses`` looks the defining module up there while it builds a class
-    whose annotations are strings, so an unregistered script defining one raised on import
-    and was skipped unmeasured (rhiza#1879). ``monkeypatch`` removes the entries at teardown.
+    :func:`_load_script` does the loading.
 
     Args:
         logger: The test logger.
@@ -440,25 +464,15 @@ def _iter_loose_modules(
         ``broken``: its examples went unrun, and a green gate must not hide that (#129).
         ``KeyboardInterrupt`` is left to propagate.
     """
-    if (folder / "__init__.py").exists():
-        return  # a package; _find_packages handles it
-
     for path in (file for file in _loose_files(folder) if file not in excluded):
         dotted = ".".join(path.relative_to(folder).with_suffix("").parts)
         loaded = _already_loaded(dotted, path)
         if loaded is not None:
             yield loaded
             continue
-        if str(path.parent) not in sys.path:
-            monkeypatch.setattr(sys, "path", [*sys.path, str(path.parent)])
         name = _loose_module_name(dotted)
-        spec = importlib.util.spec_from_file_location(name, path)
-        if spec is None or spec.loader is None:  # pragma: no cover - defensive
-            continue
-        module = importlib.util.module_from_spec(spec)
-        monkeypatch.setitem(sys.modules, name, module)
         try:
-            spec.loader.exec_module(module)
+            module = _load_script(monkeypatch, name, path)
         except (Exception, SystemExit) as e:  # a script may raise anything, or exit, on import
             monkeypatch.delitem(sys.modules, name, raising=False)
             label = path.relative_to(folder.parent).as_posix()
