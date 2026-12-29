@@ -54,35 +54,71 @@ from pytest_rhiza._source_folder import (
 )
 
 
-def _is_missing_third_party(error: ImportError, module_name: str) -> bool:
+def _is_local(module_name: str, roots: list[Path]) -> bool:
+    """Return whether ``module_name`` belongs to a package or module under one of ``roots``.
+
+    A directory without ``__init__.py`` does not count by itself: a namespace such as
+    ``google`` may be shared with an installed distribution, so its presence does not say
+    whose the missing part is.
+
+    Args:
+        module_name: The dotted name of the module that could not be found.
+        roots: The directories the tested folders' modules are importable from.
+
+    Returns:
+        True when the name, or anything it is nested in, is a package or a module there.
+
+    Examples:
+        >>> import tempfile
+        >>> root = Path(tempfile.mkdtemp())
+        >>> for name in ("pkg/__init__.py", "ns/inner/__init__.py", "single.py"):
+        ...     (root / name).parent.mkdir(parents=True, exist_ok=True)
+        ...     (root / name).touch()
+        >>> [_is_local(name, [root]) for name in ("pkg.gone", "ns.inner.gone", "single.gone")]
+        [True, True, True]
+        >>> [_is_local(name, [root]) for name in ("ns.gone", "plotly.express")]
+        [False, False]
+    """
+    parts = module_name.split(".")
+    prefixes = [Path(*parts[: depth + 1]) for depth in range(len(parts))]
+    return any(
+        (root / prefix / "__init__.py").is_file() or (root / prefix.parent / f"{prefix.name}.py").is_file()
+        for root in roots
+        for prefix in prefixes
+    )
+
+
+def _is_missing_third_party(error: ImportError, module_name: str, roots: list[Path]) -> bool:
     """Return whether ``error`` is only an uninstalled module outside the package under test.
 
     That is the one import failure the walk tolerates in a package: an optional extra
     (``plotly``, ``kaleido``) that the gate's environment does not install. Anything else —
-    a ``ModuleNotFoundError`` naming the package's own submodule, or a plain ``ImportError``
-    such as ``cannot import name`` — is a defect in the code under test.
+    a ``ModuleNotFoundError`` naming the package's own submodule or one of another package
+    in the tested folders (#176), or a plain ``ImportError`` such as ``cannot import name`` —
+    is a defect in the code under test.
 
     Args:
         error: The exception ``import_module`` raised.
         module_name: The dotted name being imported.
+        roots: The directories the tested folders' modules are importable from.
 
     Returns:
         True only for a ``ModuleNotFoundError`` whose missing module has a different
-        top-level name than ``module_name``.
+        top-level name than ``module_name`` and is not :func:`_is_local`.
 
     Examples:
-        >>> _is_missing_third_party(ModuleNotFoundError("x", name="plotly.express"), "pkg.plots")
+        >>> _is_missing_third_party(ModuleNotFoundError("x", name="plotly.express"), "pkg.plots", [])
         True
-        >>> _is_missing_third_party(ModuleNotFoundError("x", name="pkg.gone"), "pkg.plots")
+        >>> _is_missing_third_party(ModuleNotFoundError("x", name="pkg.gone"), "pkg.plots", [])
         False
-        >>> _is_missing_third_party(ImportError("cannot import name 'f'", name="pkg.core"), "pkg.plots")
+        >>> _is_missing_third_party(ImportError("cannot import name 'f'", name="pkg.core"), "pkg.plots", [])
         False
-        >>> _is_missing_third_party(ModuleNotFoundError("x"), "pkg.plots")
+        >>> _is_missing_third_party(ModuleNotFoundError("x"), "pkg.plots", [])
         False
     """
     if not isinstance(error, ModuleNotFoundError) or not error.name:
         return False
-    return error.name.split(".")[0] != module_name.split(".")[0]
+    return error.name.split(".")[0] != module_name.split(".")[0] and not _is_local(error.name, roots)
 
 
 def _iter_modules_from_path(
@@ -91,6 +127,7 @@ def _iter_modules_from_path(
     src_path: Path,
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
+    roots: list[Path],
 ) -> Iterator[ModuleType]:
     """Recursively find all Python modules in a directory, in sorted order.
 
@@ -102,6 +139,7 @@ def _iter_modules_from_path(
             own fault (see :func:`_is_missing_third_party`); the caller fails on it.
         uninstalled: Receives ``(module, error)`` for every module stopped only by an
             uninstalled third-party one; the caller fails on it in strict mode alone.
+        roots: Passed to :func:`_is_missing_third_party`.
 
     Yields:
         Each module that imported.
@@ -118,7 +156,7 @@ def _iter_modules_from_path(
         try:
             yield importlib.import_module(module_name)
         except (Exception, SystemExit) as e:  # a module may raise anything, or exit, on import
-            if isinstance(e, ImportError) and _is_missing_third_party(e, module_name):
+            if isinstance(e, ImportError) and _is_missing_third_party(e, module_name, roots):
                 warnings.warn(f"Could not import {module_name}: {e}", stacklevel=2)
                 logger.warning("Could not import module %s (optional dependency?): %s", module_name, e)
                 uninstalled.append((module_name, str(e)))
@@ -308,6 +346,7 @@ def _iter_loose_modules(
     folder: Path,
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
+    roots: list[Path],
 ) -> Iterator[ModuleType]:
     """Import the ``*.py`` files under ``folder`` that are not part of a package.
 
@@ -334,6 +373,7 @@ def _iter_loose_modules(
             own fault; the caller fails on it.
         uninstalled: Receives ``(path, error)`` for every script stopped only by an
             uninstalled third-party module.
+        roots: Passed to :func:`_is_missing_third_party`.
 
     Yields:
         Each imported module. A script stopped only by an uninstalled third-party module
@@ -364,7 +404,7 @@ def _iter_loose_modules(
         except (Exception, SystemExit) as e:  # a script may raise anything, or exit, on import
             monkeypatch.delitem(sys.modules, name, raising=False)
             label = path.relative_to(folder.parent).as_posix()
-            if isinstance(e, ImportError) and _is_missing_third_party(e, name):
+            if isinstance(e, ImportError) and _is_missing_third_party(e, name, roots):
                 warnings.warn(f"Could not import {path}: {e}", stacklevel=2)
                 logger.warning("Could not import loose module %s (optional dependency?): %s", path, e)
                 uninstalled.append((label, str(e)))
@@ -382,6 +422,7 @@ def _iter_package_modules(
     import_root: Path,
     broken: list[tuple[str, str]],
     uninstalled: list[tuple[str, str]],
+    roots: list[Path],
 ) -> Iterator[ModuleType]:
     """Yield the modules of every package under one configured folder.
 
@@ -392,6 +433,7 @@ def _iter_package_modules(
         import_root: The directory prepended to ``sys.path`` for that folder.
         broken: Passed through to :func:`_iter_modules_from_path`.
         uninstalled: Passed through likewise.
+        roots: Passed through likewise.
 
     Yields:
         Each imported module. A module that cannot be imported is set aside by
@@ -416,9 +458,28 @@ def _iter_package_modules(
         package_name = package_dir.name
         logger.info("Discovered package: %s", package_name)
         _evict_shadowing_package(monkeypatch, logger, import_root, package_dir)
-        modules = list(_iter_modules_from_path(logger, package_dir, import_root, broken, uninstalled))
+        modules = list(_iter_modules_from_path(logger, package_dir, import_root, broken, uninstalled, roots))
         logger.debug("%d module(s) found in package %s", len(modules), package_name)
         yield from modules
+
+
+def _import_root(folder: Path) -> Path:
+    """Return the directory a configured folder's modules are importable from.
+
+    A configured folder may *be* a package rather than contain them: a flat-layout project
+    names its package directly, so ``SOURCE_FOLDER=mypackage``. Its modules are then
+    importable relative to the folder's parent, and resolving them against the folder itself
+    derives an empty module name for ``__init__.py`` — which is a ValueError from importlib
+    rather than the ImportError the walk expects, so the whole gate crashed instead of
+    reporting anything.
+
+    Args:
+        folder: A configured folder that exists.
+
+    Returns:
+        The folder's parent when it is itself a package, else the folder.
+    """
+    return folder.parent if (folder / "__init__.py").exists() else folder
 
 
 def _iter_doctest_modules(
@@ -448,23 +509,16 @@ def _iter_doctest_modules(
         Every importable module found, packages first and then loose scripts, in folder
         order.
     """
-    for src_path in folders:
-        # A configured folder may *be* a package rather than contain them: a flat-layout
-        # project names its package directly, so `SOURCE_FOLDER=mypackage`. Its modules
-        # are then importable relative to the folder's parent, and resolving them against
-        # the folder itself derives an empty module name for `__init__.py` — which is a
-        # ValueError from importlib rather than the ImportError the walk expects, so the
-        # whole gate crashed instead of reporting anything.
-        import_root = src_path.parent if (src_path / "__init__.py").exists() else src_path
-
+    roots = [_import_root(folder) for folder in folders]
+    for src_path, import_root in zip(folders, roots, strict=True):
         # Add the folder to sys.path with automatic cleanup
         monkeypatch.syspath_prepend(str(import_root))
         logger.debug("Prepended to sys.path: %s", import_root)
 
-        yield from _iter_package_modules(logger, monkeypatch, src_path, import_root, broken, uninstalled)
+        yield from _iter_package_modules(logger, monkeypatch, src_path, import_root, broken, uninstalled, roots)
 
         # And the loose scripts, which no package walk reaches
-        yield from _iter_loose_modules(logger, monkeypatch, src_path, broken, uninstalled)
+        yield from _iter_loose_modules(logger, monkeypatch, src_path, broken, uninstalled, roots)
 
 
 class _Tally:

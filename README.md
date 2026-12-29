@@ -197,8 +197,8 @@ outside the CLI, resolves `src` alone; export the variable around it if your Pyt
 elsewhere.
 
 The check runs every `>>>` example with `doctest.testmod`, not just a presence test. A
-package module whose import fails through its own fault — a missing sibling, a name that
-no longer exists — fails the gate, since its examples could not run, and so does a loose
+package module whose import fails through its own fault — a missing sibling, a missing
+module of another package in the tested folders, a name that no longer exists — fails the gate, since its examples could not run, and so does a loose
 script that raises or exits on import. A module or script stopped only by an uninstalled
 third-party module (an optional extra) is warned about and left out, which fails the check
 under `--rhiza-strict` (below), since its examples did not run.
