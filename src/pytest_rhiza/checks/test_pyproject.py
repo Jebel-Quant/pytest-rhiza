@@ -12,7 +12,8 @@ Validates that pyproject.toml:
 - specifies a minimum Python version via requires-python
 - lists at least one named author
 - provides [project.urls] with Homepage and Repository
-- includes at least one Python version classifier
+- includes at least one Python version classifier, when it declares classifiers: they are
+  optional, because `requires-python` already says which versions are supported
 - declares a [dependency-groups] test group containing pytest
 - carries a [tool.bumpversion] table bump-my-version can actually discover
 - version matches the latest git tag (vX.Y.Z → X.Y.Z)
@@ -251,7 +252,7 @@ class TestProjectClassifiers:
 
     @pytest.fixture
     def classifiers(self, project: TomlTable) -> list[str]:
-        """Return the classifiers list.
+        """Return the classifiers list, or skip without one: declaring classifiers is optional.
 
         Entries are coerced with ``str`` rather than trusted: the assertions below match
         them against regexes and prefixes, so a manifest declaring a non-string classifier
@@ -338,15 +339,21 @@ class TestDependencyGroups:
 
     @pytest.fixture
     def dependency_groups(self, pyproject: TomlTable) -> TomlTable:
-        """Return the [dependency-groups] table."""
+        """Return the [dependency-groups] table; a missing one is reported by the first test."""
         dg = pyproject.get("dependency-groups")
         if not isinstance(dg, dict):
-            pytest.skip("[dependency-groups] not present")
+            pytest.skip("[dependency-groups] not present — reported by test_test_group_present")
         return dg
 
-    def test_test_group_present(self, dependency_groups: TomlTable) -> None:
-        """A 'test' dependency group must be declared."""
-        assert "test" in dependency_groups, "[dependency-groups] must include a 'test' group"
+    def test_test_group_present(self, pyproject: TomlTable) -> None:
+        """A 'test' dependency group must be declared.
+
+        Asked of the manifest, not of the table: a manifest without any groups used to skip
+        this, so leaving everything out passed where leaving out ``test`` failed (#204).
+        """
+        groups = pyproject.get("dependency-groups")
+        assert isinstance(groups, dict), "pyproject.toml is missing a [dependency-groups] table with a 'test' group"
+        assert "test" in groups, "[dependency-groups] must include a 'test' group"
 
     def test_test_group_includes_pytest(self, dependency_groups: TomlTable) -> None:
         """The 'test' dependency group must include pytest, itself or through ``include-group``."""

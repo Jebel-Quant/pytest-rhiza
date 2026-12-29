@@ -140,11 +140,11 @@ class TestRequiredFields:
         assert "must have a non-empty 'name'" in result.stdout, result.stdout
 
 
-class TestOptionalTablesSkipRatherThanFail:
-    """Tables the check treats as optional must skip, and say so, not fail."""
+class TestAbsentTables:
+    """What a manifest leaves out is a failure when it is required and a skip when not."""
 
-    def test_absent_urls_classifiers_and_groups_skip_their_tests(self, subject: Callable[..., Subject]) -> None:
-        """Three fixtures skip; the three assertions that *require* the tables still fire.
+    def test_absent_tables_are_reported_once(self, subject: Callable[..., Subject]) -> None:
+        """A missing required table is one failure, and the tests of its content skip.
 
         The asymmetry is the check's design, not an accident: ``[project.urls]`` being
         absent is reported by ``test_urls_table_present`` while the two entry assertions
@@ -170,9 +170,11 @@ class TestOptionalTablesSkipRatherThanFail:
 
         assert result.returncode != 0
         assert "missing a [project.urls] table" in result.stdout, result.stdout
-        # Homepage + Repository, the Python classifier, and the two dependency-group
-        # assertions: five skips behind three absent tables.
-        assert "5 skipped" in result.stdout, result.stdout
+        assert "missing a [dependency-groups] table" in result.stdout, result.stdout
+        assert "2 failed" in result.stdout, result.stdout
+        # Homepage + Repository, the Python classifier, and pytest in the test group.
+        # Classifiers are optional, so nothing fails for them (#204).
+        assert "4 skipped" in result.stdout, result.stdout
 
     def test_empty_url_entries_are_rejected(self, subject: Callable[..., Subject]) -> None:
         """A present-but-blank Homepage is worse than an absent one — it looks configured."""
