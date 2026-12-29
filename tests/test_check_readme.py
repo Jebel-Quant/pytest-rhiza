@@ -679,6 +679,28 @@ class TestPyconFenceExecution:
         assert "not a valid doctest transcript: pycon fence 0 (README.md line 6)" in result.stdout, result.stdout
         assert "lacks blank after >>>" in result.stdout, result.stdout
 
+    @pytest.mark.parametrize(
+        ("example", "evidence"),
+        [
+            (">>> 1 + 1\n3", "Expected:"),
+            (">>> import os\n>>> _ = os.write(2, b'gone' + b' early'); os._exit(3)", "gone early"),
+        ],
+        ids=["doctest-reports", "runner-dies"],
+    )
+    def test_the_failure_shows_whatever_the_runner_left(
+        self, subject: Callable[..., Subject], example: str, evidence: str
+    ) -> None:
+        """Doctest's report if there is one, and otherwise the error of a run that died (#216)."""
+        repo = subject({"README.md": f"# Demo\n\n```pycon\n{example}\n```\n"}, tag="v1.2.3")
+
+        result = repo.run("test_readme_validation", args=("--tb=long",))
+
+        assert result.returncode != 0
+        # As a line of its own: pytest also prints the child process's repr, which holds both
+        # streams whichever one the message shows.
+        shown = [line.removeprefix("E").strip() for line in result.stdout.splitlines()]
+        assert evidence in shown, result.stdout
+
     def test_an_example_that_does_not_compile_is_reported(self, subject: Callable[..., Subject]) -> None:
         """A well-formed prompt holding invalid Python is a syntax error, named by line."""
         readme = """
