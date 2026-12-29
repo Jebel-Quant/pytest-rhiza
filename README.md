@@ -340,7 +340,7 @@ what it is.
 | gate | what it runs |
 | --- | --- |
 | `lint` | `uvx prek run --all-files` — every hook in `.pre-commit-config.yaml` |
-| `test` | the suite on 3 OSes × 5 Python versions, over `src` and `scripts`, at a 90% floor |
+| `test` | the suite on 3 OSes × 5 Python versions, over `src` and `scripts`, at a 100% floor |
 | `typecheck` | `ty check src scripts`, then `mypy --strict src scripts` |
 | `docs-coverage` | interrogate over `src`, `tests` and `scripts`, at a 100% floor |
 | `deptry` | declared-vs-imported deps, against `[tool.deptry]` in `pyproject.toml` |
@@ -371,7 +371,7 @@ uv run --with pip-audit pip-audit
 # license
 uv run --with pip-licenses pip-licenses --allow-only "MIT;MIT License;BSD-2-Clause;BSD-3-Clause;Apache-2.0;Apache-2.0 OR BSD-2-Clause;DFSG approved"
 # test
-uv run --group test pytest -ra --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=90
+uv run --group test pytest -ra --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=100
 # lowest-deps
 uv sync --all-extras --all-groups --resolution lowest-direct
 uv run --all-extras --all-groups --resolution lowest-direct pytest -ra

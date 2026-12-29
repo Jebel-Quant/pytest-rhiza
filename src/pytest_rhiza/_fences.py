@@ -455,7 +455,7 @@ def _parses(bash: str) -> bool:
             [bash, "-n"],
             input=_PROBE,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=inspect_timeout(),
         )
     except (OSError, subprocess.TimeoutExpired):

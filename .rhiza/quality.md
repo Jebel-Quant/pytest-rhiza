@@ -54,6 +54,22 @@ which executes that fence and carries CI's skip guard and environment:
 - **`flag_set` lives in `_skips.py`** although `_bumpversion` uses it too. It has two
   callers. Revisit when a third environment switch appears, not before.
 
+## Guards
+
+These hold what earlier quality runs had to measure by hand. Check that they are still there
+and still strict before measuring again. They cover the known ways of slipping, so new kinds of
+defect are still worth looking for.
+
+| Subcategory | Held by |
+| --- | --- |
+| Coverage | the 100% floor in `ci.yml` |
+| Complexity | `C901` in `ruff.toml` |
+| Architecture, messages, encodings, dependencies | `tests/test_architecture.py` |
+| Public interface, documented settings | `tests/test_public_interface.py` |
+| CI wiring, pinned actions, systems and versions tested | `tests/test_workflows.py` |
+| Checks that fail a correct project | `tests/test_valid_projects.py` |
+| Skips that read as passes | `tests/test_skip_classification.py` |
+
 ## Emphasis
 
 - **Always score cross-platform robustness.** Consumers run these checks on Windows, and

@@ -195,7 +195,7 @@ def _run(command: str, *, capture: bool, env: dict[str, str] | None = None) -> t
         return finished.returncode, ""
 
     proc = subprocess.run(  # noqa: S603  # nosec B603
-        argv, cwd=ROOT, check=False, capture_output=True, text=True, env=child_env
+        argv, cwd=ROOT, check=False, capture_output=True, encoding="utf-8", errors="replace", env=child_env
     )
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)

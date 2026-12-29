@@ -123,7 +123,7 @@ jobs:
       - name: Run tests
         run: >-
           uv run --group test --python ${{ matrix.python-version }}
-          pytest -ra --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=90
+          pytest -ra --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=100
 
   typecheck:
     name: Type checking (ty + mypy --strict)
