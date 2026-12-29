@@ -87,6 +87,8 @@ CLASSIFIED: tuple[Site, ...] = (
         UNMEASURED,
         "no default branch to search, so a stall cannot be judged",
     ),
+    # A line from git that is no date (#223).
+    Site("_release_state.py", "_stalled_release", UNMEASURED, "an unreadable date dates nothing"),
     # A shallow clone whose history ends before the bump (#173).
     Site(
         "_release_state.py",

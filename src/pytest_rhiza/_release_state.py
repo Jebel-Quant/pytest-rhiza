@@ -183,7 +183,8 @@ def merged_bump_date(
     if not declares(branch):
         return None
     # First parents only, so a merge is compared with what the branch held before it.
-    result = git(root, "log", "--first-parent", "--format=%H %cI", branch, "--", manifest)
+    # `log.showSignature` would print the signature above each signed commit, format or not (#223).
+    result = git(root, "log", "--no-show-signature", "--first-parent", "--format=%H %cI", branch, "--", manifest)
     for line in result.stdout.splitlines():
         commit, _, date = line.partition(" ")
         if not declares(f"{commit}^"):
@@ -268,13 +269,13 @@ def _stalled_release(
 
     Returns:
         The default branch and whole days since the bump merged into it, or None when
-        either version is malformed, no release is in flight, the bump is not on the
-        default branch, or its date cannot be read.
+        either version is malformed, no release is in flight, or the bump is not on the
+        default branch.
 
     Raises:
         pytest.skip.Exception: When a release is in flight and git cannot name the
-            default branch, or a shallow clone does not reach the bump, so nothing can be
-            judged.
+            default branch, a shallow clone does not reach the bump, or its date cannot be
+            read, so nothing can be judged.
     """
     tag_version = as_version(latest_tag.lstrip("v"))
     declared_version = as_version(declared)
@@ -299,8 +300,12 @@ def _stalled_release(
         return None  # the bump is not on the default branch: phase A is still in flight
 
     elapsed = stalled_for(committed, now)
-    if elapsed is None:  # pragma: no cover - defensive; git's %cI is always aware ISO 8601
-        return None
+    if elapsed is None:
+        # Never seen from a real git. Returning here read as a pass when it did happen (#223).
+        unmeasured(
+            f"git dates the bump to {declared!r} as {committed!r}, which is not a date, so whether "
+            "the release stalled cannot be judged."
+        )
     return branch, elapsed
 
 

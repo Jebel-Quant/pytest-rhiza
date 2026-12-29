@@ -519,6 +519,14 @@ class TestPythonFenceExecution:
         # The message has to say what to do about it, not just that it happened.
         assert "+RHIZA_SKIP" in result.stdout, result.stdout
 
+    def test_a_skipped_python_fence_need_not_be_valid(self, subject: Callable[..., Subject]) -> None:
+        """``+RHIZA_SKIP`` is for exactly the fence that is a sketch rather than code (#225)."""
+        repo = subject({"README.md": "# Demo\n\n```python +RHIZA_SKIP\ndef sketch(...:\n```\n"}, tag="v1.2.3")
+
+        result = repo.run("test_readme_validation")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+
     def test_a_readme_with_no_python_fences_passes(self, subject: Callable[..., Subject]) -> None:
         """Nothing to execute is not a defect; the empty code and result strings agree.
 

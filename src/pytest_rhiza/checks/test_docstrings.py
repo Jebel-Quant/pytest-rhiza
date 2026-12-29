@@ -22,13 +22,13 @@ from __future__ import annotations
 import doctest
 import logging
 import os
-import warnings
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 from pytest_rhiza._discovery import iter_doctest_modules
+from pytest_rhiza._notices import notice
 from pytest_rhiza._skips import strict_requested, unmeasured
 from pytest_rhiza._source_folder import (
     DOCTEST_EXCLUDE_ENV,
@@ -200,7 +200,7 @@ def _report_unmeasured(missing: list[str], uninstalled: list[tuple[str, str]], *
     if missing:
         reasons.append(f"Doctest folder(s) not found: {', '.join(missing)}")
         if not strict:
-            warnings.warn(reasons[0], stacklevel=2)
+            notice(reasons[0])
     if uninstalled:
         named = ", ".join(f"{name} ({error})" for name, error in uninstalled)
         reasons.append(f"Doctests not run, third-party import missing: {named}")
@@ -221,10 +221,10 @@ def _report_excluded(root: Path, excluded: frozenset[Path], unmatched: list[str]
     """
     if excluded:
         names = ", ".join(sorted(path.relative_to(root).as_posix() for path in excluded))
-        warnings.warn(f"Left out of the doctests by {DOCTEST_EXCLUDE_ENV}: {names}", stacklevel=2)
+        notice(f"Left out of the doctests by {DOCTEST_EXCLUDE_ENV}: {names}")
     if unmatched:
         entries = ", ".join(unmatched)
-        warnings.warn(f"{DOCTEST_EXCLUDE_ENV} names no Python file in the tested folders: {entries}", stacklevel=2)
+        notice(f"{DOCTEST_EXCLUDE_ENV} names no Python file in the tested folders: {entries}")
 
 
 def test_doctests(

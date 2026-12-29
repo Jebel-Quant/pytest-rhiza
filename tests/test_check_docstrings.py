@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pytest_rhiza._source_folder import read_rhiza_env
+from pytest_rhiza._source_folder import excluded_files, read_rhiza_env
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -452,6 +452,15 @@ class TestExcludedFiles:
         assert "1 unimportable module(s): src/scripts/job.py" in result.stdout, result.stdout
         assert "names no Python file in the tested folders: src/typo, /etc" in result.stdout, result.stdout
 
+    def test_only_python_files_can_be_left_out(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Another file, or a folder named like one, was never going to be tested (#225)."""
+        folder = tmp_path / "src"
+        (folder / "odd.py").mkdir(parents=True)
+        (folder / "notes.txt").touch()
+        monkeypatch.setenv("RHIZA_DOCTEST_EXCLUDE", "src/odd.py src/notes.txt")
+
+        assert excluded_files(tmp_path, [folder]) == (frozenset(), ["src/odd.py", "src/notes.txt"])
+
     def test_leaving_everything_out_is_unmeasured(self, subject: Callable[..., Subject]) -> None:
         """An exclusion cannot turn a run that tested nothing into a pass."""
         repo = subject(self.TREE, tag="v1.2.3")
@@ -460,6 +469,57 @@ class TestExcludedFiles:
 
         assert result.returncode != 0, result.stdout + result.stderr
         assert "No doctests were found in any module" in result.stdout, result.stdout
+
+
+class TestProjectsThatRaiseWarnings:
+    """The check's own warnings are no failure, whatever the project does with warnings (#224)."""
+
+    @pytest.mark.parametrize("filters", ["default", "error"])
+    @pytest.mark.parametrize(
+        ("body", "env", "said"),
+        [
+            ("import {{ x }}\n", {"RHIZA_DOCTEST_EXCLUDE": "src/demopkg/extra.py"}, "Left out of the doctests"),
+            ("import {{ x }}\n", {"RHIZA_DOCTEST_EXCLUDE": "src/demopkg/extra.py no"}, "names no Python file"),
+            ("import surely_absent_pkg\n", {}, "Could not import demopkg.extra"),
+            ("X = 1\n", {"RHIZA_DOCTEST_FOLDERS": "src nope"}, "Doctest folder(s) not found: nope"),
+        ],
+        ids=["excluded", "unmatched", "optional-package", "missing-folder"],
+    )
+    def test_they_are_shown_and_never_raised(
+        self, subject: Callable[..., Subject], filters: str, body: str, env: dict[str, str], said: str
+    ) -> None:
+        """The result is the same with and without ``filterwarnings = error``."""
+        repo = subject(
+            {
+                "pytest.ini": f"[pytest]\nfilterwarnings = {filters}\n",
+                "src/demopkg/__init__.py": PASSING_PACKAGE,
+                "src/demopkg/extra.py": body,
+            },
+            tag="v1.2.3",
+        )
+
+        result = repo.run("test_docstrings", env=env)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert said in result.stdout, result.stdout
+
+    def test_a_warning_from_the_projects_own_code_still_follows_its_filters(
+        self, subject: Callable[..., Subject]
+    ) -> None:
+        """The project asked for those to be errors, and they are not this package's to excuse."""
+        repo = subject(
+            {
+                "pytest.ini": "[pytest]\nfilterwarnings = error\n",
+                "src/demopkg/__init__.py": PASSING_PACKAGE,
+                "src/demopkg/old.py": "import warnings\n\nwarnings.warn('gone soon', DeprecationWarning)\n",
+            },
+            tag="v1.2.3",
+        )
+
+        result = repo.run("test_docstrings")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "1 unimportable module(s): demopkg.old" in result.stdout, result.stdout
 
 
 class TestFailureModes:

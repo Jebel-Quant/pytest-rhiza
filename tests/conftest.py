@@ -33,7 +33,14 @@ from textwrap import dedent
 
 import pytest
 
+from pytest_rhiza._process import GIT_LOCATION_ENV
+
 pytest_plugins = ["pytester"]
+
+# Before any test starts git: in a hook these name the caller's repository, and the subjects'
+# commits and tags landed there instead of in the throwaway one (#222).
+for _name in GIT_LOCATION_ENV:
+    os.environ.pop(_name, None)
 
 _GIT = shutil.which("git") or "/usr/bin/git"
 

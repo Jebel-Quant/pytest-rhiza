@@ -32,12 +32,13 @@ import importlib
 import importlib.util
 import logging
 import sys
-import warnings
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from pytest_rhiza._notices import notice
 
 __all__ = ["iter_doctest_modules"]
 
@@ -209,7 +210,7 @@ def _iter_modules_from_path(
             yield importlib.import_module(module_name)
         except (Exception, SystemExit) as e:  # a module may raise anything, or exit, on import
             if isinstance(e, ImportError) and _is_missing_third_party(e, module_name, roots):
-                warnings.warn(f"Could not import {module_name}: {e}", stacklevel=2)
+                notice(f"Could not import {module_name}: {e}")
                 logger.warning("Could not import module %s (optional dependency?): %s", module_name, e)
                 uninstalled.append((module_name, str(e)))
             else:
@@ -477,7 +478,7 @@ def _iter_loose_modules(
             monkeypatch.delitem(sys.modules, name, raising=False)
             label = path.relative_to(folder.parent).as_posix()
             if isinstance(e, ImportError) and _is_missing_third_party(e, name, roots):
-                warnings.warn(f"Could not import {path}: {e}", stacklevel=2)
+                notice(f"Could not import {path}: {e}")
                 logger.warning("Could not import loose module %s (optional dependency?): %s", path, e)
                 uninstalled.append((label, str(e)))
             else:

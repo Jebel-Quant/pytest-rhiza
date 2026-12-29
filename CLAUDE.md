@@ -131,6 +131,9 @@ which modules they hold. A change to the walk belongs in `_discovery`, not in th
 `_toml` is the exception to that story: it holds one type alias, `TomlTable`, and exists
 so the reason TOML values are `Any` is written once instead of implied at forty call sites.
 
+`_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
+consumer's `filterwarnings = error` the latter is raised and fails the check.
+
 `_skips` is new rather than deduplicated (#133). It splits skips into *not applicable* (a
 plain `pytest.skip`, always a skip) and *unmeasured* (`unmeasured()`, a failure under
 `--rhiza-strict` / `RHIZA_STRICT`). **A new skip that means "the inputs were missing" must
