@@ -128,7 +128,7 @@ CLASSIFIED: tuple[Site, ...] = (
         "checks/test_pyproject.py",
         "TestDependencyGroups.dependency_groups",
         NOT_APPLICABLE,
-        "optional table not declared",
+        "test_test_group_present reports it",
     ),
     Site(
         "checks/test_pyproject.py",
