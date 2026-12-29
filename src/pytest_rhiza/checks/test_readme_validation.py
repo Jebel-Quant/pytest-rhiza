@@ -47,8 +47,11 @@ from pytest_rhiza._fences import (
     CODE_BLOCK,
     RESULT,
     SKIP_FLAG,
+    TILDE_CODE,
+    TILDE_RESULT,
     TranscriptError,
     classify_pycon_blocks,
+    find_fences,
     pycon_doctest,
     should_skip,
 )
@@ -171,11 +174,11 @@ def test_readme_runs(logger: logging.Logger, root: Path) -> None:
     readme = root / "README.md"
     logger.info("Reading README from %s", readme)
     readme_text = readme.read_text(encoding="utf-8")
-    all_code_blocks = CODE_BLOCK.findall(readme_text)
-    result_blocks = RESULT.findall(readme_text)
+    all_code_blocks = list(find_fences(readme_text, CODE_BLOCK, TILDE_CODE))
+    result_blocks = [fence.body for fence in find_fences(readme_text, RESULT, TILDE_RESULT)]
 
     code_blocks = []
-    for i, (flags, code) in enumerate(all_code_blocks):
+    for i, (flags, code, _line) in enumerate(all_code_blocks):
         if should_skip(flags):
             logger.info("Skipping Python code block %d (%s flag)", i, SKIP_FLAG)
         else:
@@ -251,9 +254,8 @@ class TestReadmeTestEdgeCases:
         """Legacy python code blocks should be syntactically valid (skipped blocks are excluded)."""
         readme = root / "README.md"
         content = readme.read_text(encoding="utf-8")
-        all_code_blocks = CODE_BLOCK.findall(content)
 
-        for i, (flags, code) in enumerate(all_code_blocks):
+        for i, (flags, code, _line) in enumerate(find_fences(content, CODE_BLOCK, TILDE_CODE)):
             if should_skip(flags):
                 continue
             try:

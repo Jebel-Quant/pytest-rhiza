@@ -130,7 +130,8 @@ the default, so a typo cannot remove the limit.
 
 `test_readme` runs `bash -n` on every `bash`, `sh` and `shell` fence in `README.md`. That
 parses the fence without executing it. Directory trees and comment-only fences are passed
-over, and `+RHIZA_SKIP` after the language excludes any other. Label a transcript that
+over, and `+RHIZA_SKIP` after the language excludes any other. A fence may be written with
+backticks or with `~~~`; that holds for the Python fences above as well. Label a transcript that
 shows prompts and output `console` or `shell-session`, which are not parsed.
 
 ### Which repository is "root"

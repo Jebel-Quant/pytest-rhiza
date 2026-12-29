@@ -117,6 +117,13 @@ class TestClassifyBashBlocks:
         doc = "Write a ` ```sh ` fence.\n\n```sh\nmake test\n```\n"
         assert [code for _index, code, _reason in classify_bash_blocks(doc)] == ["make test\n"]
 
+    def test_a_fence_inside_a_tilde_fence_is_its_text(self) -> None:
+        """A script writing markdown is one fence; its inner fence is not a second (#182)."""
+        doc = "~~~bash\ncat <<'EOF'\n```bash\nmake test\n```\nEOF\n~~~\n"
+        assert [code for _index, code, _reason in classify_bash_blocks(doc)] == [
+            "cat <<'EOF'\n```bash\nmake test\n```\nEOF\n"
+        ]
+
     def test_python_fences_are_not_collected(self) -> None:
         """Only bash fences — the python half belongs to test_readme_validation."""
         assert classify_bash_blocks("```python\nprint(1)\n```\n") == []
