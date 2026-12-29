@@ -121,6 +121,28 @@ def _is_missing_third_party(error: ImportError, module_name: str, roots: list[Pa
     return error.name.split(".")[0] != module_name.split(".")[0] and not _is_local(error.name, roots)
 
 
+def _is_hidden(path: Path, folder: Path) -> bool:
+    """Return whether ``path`` lies in a hidden directory somewhere below ``folder``.
+
+    Such directories (``.venv``, ``.tox``) hold tools' files rather than the project's, and
+    a name starting with a dot cannot be imported at all (#185).
+
+    Args:
+        path: A file below ``folder``.
+        folder: The directory being searched. Its own name does not count.
+
+    Returns:
+        True when any directory between the two starts with a dot.
+
+    Examples:
+        >>> _is_hidden(Path("src/.venv/lib/dep/__init__.py"), Path("src"))
+        True
+        >>> _is_hidden(Path(".work/src/pkg/__init__.py"), Path(".work/src"))
+        False
+    """
+    return any(part.startswith(".") for part in path.relative_to(folder).parts[:-1])
+
+
 def _iter_modules_from_path(
     logger: logging.Logger,
     package_path: Path,
@@ -145,6 +167,8 @@ def _iter_modules_from_path(
         Each module that imported.
     """
     for path in sorted(package_path.rglob("*.py")):
+        if _is_hidden(path, package_path):
+            continue
         if path.name == "__init__.py":
             module_path = path.parent.relative_to(src_path)
         else:
@@ -172,8 +196,11 @@ def _find_packages(src_path: Path) -> Iterator[Path]:
     Sorted, like :func:`_iter_loose_modules` already sorts its files: ``rglob`` yields in
     filesystem order, so without this the packages are doctested in an order that varies
     between machines — and one package importing another makes that order observable.
+    Hidden directories are left out; see :func:`_is_hidden`.
     """
     for init_file in sorted(src_path.rglob("__init__.py")):
+        if _is_hidden(init_file, src_path):
+            continue
         package_dir = init_file.parent
         # Only yield top-level packages (those whose parent doesn't have __init__.py or is src_path)
         parent = package_dir.parent
@@ -293,7 +320,7 @@ def _loose_files(folder: Path) -> Iterator[Path]:
     for path in sorted(folder.rglob("*.py")):
         inner = path.relative_to(folder).parts[:-1]
         directories = [folder, *(folder.joinpath(*inner[: depth + 1]) for depth in range(len(inner)))]
-        if any(part.startswith(".") for part in inner):
+        if _is_hidden(path, folder):
             continue
         if not any((directory / "__init__.py").exists() for directory in directories):
             yield path
