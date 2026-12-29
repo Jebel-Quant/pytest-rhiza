@@ -74,3 +74,21 @@ jobs:
             --accept 200,203,204,401,403,429
             README.md
           fail: true
+
+  planted-bugs:
+    name: Planted bugs the tests have to notice
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      # Coverage shows that a line runs, not that a test would notice it being wrong. Weekly
+      # because it runs the tests of a module once for every bug planted there. The log lists
+      # the bugs nobody noticed, also when enough of them were.
+      - name: Plant bugs and run the tests
+        run: uv run --group test python scripts/planted_bugs.py

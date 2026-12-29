@@ -116,6 +116,7 @@ class TestFindFences:
             "-\n  ```bash\n  ls\n  ```\n",
             "- item\n\n  1. nested\n\n     ```bash\n     ls\n     ```\n",
             "- a paragraph\ngoing on\n  ```bash\n  ls\n  ```\n",
+            "10. a paragraph\ngoing on\n    ```bash\n    ls\n    ```\n",
             "> - ```bash\n>   ls\n> ```text\n",
             "  ```bash\n  ls\n  ```\n",
             "<!-- a comment -->\n```bash\nls\n```\n",

@@ -143,6 +143,8 @@ class TestFieldsTheBackendSupplies:
 
         assert result.returncode != 0
         assert f"missing required field '{field}'" in result.stdout, result.stdout
+        # The test of its value fails as well, for a field that has one.
+        assert f"{1 + self.WRITTEN[field][1]} failed" in result.stdout, result.stdout
 
     def test_the_name_has_to_be_written(self, subject: Callable[..., Subject]) -> None:
         """The standard does not allow a dynamic name."""
@@ -270,8 +272,9 @@ class TestAbsentTables:
                 "test -> a -> test is a cycle",
             ),
             ('test = "pytest"', "'test' is not a list"),
+            ('test = [{other = "ruff"}]', "must list pytest as a dependency"),
         ],
-        ids=["direct", "nested", "normalised-name", "no-pytest", "unknown", "cycle", "not-a-list"],
+        ids=["direct", "nested", "normalised-name", "no-pytest", "unknown", "cycle", "not-a-list", "unknown-table"],
     )
     def test_included_groups_are_followed(
         self, subject: Callable[..., Subject], groups: str, expected: str | None
