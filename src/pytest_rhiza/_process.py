@@ -49,6 +49,22 @@ import pytest
 # than silently resolve something else.
 GIT = shutil.which("git") or "/usr/bin/git"
 
+# What tells git which repository to use, ahead of the directory it runs in. Git sets these
+# for some hooks, and a check started there judged that repository instead of the one named
+# by `--rhiza-root` (#222). `GIT_CONFIG_*` is not among them: CI passes `safe.directory` so.
+GIT_LOCATION_ENV = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_WORK_TREE",
+    }
+)
+
 # Processes that only inspect: git queries, `bash -n`, the bash probe.
 INSPECT_TIMEOUT = 30
 INSPECT_TIMEOUT_ENV = "RHIZA_INSPECT_TIMEOUT"
@@ -134,6 +150,7 @@ def run(
     stdin: str | None = None,
     timeout: int | None = None,
     on_timeout: str = "the child process did not terminate",
+    without: frozenset[str] = frozenset(),
 ) -> subprocess.CompletedProcess[str]:
     """Run one child process to completion, failing the test if it outlives its budget.
 
@@ -153,6 +170,7 @@ def run(
         on_timeout: What to tell the reader when it is killed. Callers supply this because
             only they know what a hang *means* — a fence that never returns and a git
             query that never answers need different next steps.
+        without: Environment variables to keep from the child.
 
     Returns:
         The completed process, with stdout and stderr captured as text.
@@ -164,13 +182,14 @@ def run(
             mode this package already fights elsewhere (#34).
     """
     budget = inspect_timeout() if timeout is None else timeout
+    inherited = {name: value for name, value in os.environ.items() if name not in without}
     try:
         return subprocess.run(  # noqa: S603 - fixed argument list, no shell  # nosec B603
             argv,
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            env={**inherited, "PYTHONIOENCODING": "utf-8"},
             cwd=cwd,
             input=stdin,
             timeout=budget,
@@ -180,7 +199,7 @@ def run(
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run one read-only git query inside ``root``.
+    """Run one read-only git query inside ``root``, whatever :data:`GIT_LOCATION_ENV` says.
 
     The return code is deliberately not checked. Every caller here distinguishes "git said
     no" from "git failed" itself, and several treat a non-zero exit as a skip rather than
@@ -201,4 +220,5 @@ def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
             f"mid-operation (an index lock, an interrupted rebase) or very large; `git status` "
             f"there is the first thing to check."
         ),
+        without=GIT_LOCATION_ENV,
     )

@@ -12,6 +12,7 @@ are: what is being asserted is what git actually answers.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -352,6 +353,54 @@ class TestMergeCommits:
                 judge()
         else:
             judge()
+
+
+class TestSignedCommits:
+    """``log.showSignature`` makes git print lines nobody's ``--format`` asked for (#223)."""
+
+    @pytest.mark.parametrize("shown", ["true", "false"])
+    def test_a_stall_is_found_whether_or_not_signatures_are_shown(
+        self, subject: Callable[..., Subject], tmp_path: Path, shown: str
+    ) -> None:
+        """The first signature line was read as the commit's date, and the check passed."""
+        keygen = shutil.which("ssh-keygen")
+        if keygen is None:
+            pytest.skip("no ssh-keygen on this machine to sign a commit with")
+        key = tmp_path / "key"
+        subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)  # nosec B603
+        repo = subject({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.4.0")}, tag="v0.4.0")
+        for name, value in (
+            ("gpg.format", "ssh"),
+            ("user.signingkey", key.as_posix()),
+            ("commit.gpgsign", "true"),
+            ("log.showSignature", shown),
+        ):
+            repo.git("config", name, value)
+        repo.write({"pyproject.toml": PYPROJECT})
+        repo.commit("bump")
+        assert "gpgsig" in repo.git("cat-file", "commit", "HEAD").stdout
+        _with_origin(repo)
+
+        # The skip is caught as well, so that it fails to match: on its own it would skip this test.
+        with pytest.raises((AssertionError, pytest.skip.Exception), match="never tagged and never published"):
+            assert_release_not_stalled(
+                repo.path,
+                "v0.4.0",
+                "0.4.1",
+                manifest="pyproject.toml",
+                read_version=READ,
+                now=datetime.now(UTC) + timedelta(days=10),
+            )
+
+    def test_a_date_that_cannot_be_read_is_unmeasured(
+        self, subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Whatever else git may print there, it must not read as a pass."""
+        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
+        monkeypatch.setattr(_release_state, "merged_bump_date", lambda *_args, **_kwargs: '"git" signature')
+
+        with pytest.raises(pytest.skip.Exception, match=r"unmeasured: .*is not a date"):
+            assert_release_not_stalled(repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ)
 
 
 class TestShallowClones:

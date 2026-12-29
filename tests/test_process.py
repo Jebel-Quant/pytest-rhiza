@@ -14,6 +14,8 @@ override must not be able to remove the bound the module exists to provide.
 
 from __future__ import annotations
 
+import os
+import subprocess  # nosec B404
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -167,6 +169,31 @@ class TestGit:
         result = git(repo.path, "rev-parse", "v9.9.9^{commit}")
 
         assert result.returncode != 0
+
+    def test_a_check_judges_the_named_repository_inside_a_git_hook(self, subject: Callable[..., Subject]) -> None:
+        """Git sets ``GIT_DIR`` for some hooks, and prefers it over the directory (#222)."""
+        elsewhere = subject({"README.md": "# Tagged\n"}, tag="v1.2.3")
+        repo = subject({"README.md": "# Untagged\n"})
+
+        result = repo.run("test_release_tags", env={"GIT_DIR": str(elsewhere.path / ".git")})
+
+        assert "No version tags found" in result.stdout, result.stdout
+
+    def test_this_suite_leaves_the_callers_repository_alone(self, subject: Callable[..., Subject]) -> None:
+        """Run from a hook, the subjects' commits and tags used to land in that repository (#222)."""
+        caller = subject({"README.md": "# Caller\n"})
+        before = caller.git("for-each-ref").stdout
+
+        result = subprocess.run(  # nosec B603
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_check_release_tags.py"],
+            cwd=Path(__file__).parent.parent,
+            env={**os.environ, "GIT_DIR": str(caller.path / ".git")},
+            capture_output=True,
+            text=True,
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert caller.git("for-each-ref").stdout == before
 
     def test_the_executable_is_resolved_through_path(self) -> None:
         """Resolved once at import, which is what makes the Windows leg work.
