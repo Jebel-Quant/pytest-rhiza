@@ -195,6 +195,38 @@ class TestGit:
         assert result.returncode == 0, result.stdout + result.stderr
         assert caller.git("for-each-ref").stdout == before
 
+    def test_this_suite_ignores_the_contributors_own_settings(self, tmp_path: Path) -> None:
+        """Signing that cannot work, a hook that refuses, and strict mode in the shell (#229)."""
+        hook = tmp_path / "hooks" / "pre-commit"
+        hook.parent.mkdir()
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+        hook.chmod(0o755)
+        config = tmp_path / "gitconfig"
+        config.write_text(
+            f"[commit]\ngpgsign = true\n[tag]\ngpgsign = true\n[gpg]\nprogram = no-such-program\n"
+            f"[core]\nhooksPath = {hook.parent.as_posix()}\n",
+            encoding="utf-8",
+        )
+
+        result = subprocess.run(  # nosec B603
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "tests/test_strict.py",
+                "tests/test_plugin.py",
+            ],
+            cwd=Path(__file__).parent.parent,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": str(config), "RHIZA_STRICT": "1", "RHIZA_DOCTEST_FOLDERS": "nope"},
+            capture_output=True,
+            text=True,
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+
     def test_the_executable_is_resolved_through_path(self) -> None:
         """Resolved once at import, which is what makes the Windows leg work.
 

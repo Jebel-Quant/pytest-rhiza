@@ -27,7 +27,7 @@ import os
 import shutil
 import subprocess  # nosec B404
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from textwrap import dedent
 
@@ -37,11 +37,6 @@ from pytest_rhiza._process import GIT_LOCATION_ENV
 
 pytest_plugins = ["pytester"]
 
-# Before any test starts git: in a hook these name the caller's repository, and the subjects'
-# commits and tags landed there instead of in the throwaway one (#222).
-for _name in GIT_LOCATION_ENV:
-    os.environ.pop(_name, None)
-
 _GIT = shutil.which("git") or "/usr/bin/git"
 
 # The rhiza pointer, as a subject file. Its presence declares the rhiza release workflow,
@@ -49,6 +44,26 @@ _GIT = shutil.which("git") or "/usr/bin/git"
 # subjects model rhiza consumers and carry it; a test about a repository that does *not*
 # release with /rhiza:release leaves it out. The contents are never read.
 RHIZA_MANAGED: dict[str, str] = {".rhiza/template.yml": "repository: jebel-quant/rhiza\n"}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolated_environment() -> Iterator[None]:
+    """Keep the caller's repository and personal settings away from every test here.
+
+    In a git hook, :data:`GIT_LOCATION_ENV` names the caller's repository, and the subjects'
+    commits and tags landed there (#222). Signed tags, a global hook, or strict mode switched
+    on in the shell each failed tests with nothing wrong in the code (#229).
+
+    A fixture, not module code: pytest loads this file for the ``rhiza-test`` gate as well,
+    and that gate sets ``RHIZA_*`` variables of its own. A fixture reaches only the tests in
+    this directory.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        for name in [*GIT_LOCATION_ENV, *(name for name in os.environ if name.startswith("RHIZA_"))]:
+            patch.delenv(name, raising=False)
+        patch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")  # git's own spelling, on Windows as well
+        patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        yield
 
 
 class Subject:
