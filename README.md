@@ -133,8 +133,8 @@ fence is still bound in the next. `ELLIPSIS` is on, and `__name__` is `"__main__
 doctest runs in a child interpreter from the repository root, with the same time limit
 as any other executed example (`RHIZA_EXECUTE_TIMEOUT`, default 120s). If an example
 fails, the report is doctest's own: the README line, the example, what was expected and
-what came out. A fence that is not a well-formed transcript, or not valid Python, fails
-a separate parse check. Add `+RHIZA_SKIP` after the language on the opening line to
+what came out. A fence that is not a well-formed transcript, holds no `>>>` at all, or is not
+valid Python fails a separate parse check. Add `+RHIZA_SKIP` after the language on the opening line to
 exclude a fence, exactly as for `bash` and `python` fences.
 
 The older shape still works, so a repository that has not converted stays green: a
@@ -157,9 +157,13 @@ the default, so a typo cannot remove the limit.
 
 `test_readme` runs `bash -n` on every `bash`, `sh` and `shell` fence in `README.md`. That
 parses the fence without executing it. Directory trees and comment-only fences are passed
-over, and `+RHIZA_SKIP` after the language excludes any other. A fence may be written with
-backticks or with `~~~`; that holds for the Python fences above as well. Label a transcript that
-shows prompts and output `console` or `shell-session`, which are not parsed.
+over, and `+RHIZA_SKIP` after the language excludes any other. Label a transcript that shows
+prompts and output `console` or `shell-session`, which are not parsed.
+
+Fences are read the way Markdown reads them, for the Python examples above as well: written
+with backticks or `~~~`, with a space before the language or a capital in it, inside a list or
+a quote. One that is never closed runs to the end of the file. A fence shown inside another
+fence is text and is not checked (#194).
 
 ### Which repository is "root"
 

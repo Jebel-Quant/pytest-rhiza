@@ -29,7 +29,7 @@ The language-neutral half — that the README exists, and that its ``bash`` fenc
 parse — moved to ``core``'s ``test_readme.py`` in #1472, so a Rust or Go project gets it
 too. What stays here only means something where the project itself is Python.
 
-``SKIP_FLAG`` and the fence regexes are shared with that module via
+``SKIP_FLAG`` and the fence parser are shared with that module via
 :mod:`pytest_rhiza._fences`. Upstream they were duplicated because bundles are copied
 independently and a shared helper would need a third home both bundles ship; one
 distribution is that home.
@@ -44,11 +44,9 @@ from pathlib import Path
 import pytest
 
 from pytest_rhiza._fences import (
-    CODE_BLOCK,
-    RESULT,
+    PYTHON_LABELS,
+    RESULT_LABELS,
     SKIP_FLAG,
-    TILDE_CODE,
-    TILDE_RESULT,
     TranscriptError,
     classify_pycon_blocks,
     find_fences,
@@ -174,15 +172,15 @@ def test_readme_runs(logger: logging.Logger, root: Path) -> None:
     readme = root / "README.md"
     logger.info("Reading README from %s", readme)
     readme_text = readme.read_text(encoding="utf-8")
-    all_code_blocks = list(find_fences(readme_text, CODE_BLOCK, TILDE_CODE))
-    result_blocks = [fence.body for fence in find_fences(readme_text, RESULT, TILDE_RESULT)]
+    all_code_blocks = list(find_fences(readme_text, PYTHON_LABELS))
+    result_blocks = [fence.body for fence in find_fences(readme_text, RESULT_LABELS) if not should_skip(fence.flags)]
 
     code_blocks = []
-    for i, (flags, code, _line) in enumerate(all_code_blocks):
-        if should_skip(flags):
+    for i, fence in enumerate(all_code_blocks):
+        if should_skip(fence.flags):
             logger.info("Skipping Python code block %d (%s flag)", i, SKIP_FLAG)
         else:
-            code_blocks.append(code)
+            code_blocks.append(fence.body)
 
     logger.info(
         "Found %d code block(s) (%d skipped) and %d result block(s) in README",
@@ -255,10 +253,10 @@ class TestReadmeTestEdgeCases:
         readme = root / "README.md"
         content = readme.read_text(encoding="utf-8")
 
-        for i, (flags, code, _line) in enumerate(find_fences(content, CODE_BLOCK, TILDE_CODE)):
-            if should_skip(flags):
+        for i, fence in enumerate(find_fences(content, PYTHON_LABELS)):
+            if should_skip(fence.flags):
                 continue
             try:
-                compile(code, f"<readme_block_{i}>", "exec")
+                compile(fence.body, f"<readme_block_{i}>", "exec")
             except SyntaxError as e:
                 pytest.fail(f"Code block {i} has syntax error: {e}")

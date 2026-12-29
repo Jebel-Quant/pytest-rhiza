@@ -17,13 +17,14 @@ import pytest
 
 from pytest_rhiza import _fences
 from pytest_rhiza._fences import (
-    BASH_BLOCK,
-    CODE_BLOCK,
+    PYTHON_LABELS,
+    SHELL_LABELS,
     PyconFence,
     TranscriptError,
     bash_usable,
     classify_bash_blocks,
     classify_pycon_blocks,
+    find_fences,
     pycon_doctest,
     should_skip,
     skip_reason,
@@ -91,6 +92,57 @@ class TestSkipReason:
         assert skip_reason(" +RHIZA_SKIP", "a\n└── b") == "+RHIZA_SKIP flag"
 
 
+class TestFindFences:
+    """Every way Markdown lets a fence be written is found by the one parser (#194)."""
+
+    @pytest.mark.parametrize(
+        "doc",
+        [
+            "```bash\nls\n```\n",
+            "``` bash\nls\n```\n",
+            "```Bash\nls\n```\n",
+            "```bash title=x\nls\n```\n",
+            "```bash{.numbered}\nls\n```\n",
+            "````bash\nls\n````\n",
+            "```bash\nls\n`````\n",
+            "~~~ bash\nls\n~~~\n",
+            "```bash\nls",
+            "- ```bash\nls\n  ```\n",
+            "1. ```bash\nls\n   ```\n",
+            "> ```bash\n> ls\n> ```\n",
+            "> ```bash\n> ls\n\nProse after the quote.\n",
+        ],
+    )
+    def test_every_spelling_is_found(self, doc: str) -> None:
+        """Each of these is shown as the same block of shell."""
+        assert [fence.body for fence in find_fences(doc, SHELL_LABELS)] == ["ls\n"]
+
+    @pytest.mark.parametrize(
+        "doc",
+        [
+            "Write ```bash in prose.\n",
+            "```bash` is inline code\nls\n```\n",
+            "``bash\nls\n``\n",
+            "```bashrc\nls\n```\n",
+            "```shell-session\n$ ls\n```\n",
+            "````markdown\n```bash\nls\n```\n````\n",
+        ],
+    )
+    def test_what_is_not_a_shell_fence_is_left_alone(self, doc: str) -> None:
+        """A mention, another label, or a fence shown inside another one."""
+        assert list(find_fences(doc, SHELL_LABELS)) == []
+
+    def test_only_a_line_of_the_marker_alone_closes_a_fence(self) -> None:
+        """Fewer characters, the other character, or text after them are all body."""
+        doc = "````bash\n```\n~~~~\n```` x\n````\nafter\n"
+        assert [fence.body for fence in find_fences(doc, SHELL_LABELS)] == ["```\n~~~~\n```` x\n"]
+
+    def test_a_fence_after_an_unwanted_one_is_still_found(self) -> None:
+        """A fence with another label is read past, not into."""
+        doc = "```text\n~~~bash\n```\n\n```sh\nls\n```\n"
+        assert [(fence.body, fence.line) for fence in find_fences(doc, SHELL_LABELS)] == [("ls\n", 5)]
+
+
 class TestClassifyBashBlocks:
     """Tests for enumerating a document's bash fences with their verdicts."""
 
@@ -156,9 +208,9 @@ class TestSkipFlag:
             "```bash +RHIZA_SKIP\nnot-valid-bash @@@@\n```\n```bash\necho hello\n```\n",
             encoding="utf-8",
         )
-        all_blocks = BASH_BLOCK.findall(readme.read_text(encoding="utf-8"))
+        all_blocks = list(find_fences(readme.read_text(encoding="utf-8"), SHELL_LABELS))
         assert len(all_blocks) == 2
-        checked = [code for flags, code in all_blocks if not should_skip(flags)]
+        checked = [fence.body for fence in all_blocks if not should_skip(fence.flags)]
         assert len(checked) == 1
         assert "not-valid-bash" not in checked[0]
 
@@ -171,9 +223,9 @@ class TestSkipFlag:
             "```result\nhello\n```\n",
             encoding="utf-8",
         )
-        all_blocks = CODE_BLOCK.findall(readme.read_text(encoding="utf-8"))
+        all_blocks = list(find_fences(readme.read_text(encoding="utf-8"), PYTHON_LABELS))
         assert len(all_blocks) == 2
-        executed = [code for flags, code in all_blocks if not should_skip(flags)]
+        executed = [fence.body for fence in all_blocks if not should_skip(fence.flags)]
         assert len(executed) == 1
         assert "raise RuntimeError" not in executed[0]
 
