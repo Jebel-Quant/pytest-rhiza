@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+import pytest
 from conftest import RHIZA_MANAGED
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
@@ -154,6 +155,41 @@ class TestManifestShape:
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert "inherited from the workspace" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize("own_package", [False, True], ids=["virtual", "root-package"])
+    @pytest.mark.parametrize(
+        ("version", "expected"),
+        [
+            ("1.0.0", "is behind the newest git tag 'v1.2.3'"),
+            ("2.0.0", "never tagged and never published"),
+            ("2.0", "does not follow semver"),
+            ("1.2.3", None),
+        ],
+        ids=["behind", "stalled", "not-semver", "sound"],
+    )
+    def test_a_version_shared_by_the_workspace_is_judged(
+        self,
+        subject: Callable[..., Subject],
+        monkeypatch: pytest.MonkeyPatch,
+        own_package: bool,
+        version: str,
+        expected: str | None,
+    ) -> None:
+        """``[workspace.package].version`` is in this file, so it is no reason to skip (#184)."""
+        package = SOUND_CARGO.replace('version = "1.2.3"', "version.workspace = true") if own_package else ""
+        manifest = f'{package}\n[workspace]\nmembers = []\n\n[workspace.package]\nversion = "{version}"\n'
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+        repo = subject({"Cargo.toml": manifest}, tag="v1.2.3")
+        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+        result = repo.run("test_cargo_toml", args=("-k", "semver or behind or was_tagged"))
+
+        if expected is None:
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert "3 passed" in result.stdout, result.stdout
+        else:
+            assert result.returncode != 0, result.stdout + result.stderr
+            assert expected in result.stdout, result.stdout
 
     def test_a_crate_stating_no_licence_is_reported(self, subject: Callable[..., Subject]) -> None:
         """``cargo deny check licenses`` is an allow-list and fails the crate on itself."""

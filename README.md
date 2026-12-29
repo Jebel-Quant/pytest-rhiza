@@ -248,8 +248,8 @@ says which:
   git cannot name, no doctest folder or no doctests in it, a configured doctest folder
   that does not exist, a module whose doctests could not run because a third-party import
   is not installed, no working `bash -n`. The reason starts `unmeasured:`.
-- **Not applicable** — there is nothing to judge: a version inherited from a Cargo
-  workspace or derived from VCS, an optional table such as `[project.urls]` the project
+- **Not applicable** — there is nothing to judge: a version derived from VCS, or
+  inherited from a Cargo workspace whose root manifest is not the one being checked, an optional table such as `[project.urls]` the project
   does not declare, or a missing manifest that its own existence test already reports.
 
 `--rhiza-strict` turns every *unmeasured* skip into a failure and leaves the others alone.
