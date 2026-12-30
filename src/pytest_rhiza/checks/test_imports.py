@@ -43,9 +43,8 @@ def test_no_private_name_is_imported_from_another_module(root: Path) -> None:
 
     if unread:
         notice(f"not checked, because they are not valid Python: {', '.join(unread)}")
-    listed = "\n  ".join(found)
     assert not found, (
-        f"{len(found)} private name(s) imported from another module:\n  {listed}\n"
+        f"{len(found)} private name(s) imported from another module: {', '.join(found)}. "
         f"Remove the underscore. In a public module, move the name to a private one first, "
         f"so that it does not become part of the public API."
     )

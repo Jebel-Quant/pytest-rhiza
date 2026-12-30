@@ -46,7 +46,7 @@ def test_a_private_name_is_reported(subject: Callable[..., Subject], file: str, 
     result = subject({**SOUND, file: f"{line}\n"}).run("test_imports")
 
     assert "1 failed" in result.stdout, result.stdout
-    assert f"{file}:{line.count(chr(10)) + 1}: {named}\n" in result.stdout, result.stdout
+    assert f"{file}:{line.count(chr(10)) + 1}: {named}. Remove" in result.stdout, result.stdout
 
 
 def test_every_name_of_a_long_import_is_listed(subject: Callable[..., Subject]) -> None:
