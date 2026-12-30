@@ -88,7 +88,8 @@ in the session without a `conftest.py`:
 | `latest_tag` | the newest `vX.Y.Z` tag, skipping when the repo has none |
 
 **The checks** are tests, which an entry point cannot contribute, so they are named
-explicitly with `--pyargs`. One module per file the template used to sync, names unchanged:
+explicitly with `--pyargs`. One module per file the template used to sync, names unchanged,
+and two newer ones that a project opts into:
 
 | module | layer | what it checks |
 | --- | --- | --- |
@@ -99,8 +100,11 @@ explicitly with `--pyargs`. One module per file the template used to sync, names
 | `test_readme_validation` | `tests` | the README's Python examples give the output they show |
 | `test_cargo_toml` | `rust-core` | `Cargo.toml` metadata, and its version against the tags |
 | `test_go_module` | `go-core` | `go.mod`, and the version constant against the tags |
+| `test_workflows` | opt-in | [GitHub workflows and actions](#workflow-mistakes-that-leave-a-run-green) are pinned, limited in time and safe |
+| `test_docs` | opt-in | [documentation pages](#pages-a-reader-can-find) are in the menu, and links find their heading |
 
-The layer is the rhiza template bundle that selects the module. The three manifest checks
+The layer is the rhiza template bundle that selects the module; no bundle selects the opt-in
+ones, so name them yourself. They work for a project in any language. The three manifest checks
 also check the bump-my-version config.
 
 The list of modules is checked. The fence below enumerates what the installed package actually
@@ -116,12 +120,14 @@ red:
 >>> for module in sorted(m.name for m in pkgutil.iter_modules(checks.__path__)):
 ...     print(module)
 test_cargo_toml
+test_docs
 test_docstrings
 test_go_module
 test_pyproject
 test_readme
 test_readme_validation
 test_release_tags
+test_workflows
 ```
 
 ### README examples are doctest transcripts
@@ -167,6 +173,39 @@ with backticks or `~~~`, with a space before the language or a capital in it, in
 a quote. One that is never closed runs to the end of the list item, the quote or the file. A
 fence shown inside another fence, an indented code block or an HTML comment is text and is
 not checked (#194, #202).
+
+### Workflow mistakes that leave a run green
+
+`test_workflows` reads every file in `.github/workflows` and every composite action in
+`.github/actions` or at the root. Neither a run nor `actionlint` reports what it looks for:
+
+- an action that is not pinned to a full commit
+- a job with steps and no `timeout-minutes`, which can hang for GitHub's six hours
+- `continue-on-error: true`, on a step or a job
+- a tag, a branch, an input, event text or a secret pasted into a `run:` script, which the
+  shell then runs as code; set it under `env:` instead
+
+To keep one on purpose, give the reason in a comment on that line or directly above it. Without
+a reason it does not count:
+
+```yaml
+continue-on-error: true  # rhiza-allow: the badge service is often down
+```
+
+Files listed in `.rhiza/template.lock` are not checked, here and in `test_docs`, because a
+project cannot fix what the template owns. A warning says how many were left out.
+
+### Pages a reader can find
+
+`test_docs` checks two things:
+
+- Every page in the documentation folder is in the `nav` of `mkdocs.yml`. Name one that is meant
+  to be in no menu under mkdocs's own `not_in_nav`. Pages that git ignores are not checked, and
+  neither is a site without `nav`, where mkdocs puts every page in the menu.
+- Every link to a heading, such as `guide.md#set-up`, finds that heading. This covers the
+  documentation, `README.md` and `CONTRIBUTING.md`, with or without mkdocs. An anchor counts if
+  either GitHub or mkdocs would give it. A link into a page that the build completes, with
+  mkdocstrings, snippets or macros, cannot be judged and is warned about.
 
 ### Which repository is "root"
 

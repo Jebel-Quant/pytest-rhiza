@@ -107,6 +107,11 @@ CLASSIFIED: tuple[Site, ...] = (
         NOT_APPLICABLE,
         "description inherited from the workspace",
     ),
+    # Documentation pages.
+    Site("checks/test_docs.py", "test_every_page_is_in_the_menu", NOT_APPLICABLE, "no mkdocs site"),
+    Site("checks/test_docs.py", "test_every_page_is_in_the_menu", NOT_APPLICABLE, "mkdocs makes the menu itself"),
+    Site("checks/test_docs.py", "test_every_page_is_in_the_menu", NOT_APPLICABLE, "no pages of the project's own"),
+    Site("checks/test_docs.py", "test_every_link_to_a_heading_finds_it", NOT_APPLICABLE, "no such links"),
     # Doctests.
     Site(
         "checks/test_docstrings.py",
@@ -171,6 +176,9 @@ CLASSIFIED: tuple[Site, ...] = (
         UNMEASURED,
         "no branch fetched",
     ),
+    # Workflows.
+    Site("checks/test_workflows.py", "workflows", NOT_APPLICABLE, "the repository has no workflows"),
+    Site("checks/test_workflows.py", "workflows", NOT_APPLICABLE, "the template owns every one of them"),
     # The fixture every tag-comparing check depends on.
     Site("plugin.py", "latest_tag", UNMEASURED, "no tags: nothing to compare against"),
     Site("plugin.py", "latest_tag", UNMEASURED, "git failed: whether there are tags is unknown"),

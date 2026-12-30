@@ -207,7 +207,7 @@ def _comment_length(lines: Sequence[str]) -> int:
 def _is_paragraph_text(rest: str) -> bool:
     """Return whether a line, once inside its containers, is ordinary paragraph text.
 
-    Asked twice by :func:`find_fences`: whether the line starts a paragraph, and whether it
+    Asked twice by :func:`read_blocks`: whether the line starts a paragraph, and whether it
     carries on the one before it.
 
     Args:
@@ -250,6 +250,27 @@ def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
         >>> [f.body for f in find_fences("- ```sh\n  a\n\nprose\n\n> ```sh\n> b\nprose\n", SHELL_LABELS)]
         ['a\n\n', 'b\n']
     """
+    for block in read_blocks(content):
+        if isinstance(block, Fence) and block.label in labels:
+            yield block
+
+
+def read_blocks(content: str) -> Iterator[Fence | str]:
+    r"""Yield everything a markdown document shows: its fences, and each line outside them.
+
+    A line comes without the marks of the lists and quotes around it. The text of an HTML
+    comment is left out. An indented code block is not, and still has its four spaces.
+
+    Args:
+        content: The markdown source.
+
+    Yields:
+        A :class:`Fence`, or one line of text, in document order.
+
+    Examples:
+        >>> list(read_blocks("# A\n> - b\n<!-- c -->\n```sh\nd\n```\n"))
+        ['# A', 'b', Fence(label='sh', flags='', body='d\n', line=4)]
+    """
     lines = content.removesuffix("\n").split("\n")
     containers: list[int] = []
     in_paragraph = False
@@ -258,20 +279,20 @@ def find_fences(content: str, labels: Sequence[str]) -> Iterator[Fence]:
         rest, depth = _enter(lines[index], containers)
         index += 1
         if in_paragraph and _is_paragraph_text(rest):
-            continue  # the paragraph goes on, even where the line is not indented like it
+            yield rest  # the paragraph goes on, even where the line is not indented like it
+            continue
         del containers[depth:]
         rest = _nest(rest, containers)
         in_paragraph = False
         if opening := _OPENING.match(rest):
             body, length = _fence_body(lines[index:], opening, containers)
-            label = opening["label"].lower()
-            if label in labels:
-                yield Fence(label, opening["flags"], "".join(f"{line}\n" for line in body), index)
+            yield Fence(opening["label"].lower(), opening["flags"], "".join(f"{line}\n" for line in body), index)
             index += length
         elif _COMMENT.match(rest):
             index += _comment_length(lines[index - 1 :]) - 1
         else:
             in_paragraph = _is_paragraph_text(rest)
+            yield rest
 
 
 # Bash executable used for syntax checking; `bash -n` parses without executing.

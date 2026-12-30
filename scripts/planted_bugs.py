@@ -46,20 +46,25 @@ COPIED = ("src", "tests", "scripts", "pyproject.toml", "pytest.ini", "README.md"
 TESTS: dict[str, tuple[str, ...]] = {
     "_bumpversion.py": ("test_bumpversion.py", "test_check_cargo_toml.py"),
     "_discovery.py": ("test_discovery.py", "test_check_docstrings.py"),
+    "_docs.py": ("test_check_docs.py",),
     "_fences.py": ("test_fences.py", "test_check_readme.py"),
     "_process.py": ("test_process.py",),
     "_release_state.py": ("test_release_state.py",),
     "_skips.py": ("test_strict.py",),
     "_source_folder.py": ("test_check_docstrings.py",),
+    "_template.py": ("test_check_workflows.py", "test_check_docs.py"),
     "_versions.py": ("test_versions.py", "test_check_pyproject.py", "test_check_cargo_toml.py"),
+    "_workflows.py": ("test_check_workflows.py",),
     "plugin.py": ("test_plugin.py", "test_strict.py"),
     "checks/test_cargo_toml.py": ("test_check_cargo_toml.py",),
+    "checks/test_docs.py": ("test_check_docs.py",),
     "checks/test_docstrings.py": ("test_check_docstrings.py",),
     "checks/test_go_module.py": ("test_check_go_module.py",),
     "checks/test_pyproject.py": ("test_check_pyproject.py",),
     "checks/test_readme.py": ("test_check_readme.py",),
     "checks/test_readme_validation.py": ("test_check_readme.py",),
     "checks/test_release_tags.py": ("test_check_release_tags.py",),
+    "checks/test_workflows.py": ("test_check_workflows.py",),
 }
 
 _OPPOSITE: dict[type[ast.cmpop], str] = {
