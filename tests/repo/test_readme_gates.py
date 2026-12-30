@@ -59,7 +59,7 @@ from pathlib import Path
 
 from scripts.gates import GATE_ENV, documented_gates
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
 # A job key: two-space indent, no value. Matched only inside the `jobs:` block, because

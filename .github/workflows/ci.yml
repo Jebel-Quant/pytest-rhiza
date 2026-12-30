@@ -15,7 +15,7 @@ name: CI
 # It was their only home until #58, which added a copy to README.md under "Running one by
 # hand" — because reproducing a red job otherwise meant opening this file and reading YAML,
 # a cost paid by every contributor including the ones who never write CI. This file is still
-# the definition; the README is a copy, and `tests/test_readme_gates.py` is what keeps it
+# the definition; the README is a copy, and `tests/repo/test_readme_gates.py` is what keeps it
 # one. That test compares the two token for token in both directions, so a flag added or a
 # threshold changed here fails the suite until the README is updated to match (#63). CI-only
 # scaffolding — the matrix's `--python`, the skip guard around `rhiza-test` — is declared in
@@ -374,7 +374,7 @@ jobs:
       # That reasoning predated `scripts/` being in scope at all. The second home is real
       # and is `GATE_ENV` in `scripts/gates.py`, which sets the same value so that
       # `python scripts/gates.py rhiza-test` doctests what this job does —
-      # `tests/test_readme_gates.py` compares `run:` blocks only, so it cannot pin an
+      # `tests/repo/test_readme_gates.py` compares `run:` blocks only, so it cannot pin an
       # `env:` block the way it pins a command line.
       #
       # `--rhiza-strict` (#133) and the grep guard overlap on purpose. The flag is what

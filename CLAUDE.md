@@ -21,7 +21,7 @@ propagates into every consumer.
 
 There is **no Makefile** — removed deliberately in #52 — and nothing here invokes
 `rhiza-task`. `.github/workflows/ci.yml` is the definition of every gate; `README.md` under
-"Running one by hand" carries a copy, and `tests/test_readme_gates.py` pins the two together
+"Running one by hand" carries a copy, and `tests/repo/test_readme_gates.py` pins the two together
 in both directions. **Edit a gate's command line in `ci.yml` and the suite fails until the
 README matches.**
 
@@ -29,10 +29,11 @@ Day-to-day loop:
 
 ```bash
 uv sync
-uv run pytest                                   # whole suite
-uv run pytest tests/test_fences.py              # one file
-uv run pytest tests/test_fences.py::test_name   # one test
-uvx prek install                                # wire the pre-commit hooks
+uv run pytest                                           # whole suite
+uv run pytest tests/repo                                # one folder
+uv run pytest tests/package/test_fences.py              # one file
+uv run pytest tests/package/test_fences.py::test_name   # one test
+uvx prek install                                        # wire the pre-commit hooks
 ```
 
 The gates have a local entry point again as of #66 — **prefer it over retyping a command
@@ -46,7 +47,7 @@ python scripts/gates.py --list       # what is defined, without running anything
 
 `scripts/gates.py` holds no recipes. It parses the fence under *Running one by hand* in
 `README.md` and runs what it finds, and it shares that parser with
-`tests/test_readme_gates.py` — so the test's proof that the README equals `ci.yml` is what
+`tests/repo/test_readme_gates.py` — so the test's proof that the README equals `ci.yml` is what
 makes running the runner equivalent to running CI. Adding a gate means editing `ci.yml` and
 the README fence; the runner picks it up with no change.
 
@@ -79,7 +80,7 @@ Two gates have side effects worth knowing before running them:
   leaving it unset held `scripts/` to a docstring *presence* bar with nothing running the
   examples in those docstrings. It cannot live in the README fence — `_run` splits a
   documented line with `shlex.split` and no shell, so a `KEY=value` prefix would become
-  `argv[0]` — so the value has two homes, and `tests/test_readme_gates.py` pins them
+  `argv[0]` — so the value has two homes, and `tests/repo/test_readme_gates.py` pins them
   together in both directions the way it already pins the README to `ci.yml`.
 
 Thresholds are deliberately single-homed: the 100% docstring floor, the 100% coverage floor
@@ -90,9 +91,10 @@ adding one would create a second home.
 The complexity limit is the exception: it is ruff's, so it lives in `ruff.toml`.
 
 **Some tests hold a rule or a list rather than a behaviour**, so that a quality once reached
-does not slip: `test_architecture.py`, `test_public_interface.py`, `test_workflows.py` and
-`test_valid_projects.py`. When one fails because of a deliberate change, such as a renamed check
-or a new setting, change its list in the same pull request. Don't loosen the rule to get past it.
+does not slip: `test_architecture.py`, `test_public_interface.py` and `test_workflows.py` in
+`tests/repo/`, and `tests/checks/test_valid_projects.py`. When one fails because of a
+deliberate change, such as a renamed check or a new setting, change its list in the same pull
+request. Don't loosen the rule to get past it.
 
 `scripts/planted_bugs.py` asks the question coverage cannot: would the tests notice a bug? It
 runs weekly, not as a gate. A new module in the package needs an entry in its `TESTS`.
@@ -204,6 +206,16 @@ Some of them encode non-obvious decisions:
 
 ## Testing model
 
+`tests/` has one folder per kind of subject. File names are unique across them, because the
+folders are no packages and pytest imports each test file by its bare name:
+
+| folder | what its tests are about |
+| --- | --- |
+| `checks/` | the shipped checks, run against throwaway repositories |
+| `package/` | the plugin and the private helpers, called directly |
+| `scripts/` | `scripts/gates.py` and `scripts/planted_bugs.py` |
+| `repo/` | this repository: versions, workflows, README, source rules |
+
 Two harnesses, and the distinction matters when adding tests (`tests/conftest.py` documents
 it in full):
 
@@ -249,15 +261,15 @@ mode (#34) is the one this suite is most careful about.
   it attempts none.
 - **Version numbers live in exactly two places**, kept in step by
   `[[tool.bumpversion.files]]`: `[project].version` (read natively) and
-  `pytest_rhiza.__version__`. `tests/test_version.py` asserts both that they agree and that
+  `pytest_rhiza.__version__`. `tests/repo/test_version.py` asserts both that they agree and that
   the bumpversion entry still exists. It sat three releases stale when that entry was
   described in a comment but never written (#12).
 - **No version literal in `README.md`.** The documented pin is a `<version>` placeholder;
   nothing bumps a number written there, so it rotted at `0.1.0` for three releases (#17).
-  `tests/test_readme_pin.py` keeps a literal from creeping back.
+  `tests/repo/test_readme_pin.py` keeps a literal from creeping back.
 - **`src/pytest_rhiza/py.typed` is what makes `mypy --strict` worth anything to a consumer.**
   Without the PEP 561 marker a type checker must treat the installed package as untyped, so
-  every annotation stops at this repository's edge (#73). `tests/test_py_typed.py` guards it
+  every annotation stops at this repository's edge (#73). `tests/repo/test_py_typed.py` guards it
   in two directions, because the failure is silent here: the suite runs against an editable
   install, which finds the marker in `src` whether or not the wheel would ship it.
 - **Nothing here invokes `jebel-quant/rhiza`.** That repo pins pytest-rhiza as a dependency,

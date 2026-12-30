@@ -59,7 +59,7 @@ from pathlib import Path
 # fails `v?\d`, and so does the `@<version>` placeholder.
 _PINNED_LITERAL = re.compile(r"pytest[-_]rhiza\s*(?:==|~=|>=|@)\s*v?\d")
 
-README = Path(__file__).resolve().parents[1] / "README.md"
+README = Path(__file__).resolve().parents[2] / "README.md"
 
 # Same shape as `BASH_BLOCK` and `CODE_BLOCK` in `pytest_rhiza._fences`: the language, then
 # anything up to the closing fence. Non-greedy, so consecutive fences do not merge into one.

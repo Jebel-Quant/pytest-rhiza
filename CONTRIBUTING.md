@@ -43,7 +43,7 @@ releases and pinning `~=` — was not taken.
 What *did* need deciding was where the number is written, and the answer is nowhere in
 the README. Nothing there bumps it and, until #17, nothing read it either, so the
 documented pin sat at `0.1.0` for three releases. The example uses a placeholder, and
-`tests/test_readme_pin.py` is what keeps a literal from creeping back.
+`tests/repo/test_readme_pin.py` is what keeps a literal from creeping back.
 
 **Removing the old folder: not required, because a leftover is inert.** The concern was
 that a consumer keeps `.rhiza/tests/` on disk (a sync ceasing to deliver a file does not
@@ -65,7 +65,7 @@ keep correct — the same argument that removed the Makefile. What that left was
 where reproducing a red job meant opening a workflow file and reading YAML, which is a real
 cost paid by every contributor, including the ones who never write CI.
 
-So the copy is allowed and **pinned**: `tests/test_readme_gates.py` asserts that every command
+So the copy is allowed and **pinned**: `tests/repo/test_readme_gates.py` asserts that every command
 in the block is the one its job actually runs, and that no CI gate is missing from it. A
 threshold edited in `ci.yml` and not in the README fails the suite, which is what makes one of
 the two homes authoritative rather than merely first.
@@ -75,7 +75,7 @@ a `grep` guard that fails the job if any check *skips* (#34), and the guard is a
 the pipeline rather than of the gate.
 
 **`scripts/gates.py` runs that block rather than restating it** (#66): it parses the fence and
-executes what it finds. The runner and `tests/test_readme_gates.py` share the parser
+executes what it finds. The runner and `tests/repo/test_readme_gates.py` share the parser
 deliberately — if the runner read the README its own way, that test would pin a parse that
 nothing actually executes. It does three things beyond the block:
 
@@ -142,7 +142,7 @@ correct — and it meant the only way to run a gate by hand was to read its comm
 of `ci.yml`, which #58 improved to a copy-paste out of the README.
 
 `scripts/gates.py` closes it (#66) without giving any threshold a second home, because it
-holds no recipes: it executes the README's gate fence, which `tests/test_readme_gates.py` already
+holds no recipes: it executes the README's gate fence, which `tests/repo/test_readme_gates.py` already
 pins to `ci.yml`. That is the distinction #52 was actually protecting — not "no runner", but
 no *second copy* of what to run. There is still no `Makefile`, and nothing here invokes
 `rhiza-task`.

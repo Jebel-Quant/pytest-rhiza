@@ -1,6 +1,6 @@
 """Unit tests for :mod:`pytest_rhiza._discovery`, called directly.
 
-``tests/test_check_docstrings.py`` runs the whole check in a subprocess and reads its
+``tests/checks/test_check_docstrings.py`` runs the whole check in a subprocess and reads its
 verdict. That is the path consumers use, but a verdict cannot say which modules were found,
 in what order, or what the walk left behind in the interpreter. These tests ask the walk
 itself, on small trees, and need no git repository or child process.

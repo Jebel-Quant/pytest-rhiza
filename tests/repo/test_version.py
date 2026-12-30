@@ -53,7 +53,7 @@ LOCKFILE = "uv.lock"
 #: rather than the import name — the underscore form would match nothing.
 DISTRIBUTION = "pytest-rhiza"
 
-PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
+PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
 
 
 def _pyproject() -> dict:

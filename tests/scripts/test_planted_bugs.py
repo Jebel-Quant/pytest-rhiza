@@ -19,7 +19,7 @@ import pytest
 from scripts import planted_bugs
 from scripts.planted_bugs import TESTS, bugs_in, main, suite_passes
 
-PACKAGE = Path(__file__).resolve().parents[1] / "src" / "pytest_rhiza"
+PACKAGE = Path(__file__).resolve().parents[2] / "src" / "pytest_rhiza"
 
 NOTHING_TO_PLANT = {"__init__.py", "checks/__init__.py", "_toml.py", "_notices.py"}
 
@@ -87,7 +87,7 @@ def test_every_module_is_measured() -> None:
 
     assert modules == set(TESTS) | NOTHING_TO_PLANT
     assert not [name for name in NOTHING_TO_PLANT if bugs_in(name, (PACKAGE / name).read_text(encoding="utf-8"))]
-    assert not [name for names in TESTS.values() for name in names if not (Path(__file__).parent / name).is_file()]
+    assert not [name for names in TESTS.values() for name in names if not (Path(__file__).parents[1] / name).is_file()]
 
 
 def test_a_noticed_bug_is_counted(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
