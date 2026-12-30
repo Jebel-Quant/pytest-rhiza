@@ -17,19 +17,31 @@ from typing import TYPE_CHECKING
 
 import pytest
 from conftest import RHIZA_MANAGED
+from test_check_docs import SOUND as SOUND_DOCS
 from test_check_pyproject import SOUND_PYPROJECT
+from test_check_workflows import SOUND as SOUND_WORKFLOW
 
 from pytest_rhiza._fences import bash_usable
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
 
-ALL = ("test_readme", "test_readme_validation", "test_pyproject", "test_docstrings", "test_release_tags")
+ALL = (
+    "test_readme",
+    "test_readme_validation",
+    "test_pyproject",
+    "test_docstrings",
+    "test_release_tags",
+    "test_workflows",
+    "test_docs",
+)
 
 EXAMPLE = '"""A package.\n\n>>> 1 + 1\n2\n"""\n'
 SHELL = "```bash\nls\n```\n\n" if bash_usable() else ""
 
 SOUND = {
+    **SOUND_DOCS,
+    ".github/workflows/ci.yml": SOUND_WORKFLOW,
     "pyproject.toml": SOUND_PYPROJECT,
     "README.md": f"# Demo\n\n{SHELL}```pycon\n>>> 1 + 1\n2\n```\n",
     "src/demo/__init__.py": EXAMPLE,
@@ -69,6 +81,8 @@ BROKEN = {
     **_written('license = "MIT"\n', ""),
     "README.md": SOUND["README.md"].replace("2\n", "3\n"),
     "src/demo/__init__.py": EXAMPLE.replace("2\n", "3\n"),
+    ".github/workflows/ci.yml": SOUND_WORKFLOW.replace("    timeout-minutes: 10\n", ""),
+    "docs/lost.md": "[a](#gone)\n",
 }
 
 BROKEN_WAYS = (
@@ -76,6 +90,9 @@ BROKEN_WAYS = (
     "test_pyproject_version_is_not_behind_the_latest_tag",
     "test_readme_pycon_transcripts_hold",
     "test_doctests",
+    "test_every_job_has_a_time_limit",
+    "test_every_page_is_in_the_menu",
+    "test_every_link_to_a_heading_finds_it",
 )
 
 

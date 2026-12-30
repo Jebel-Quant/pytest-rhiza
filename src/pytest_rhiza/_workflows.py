@@ -1,0 +1,239 @@
+"""Reading GitHub workflows and composite actions, for :mod:`pytest_rhiza.checks.test_workflows`.
+
+Read as text. A YAML parser would be a fourth dependency in every project's test environment,
+and it would drop the comments, which is where an exception is written. What is read is the
+block style that workflows are written in; a job written as ``{steps: [...]}`` is not seen.
+
+Each rule is a function from a file's text to the numbers of the lines that break it.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from itertools import takewhile
+from pathlib import Path
+from typing import NamedTuple
+
+ALLOW = re.compile(r"#\s*rhiza-allow:\s*\S")
+"""A comment that allows what its line, or the line below it, does. It has to give a reason."""
+
+_KEY = re.compile(r"(?P<before>\s*(?:- +)*)(?P<key>[\w-]+|\"[^\"]+\"|'[^']+'):(?:\s+(?P<value>.*))?$")
+
+_BLOCK_SCALAR = re.compile(r"[|>][-+\d]*$")
+
+_COMMIT = re.compile(r"@[0-9a-f]{40}$")
+_DIGEST = re.compile(r"^docker://.+@sha256:[0-9a-f]{64}$")
+
+_EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
+
+_NOT_TEXT = re.compile(r"\bgithub\.event\.(?:\w+\.)*(?:number|id|sha)\b", re.IGNORECASE)
+"""Parts of an event that GitHub writes itself, as a number or a hash."""
+
+_OUTSIDE = re.compile(
+    r"(?<![\w.-])(?:github\.(?:event|head_ref|ref|ref_name)\b|inputs\.|secrets\b)",
+    re.IGNORECASE,
+)
+"""Values set outside the workflow. A secret is one although only an admin can set it: a ``$``
+or a quote in it would still be read by the shell."""
+
+
+class Line(NamedTuple):
+    """One line that is neither blank nor a YAML comment.
+
+    Attributes:
+        number: Its number in the file, from 1.
+        column: Where its key starts, or its text when it has no key.
+        key: The key, or an empty string.
+        value: What follows the key, without a comment or quotes.
+        script: The code on this line, when it belongs to a ``run:``.
+    """
+
+    number: int
+    column: int
+    key: str
+    value: str
+    script: str
+
+
+def _plain(value: str) -> str:
+    """Return a YAML value without the comment after it and the quotes around it.
+
+    Examples:
+        >>> _plain("'a/b@v1' # v1"), _plain("# only a comment")
+        ('a/b@v1', '')
+    """
+    return re.sub(r"(?:^|\s+)#.*$", "", value).strip().strip("\"'")
+
+
+def read_lines(text: str) -> Iterator[Line]:
+    r"""Yield the lines of a workflow, telling its keys from the text of its scripts.
+
+    Args:
+        text: The workflow.
+
+    Yields:
+        Each line. One inside a multi-line value has no key, even if it looks like one.
+
+    Examples:
+        >>> for line in read_lines("- run: |\n    uses: x\n  shell: bash\n"):
+        ...     print(line)
+        Line(number=1, column=2, key='run', value='|', script='|')
+        Line(number=2, column=4, key='', value='', script='uses: x')
+        Line(number=3, column=2, key='shell', value='bash', script='')
+    """
+    inside: tuple[int, str] | None = None
+    for number, raw in enumerate(text.splitlines(), 1):
+        code = raw.strip()
+        column = len(raw) - len(raw.lstrip())
+        if inside is not None and code and column > inside[0]:
+            yield Line(number, column, "", "", code if inside[1] == "run" else "")
+            continue
+        if not code or code.startswith("#"):
+            continue
+        inside = None
+        found = _KEY.match(raw)
+        if found is None:
+            yield Line(number, column, "", "", "")
+            continue
+        key, value = found["key"].strip("\"'"), _plain(found["value"] or "")
+        column = len(found["before"])
+        # `run:` with nothing after it is the table under `defaults:`, not a script.
+        script = (found["value"] or "") if key == "run" and value else ""
+        if script or _BLOCK_SCALAR.match(value):
+            inside = (column, key)
+        yield Line(number, column, key, value, script)
+
+
+def unpinned_actions(text: str) -> list[int]:
+    r"""Return the lines that use an action by a name that can be moved to other code.
+
+    An action in the same repository needs no pin, because it changes only with it.
+
+    Examples:
+        >>> commit = "a" * 40
+        >>> unpinned_actions(f"- uses: a/b@v1\n- uses: a/b@{commit} # v1\n- uses: ./local\n")
+        [1]
+    """
+    return [
+        line.number
+        for line in read_lines(text)
+        if line.key == "uses"
+        and line.value
+        and not line.value.startswith("./")
+        and not _COMMIT.search(line.value)
+        and not _DIGEST.match(line.value)
+    ]
+
+
+def tolerated_failures(text: str) -> list[int]:
+    r"""Return the lines that let a step or a job fail without anyone noticing.
+
+    A value worked out per run, such as ``${{ matrix.experimental }}``, is a decision about
+    some of the runs and is left alone.
+
+    Examples:
+        >>> tolerated_failures("- run: a\n  continue-on-error: true\n- continue-on-error: false\n")
+        [2]
+    """
+    return [
+        line.number for line in read_lines(text) if line.key == "continue-on-error" and line.value.lower() == "true"
+    ]
+
+
+def pasted_values(text: str) -> list[int]:
+    r"""Return the lines of a script that hold a value set outside the workflow.
+
+    GitHub puts the value into the script before the shell reads it, so a branch called
+    ``$(command)`` runs that command. In a variable from ``env:`` it stays text.
+
+    Examples:
+        >>> pasted_values("- run: echo ${{ github.head_ref }}\n  env:\n    REF: ${{ github.head_ref }}\n")
+        [1]
+        >>> pasted_values("- run: echo ${{ github.event.number }} ${{ github.event_name }}\n")
+        []
+    """
+    return [
+        line.number
+        for line in read_lines(text)
+        if any(_OUTSIDE.search(_NOT_TEXT.sub("", inner)) for inner in _EXPRESSION.findall(line.script))
+    ]
+
+
+def _jobs(text: str) -> Iterator[tuple[Line, set[str]]]:
+    """Yield the line that names each job, with the job's own keys.
+
+    Args:
+        text: The workflow.
+
+    Yields:
+        The line and the keys, without those of the steps.
+    """
+    lines = [line for line in read_lines(text) if line.key]
+    start = next((index for index, line in enumerate(lines) if (line.column, line.key) == (0, "jobs")), len(lines))
+    body = []
+    for line in lines[start + 1 :]:
+        if line.column == 0:
+            break
+        body.append(line)
+    names = [index for index, line in enumerate(body) if line.column == body[0].column]
+    for first, last in zip(names, [*names[1:], len(body)], strict=False):
+        inner = body[first + 1 : last]
+        yield body[first], {line.key for line in inner if line.column == inner[0].column}
+
+
+def unbounded_jobs(text: str) -> list[int]:
+    r"""Return the lines that name a job with steps and no time limit.
+
+    A limit on one step does not count, because the others can still hang. A job that calls
+    another workflow has no steps, and GitHub accepts no limit there.
+
+    Examples:
+        >>> unbounded_jobs("jobs:\n  a:\n    steps:\n      - run: b\n  c:\n    uses: ./d.yml\n")
+        [2]
+    """
+    return [line.number for line, keys in _jobs(text) if "steps" in keys and "timeout-minutes" not in keys]
+
+
+def _is_allowed(rows: list[str], number: int) -> bool:
+    r"""Return whether a comment allows a line: on it, or directly above it.
+
+    Examples:
+        >>> rows = ["# rhiza-allow: it may be missing", "# and is optional", "a: b", "c: d # rhiza-allow:"]
+        >>> _is_allowed(rows, 3), _is_allowed(rows, 4)
+        (True, False)
+    """
+    above = takewhile(lambda row: row.lstrip().startswith("#"), reversed(rows[: number - 1]))
+    return any(ALLOW.search(row) for row in (rows[number - 1], *above))
+
+
+def violations(rule: Callable[[str], list[int]], text: str) -> list[int]:
+    """Return the lines that break a rule and are not allowed to.
+
+    Args:
+        rule: One of the rules above.
+        text: The workflow.
+
+    Returns:
+        Line numbers, from 1.
+    """
+    rows = text.splitlines()
+    return [number for number in rule(text) if not _is_allowed(rows, number)]
+
+
+def workflow_files(root: Path) -> list[Path]:
+    """Return every workflow and composite action of a repository.
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        The files in ``.github/workflows`` and below ``.github/actions``, and an action at
+        the root, which is where a repository that publishes one has it.
+    """
+    github = root / ".github"
+    return [
+        *sorted((github / "workflows").glob("*.y*ml")),
+        *sorted((github / "actions").rglob("action.y*ml")),
+        *sorted(root.glob("action.y*ml")),
+    ]

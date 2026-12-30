@@ -141,6 +141,12 @@ which modules they hold. A change to the walk belongs in `_discovery`, not in th
 `_toml` is the exception to that story: it holds one type alias, `TomlTable`, and exists
 so the reason TOML values are `Any` is written once instead of implied at forty call sites.
 
+`_workflows`, `_docs` and `_template` serve `test_workflows` and `test_docs` (#236), which came
+from `rhiza-task` and are opt-in: no layer names them. They read YAML as text, for want of a
+parser among the three dependencies. Files in `.rhiza/template.lock` are left out with a
+notice, and `# rhiza-allow: <reason>` allows one line. `rhiza-test` doesn't run them here:
+`rhiza_release.yml` breaks three of the workflow rules, and there is no mkdocs site.
+
 `_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
 consumer's `filterwarnings = error` the latter is raised and fails the check.
 

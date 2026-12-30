@@ -37,6 +37,7 @@ CHECKS: dict[str, tuple[str, ...]] = {
         "TestGitTagVersion::test_cargo_version_is_not_behind_the_latest_tag",
         "TestGitTagVersion::test_the_bump_that_produced_this_version_was_tagged",
     ),
+    "test_docs": ("test_every_page_is_in_the_menu", "test_every_link_to_a_heading_finds_it"),
     "test_docstrings": ("test_doctests",),
     "test_go_module": (
         "TestGoMod::test_go_mod_exists",
@@ -90,6 +91,12 @@ CHECKS: dict[str, tuple[str, ...]] = {
         "TestReadmeTestEdgeCases::test_readme_code_is_syntactically_valid",
     ),
     "test_release_tags": ("test_latest_tag_is_reachable_from_a_branch",),
+    "test_workflows": (
+        "test_every_action_is_pinned_to_a_commit",
+        "test_every_job_has_a_time_limit",
+        "test_no_step_may_fail_unnoticed",
+        "test_no_script_contains_text_from_outside",
+    ),
 }
 
 
