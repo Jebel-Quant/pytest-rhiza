@@ -420,7 +420,7 @@ uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pyte
 uv run --isolated --no-project --refresh-package pytest-rhiza --with . pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict
 ```
 
-`ci.yml` is the definition and this block is a copy of it. `tests/test_readme_gates.py` fails
+`ci.yml` is the definition and this block is a copy of it. `tests/repo/test_readme_gates.py` fails
 when the two differ, so a gate is always edited in both.
 
 Two of these need care when run by hand:

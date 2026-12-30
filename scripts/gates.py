@@ -10,7 +10,7 @@ gate had a local entry point at all: reproducing a red job meant reading YAML, a
 recreate exactly the duplication #52 removed, and this one holds none. It reads the fenced
 block under *Running one by hand* in ``README.md`` and runs what is written there, so the
 only thing added is a way to *execute* a list that already existed. ``ci.yml`` stays the
-definition; the README stays a copy; ``tests/test_readme_gates.py`` still pins the two
+definition; the README stays a copy; ``tests/repo/test_readme_gates.py`` still pins the two
 token for token in both directions, which is what makes running the README equivalent to
 running CI.
 
@@ -49,7 +49,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 
-# The same pattern `tests/test_readme_gates.py` used before it imported this module: the
+# The same pattern `tests/repo/test_readme_gates.py` used before it imported this module: the
 # `# <gate>` comment lines under the fence, each followed by its command(s).
 _FENCE = re.compile(r"#### Running one by hand\n+```bash\n(.*?)```", re.DOTALL)
 
@@ -75,7 +75,7 @@ RESTORE_COMMAND = "uv sync --frozen"
 
 #: Gates whose CI job wraps the documented command in the #34 skip guard. Declared rather
 #: than inferred, so it sits in a diff a reviewer sees — the same reasoning as the
-#: scaffolding allowlists in `tests/test_readme_gates.py`, which is the other side of this
+#: scaffolding allowlists in `tests/repo/test_readme_gates.py`, which is the other side of this
 #: fact: `_TRUNCATE_AT` there cuts the guard off the CI side of the comparison.
 SKIP_GUARD = frozenset({"rhiza-test"})
 
@@ -90,7 +90,7 @@ SKIP_GUARD = frozenset({"rhiza-test"})
 #:
 #: Declared rather than inferred, for the same reason as :data:`SKIP_GUARD`: it sits in a
 #: diff a reviewer sees. The value is written twice — here and on the ``rhiza-test`` job in
-#: ``ci.yml`` — because ``tests/test_readme_gates.py`` compares ``run:`` blocks only, so an
+#: ``ci.yml`` — because ``tests/repo/test_readme_gates.py`` compares ``run:`` blocks only, so an
 #: ``env:`` block is invisible to the pin that would otherwise keep the two in step.
 GATE_ENV: dict[str, dict[str, str]] = {
     # RHIZA_RELEASE_FLOW (#144): this repo releases with /rhiza:release without being
@@ -133,7 +133,7 @@ class GatesError(RuntimeError):
 def documented_gates() -> dict[str, list[str]]:
     """Return each gate the README documents, mapped to its command lines in order.
 
-    Shared with ``tests/test_readme_gates.py``, which compares the result against
+    Shared with ``tests/repo/test_readme_gates.py``, which compares the result against
     ``ci.yml``. One parser, so what that test pins is what this module runs.
 
     Returns:
@@ -148,7 +148,7 @@ def documented_gates() -> dict[str, list[str]]:
         message = (
             f"{README} has no '#### Running one by hand' bash fence. It is the local entry "
             "point for every gate (#58) and the input to both this runner and "
-            "tests/test_readme_gates.py; if it moved or was renamed, update _FENCE here."
+            "tests/repo/test_readme_gates.py; if it moved or was renamed, update _FENCE here."
         )
         raise GatesError(message)
 

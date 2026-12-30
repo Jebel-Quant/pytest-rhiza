@@ -2,7 +2,7 @@
 
 Issue #66. ``scripts/gates.py`` exists so a contributor can reproduce a red CI job without
 eleven copy-pastes, and it does that by *executing* the README block rather than holding a
-copy of it. ``tests/test_readme_gates.py`` already proves that block equals ``ci.yml``, and
+copy of it. ``tests/repo/test_readme_gates.py`` already proves that block equals ``ci.yml``, and
 the two share :func:`scripts.gates.documented_gates` so the proof transfers — so nothing
 here re-checks the command lines. What is left to test is the runner's own behaviour, which
 that equality says nothing about:
@@ -17,7 +17,7 @@ that equality says nothing about:
   worse than no runner at all.
 * the environment in :data:`scripts.gates.GATE_ENV`, the second — the value has to reach the
   child process, and the ambient environment has to survive being added to (#81). Whether
-  that value is the one ``ci.yml`` sets is ``tests/test_readme_gates.py``'s job, not this
+  that value is the one ``ci.yml`` sets is ``tests/repo/test_readme_gates.py``'s job, not this
   module's.
 * the untracked second pass for the gates in :data:`scripts.gates.GIT_SCOPED`, the third
   (#89). ``prek run --all-files`` means every file *git knows about*, so this gate alone

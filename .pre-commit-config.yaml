@@ -34,7 +34,7 @@ repos:
       - id: actionlint
 
   # The documentation here is load-bearing rather than decorative: README.md's gate fence is
-  # pinned to ci.yml in both directions by tests/test_readme_gates.py, and scripts/gates.py
+  # pinned to ci.yml in both directions by tests/repo/test_readme_gates.py, and scripts/gates.py
   # *executes* that fence. Structural defects in the file the runner parses are worth
   # catching in a linter and not in the parser. Rules live in .markdownlint.yaml (#74).
   #

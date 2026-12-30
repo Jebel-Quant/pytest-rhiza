@@ -9,7 +9,7 @@ that.** There's no `.rhiza/template.yml`, so a quality run assesses it in degrad
 
 There is no Makefile and no `rhiza-task` (#52). The gates are defined in
 `.github/workflows/ci.yml`, copied into the README fence under *Running one by hand*, and
-pinned together by `tests/test_readme_gates.py`. Run each through the repo's own front door,
+pinned together by `tests/repo/test_readme_gates.py`. Run each through the repo's own front door,
 which executes that fence and carries CI's skip guard and environment:
 
 - `python scripts/gates.py <gate>`, one gate per call. `python scripts/gates.py --list`
@@ -44,7 +44,7 @@ which executes that fence and carries CI's skip guard and environment:
   lives once, on its CI command line. A config table would be a second home for each.
 - **A gate's environment is written twice, in `ci.yml` and in `GATE_ENV`** (#81). The
   README fence is run without a shell, so `KEY=value` can't live there.
-  `tests/test_readme_gates.py` pins the two in both directions.
+  `tests/repo/test_readme_gates.py` pins the two in both directions.
 - **Nothing here calls `jebel-quant/rhiza`, and the repo won't adopt its template.** rhiza
   depends on this package, so running rhiza's CI here would make this package's gates
   depend on rhiza, which itself depends on this package. Don't suggest `/rhiza:init` or
@@ -65,11 +65,11 @@ defect are still worth looking for.
 | Coverage | the 100% floor in `ci.yml` |
 | Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
 | Complexity | `C901` in `ruff.toml` |
-| Architecture, messages, encodings, dependencies | `tests/test_architecture.py` |
-| Public interface, documented settings | `tests/test_public_interface.py` |
-| CI wiring, pinned actions, systems and versions tested | `tests/test_workflows.py` |
-| Checks that fail a correct project | `tests/test_valid_projects.py` |
-| Skips that read as passes | `tests/test_skip_classification.py` |
+| Architecture, messages, encodings, dependencies | `tests/repo/test_architecture.py` |
+| Public interface, documented settings | `tests/repo/test_public_interface.py` |
+| CI wiring, pinned actions, systems and versions tested | `tests/repo/test_workflows.py` |
+| Checks that fail a correct project | `tests/checks/test_valid_projects.py` |
+| Skips that read as passes | `tests/repo/test_skip_classification.py` |
 
 ## Emphasis
 

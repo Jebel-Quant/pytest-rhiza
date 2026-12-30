@@ -33,7 +33,7 @@ from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
-PACKAGE = Path(__file__).resolve().parent.parent / "src" / "pytest_rhiza"
+PACKAGE = Path(__file__).resolve().parents[2] / "src" / "pytest_rhiza"
 
 NOT_APPLICABLE = "not applicable"
 UNMEASURED = "unmeasured"

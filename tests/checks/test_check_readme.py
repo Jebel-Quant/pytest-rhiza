@@ -7,7 +7,7 @@ one doctest, the convention, and legacy ``python`` fences diffed against the fol
 visible: a bash fence is documentation that must parse, a Python example is documentation
 that must be true.
 
-``tests/test_checks.py`` already covers the sound and broken bash cases end to end. What
+``tests/checks/test_checks.py`` already covers the sound and broken bash cases end to end. What
 is here is everything a fence can be *besides* code — skipped, a directory tree, all
 comments — plus the whole of the Python half, in both its shapes.
 
