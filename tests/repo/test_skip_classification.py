@@ -123,6 +123,13 @@ CLASSIFIED: tuple[Site, ...] = (
     Site("checks/test_docstrings.py", "test_doctests", UNMEASURED, "no doctests found: nothing was run"),
     # Go.
     Site("checks/test_go_module.py", "go_mod", NOT_APPLICABLE, "not a Go repo"),
+    # Imports.
+    Site(
+        "checks/test_imports.py",
+        "test_no_private_name_is_imported_from_another_module",
+        NOT_APPLICABLE,
+        "not a Python project",
+    ),
     # pyproject.toml.
     Site("checks/test_pyproject.py", "pyproject", NOT_APPLICABLE, "not a Python repo"),
     Site("checks/test_pyproject.py", "static_version", NOT_APPLICABLE, "dynamic version: nothing written to compare"),

@@ -401,6 +401,7 @@ jobs:
             pytest_rhiza.checks.test_pyproject \
             pytest_rhiza.checks.test_docstrings \
             pytest_rhiza.checks.test_release_tags \
+            pytest_rhiza.checks.test_imports \
             --rhiza-strict | tee checks.log
           if grep -q "skipped" checks.log; then
             echo "::error::A self-applied check skipped. A skipped assertion reads as a pass, which is the defect this guard exists to prevent (#34)."

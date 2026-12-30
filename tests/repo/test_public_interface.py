@@ -54,6 +54,7 @@ CHECKS: dict[str, tuple[str, ...]] = {
         "TestGitTagVersion::test_the_version_constant_is_not_behind_the_latest_tag",
         "TestGitTagVersion::test_the_bump_that_produced_this_version_was_tagged",
     ),
+    "test_imports": ("test_no_private_name_is_imported_from_another_module",),
     "test_pyproject": (
         "TestPyprojectToml::test_pyproject_toml_exists",
         "TestPyprojectToml::test_pyproject_toml_is_valid_toml",
