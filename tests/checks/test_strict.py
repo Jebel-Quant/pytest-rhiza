@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from test_check_cargo_toml import SOUND_CARGO, _crate
+from test_check_cargo_toml import SOUND_CARGO, crate
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -80,7 +80,7 @@ class TestNotApplicableSkips:
         manifest = SOUND_CARGO.replace('version = "1.2.3"', "version.workspace = true").replace(
             'description = "A demonstration crate"', "description.workspace = true"
         )
-        repo = subject(_crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml", args=("--rhiza-strict",))
 

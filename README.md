@@ -89,7 +89,7 @@ in the session without a `conftest.py`:
 
 **The checks** are tests, which an entry point cannot contribute, so they are named
 explicitly with `--pyargs`. One module per file the template used to sync, names unchanged,
-and two newer ones that a project opts into:
+and three newer ones that a project opts into:
 
 | module | layer | what it checks |
 | --- | --- | --- |
@@ -102,9 +102,10 @@ and two newer ones that a project opts into:
 | `test_go_module` | `go-core` | `go.mod`, and the version constant against the tags |
 | `test_workflows` | opt-in | [GitHub workflows and actions](#workflow-mistakes-that-leave-a-run-green) are pinned, limited in time and safe |
 | `test_docs` | opt-in | [documentation pages](#pages-a-reader-can-find) are in the menu, and links find their heading |
+| `test_imports` | opt-in | no module [imports a private name](#private-names-stay-in-their-module) of another |
 
 The layer is the rhiza template bundle that selects the module; no bundle selects the opt-in
-ones, so name them yourself. They work for a project in any language. The three manifest checks
+ones, so name them yourself. `test_workflows` and `test_docs` work for any language. The three manifest checks
 also check the bump-my-version config.
 
 The list of modules is checked. The fence below enumerates what the installed package actually
@@ -123,6 +124,7 @@ test_cargo_toml
 test_docs
 test_docstrings
 test_go_module
+test_imports
 test_pyproject
 test_readme
 test_readme_validation
@@ -206,6 +208,17 @@ project cannot fix what the template owns. A warning says how many were left out
   documentation, `README.md` and `CONTRIBUTING.md`, with or without mkdocs. An anchor counts if
   either GitHub or mkdocs would give it. A link into a page that the build completes, with
   mkdocstrings, snippets or macros, cannot be judged and is warned about.
+
+### Private names stay in their module
+
+`test_imports` fails when a module imports an underscore-prefixed name from another module of the
+project, such as `from ._http import _get`. It reads the source folders and `tests`. A name used
+in two places is not private: remove the underscore, and if its module is public, move it to a
+private one first.
+
+Importing a private *module* within the project, as in `from . import _http`, is fine, and so is
+anything from another package. Ruff's `PLC2701` does not report these, since it leaves out imports
+within one package. There is no comment to allow one.
 
 ### Which repository is "root"
 
@@ -415,7 +428,7 @@ uv run --group test pytest -ra --cov=src --cov=scripts --cov-report=term-missing
 uv sync --all-extras --all-groups --resolution lowest-direct
 uv run --all-extras --all-groups --resolution lowest-direct pytest -ra
 # rhiza-test
-uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags --rhiza-strict
+uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_imports --rhiza-strict
 # wheel
 uv run --isolated --no-project --refresh-package pytest-rhiza --with . pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict
 ```

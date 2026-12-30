@@ -50,7 +50,7 @@ replace = '[package]\\1version = "{new_version}"'
 TOTAL_CHECKS = 18
 
 
-def _crate(*, managed: bool = True, **extra: str) -> dict[str, str]:
+def crate(*, managed: bool = True, **extra: str) -> dict[str, str]:
     """Return the file map for a sound crate, with any extra files merged in.
 
     Args:
@@ -74,7 +74,7 @@ class TestSoundSubject:
 
     def test_a_complete_crate_passes_every_check(self, subject: Callable[..., Subject]) -> None:
         """The reference case, and the only test here that proves the check can pass."""
-        repo = subject(_crate(), tag="v1.2.3")
+        repo = subject(crate(), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -119,7 +119,7 @@ class TestManifestShape:
 
     def test_a_virtual_workspace_manifest_skips_the_package_checks(self, subject: Callable[..., Subject]) -> None:
         """A workspace root legitimately has no ``[package]`` — its members hold versions."""
-        repo = subject(_crate(**{"Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n'}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n'}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -129,7 +129,7 @@ class TestManifestShape:
 
     def test_a_manifest_that_is_neither_package_nor_workspace_fails(self, subject: Callable[..., Subject]) -> None:
         """Without either table there is nothing legitimate to skip for."""
-        repo = subject(_crate(**{"Cargo.toml": '[dependencies]\nserde = "1"\n'}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": '[dependencies]\nserde = "1"\n'}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -138,7 +138,7 @@ class TestManifestShape:
 
     def test_missing_package_fields_are_each_reported(self, subject: Callable[..., Subject]) -> None:
         """One failure per absent field: name, version, edition, description."""
-        repo = subject(_crate(**{"Cargo.toml": '[package]\nlicense = "MIT"\n'}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": '[package]\nlicense = "MIT"\n'}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -151,7 +151,7 @@ class TestManifestShape:
         manifest = SOUND_CARGO.replace('name = "demo"', 'name = " "').replace(
             'description = "A demonstration crate"', 'description = "  "'
         )
-        repo = subject(_crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -162,7 +162,7 @@ class TestManifestShape:
     def test_a_non_semver_version_is_rejected(self, subject: Callable[..., Subject]) -> None:
         """``.bumpversion.toml``'s parse regex assumes MAJOR.MINOR.PATCH, so cargo's laxity is not enough."""
         manifest = SOUND_CARGO.replace('version = "1.2.3"', 'version = "1.2"')
-        repo = subject(_crate(**{"Cargo.toml": manifest}))
+        repo = subject(crate(**{"Cargo.toml": manifest}))
 
         result = repo.run("test_cargo_toml")
 
@@ -174,7 +174,7 @@ class TestManifestShape:
         manifest = SOUND_CARGO.replace('version = "1.2.3"', "version.workspace = true").replace(
             'description = "A demonstration crate"', "description.workspace = true"
         )
-        repo = subject(_crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -219,7 +219,7 @@ class TestManifestShape:
     def test_a_crate_stating_no_licence_is_reported(self, subject: Callable[..., Subject]) -> None:
         """``cargo deny check licenses`` is an allow-list and fails the crate on itself."""
         manifest = SOUND_CARGO.replace('license = "MIT"\n', "")
-        repo = subject(_crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -229,7 +229,7 @@ class TestManifestShape:
     def test_a_licence_file_satisfies_the_licence_assertion(self, subject: Callable[..., Subject]) -> None:
         """``license-file`` is the other accepted form, for a licence cargo cannot name."""
         manifest = SOUND_CARGO.replace('license = "MIT"', 'license-file = "LICENSE"')
-        repo = subject(_crate(**{"Cargo.toml": manifest, "LICENSE": "Custom terms\n"}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": manifest, "LICENSE": "Custom terms\n"}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -273,7 +273,7 @@ class TestBumpversionConfig:
     def test_a_second_config_in_pyproject_is_reported(self, subject: Callable[..., Subject]) -> None:
         """The reverse mistake: a Rust repo carrying a Python manifest declares the table twice."""
         repo = subject(
-            _crate(**{"pyproject.toml": '[project]\nname = "helper"\n\n[tool.bumpversion]\ncommit = false\n'}),
+            crate(**{"pyproject.toml": '[project]\nname = "helper"\n\n[tool.bumpversion]\ncommit = false\n'}),
             tag="v1.2.3",
         )
 
@@ -284,7 +284,7 @@ class TestBumpversionConfig:
 
     def test_an_ini_config_is_detected_by_text(self, subject: Callable[..., Subject]) -> None:
         """``setup.cfg`` is INI, so presence is a substring test rather than a TOML lookup."""
-        repo = subject(_crate(**{"setup.cfg": "[bumpversion]\ncurrent_version = 1.2.3\n"}), tag="v1.2.3")
+        repo = subject(crate(**{"setup.cfg": "[bumpversion]\ncurrent_version = 1.2.3\n"}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -294,7 +294,7 @@ class TestBumpversionConfig:
     def test_a_pinned_current_version_is_reported(self, subject: Callable[..., Subject]) -> None:
         """The file is synced, so a value only the consumer maintains gets overwritten."""
         config = SOUND_BUMPVERSION.replace("[tool.bumpversion]", '[tool.bumpversion]\ncurrent_version = "1.2.3"')
-        repo = subject(_crate(**{".bumpversion.toml": config}), tag="v1.2.3")
+        repo = subject(crate(**{".bumpversion.toml": config}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -304,7 +304,7 @@ class TestBumpversionConfig:
     def test_a_config_targeting_nothing_is_reported(self, subject: Callable[..., Subject]) -> None:
         """With no ``[[files]]`` entry the bump succeeds while rewriting nothing."""
         config = "[tool.bumpversion]\ncommit = false\ntag = false\n"
-        repo = subject(_crate(**{".bumpversion.toml": config}), tag="v1.2.3")
+        repo = subject(crate(**{".bumpversion.toml": config}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -318,7 +318,7 @@ class TestBumpversionConfig:
             "search = '\\[package\\]([\\s\\S]*?)version = \"{current_version}\"'",
             "search = 'version = \"{current_version}\"'",
         )
-        repo = subject(_crate(**{".bumpversion.toml": config}), tag="v1.2.3")
+        repo = subject(crate(**{".bumpversion.toml": config}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -331,7 +331,7 @@ class TestBumpversionConfig:
             "search = '\\[package\\]([\\s\\S]*?)version = \"{current_version}\"'",
             "search = 'version = \"{current_version}\"'",
         )
-        repo = subject(_crate(**{".bumpversion.toml": config}), tag="v1.2.3")
+        repo = subject(crate(**{".bumpversion.toml": config}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -341,7 +341,7 @@ class TestBumpversionConfig:
     def test_committing_and_tagging_from_the_bump_is_reported(self, subject: Callable[..., Subject]) -> None:
         """``/rhiza:release`` owns both; a config doing them adds a duplicate tag."""
         config = SOUND_BUMPVERSION.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject(_crate(**{".bumpversion.toml": config}), tag="v1.2.3")
+        repo = subject(crate(**{".bumpversion.toml": config}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -353,7 +353,7 @@ class TestBumpversionConfig:
     ) -> None:
         """Outside rhiza, bump-my-version's own default — commit and tag — is legitimate (#144)."""
         config = SOUND_BUMPVERSION.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject(_crate(managed=False, **{".bumpversion.toml": config}), tag="v1.2.3")
+        repo = subject(crate(managed=False, **{".bumpversion.toml": config}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml", args=("--rhiza-strict",), env={"RHIZA_RELEASE_FLOW": ""})
 
@@ -363,7 +363,7 @@ class TestBumpversionConfig:
     def test_the_variable_declares_the_rhiza_release_flow(self, subject: Callable[..., Subject]) -> None:
         """``RHIZA_RELEASE_FLOW`` switches the rule on for a repo with no rhiza pointer."""
         config = SOUND_BUMPVERSION.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject(_crate(managed=False, **{".bumpversion.toml": config}), tag="v1.2.3")
+        repo = subject(crate(managed=False, **{".bumpversion.toml": config}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml", env={"RHIZA_RELEASE_FLOW": "1"})
 
@@ -382,7 +382,7 @@ class TestTagAgreement:
     def test_a_version_behind_the_tag_is_reported(self, subject: Callable[..., Subject]) -> None:
         """bump-my-version reads the version from the tag and then looks for it in Cargo.toml."""
         manifest = SOUND_CARGO.replace('version = "1.2.3"', 'version = "1.1.0"')
-        repo = subject(_crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -392,7 +392,7 @@ class TestTagAgreement:
     def test_a_version_ahead_of_the_tag_is_a_release_in_flight(self, subject: Callable[..., Subject]) -> None:
         """A crate whose bump has landed but whose tag has not is not drift."""
         manifest = SOUND_CARGO.replace('version = "1.2.3"', 'version = "9.9.9"')
-        repo = subject(_crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
+        repo = subject(crate(**{"Cargo.toml": manifest}), tag="v1.2.3")
 
         result = repo.run("test_cargo_toml")
 
@@ -400,7 +400,7 @@ class TestTagAgreement:
 
     def test_an_untagged_repository_skips_the_comparison(self, subject: Callable[..., Subject]) -> None:
         """A crate that has never released must not fail the version checks."""
-        repo = subject(_crate())
+        repo = subject(crate())
 
         result = repo.run("test_cargo_toml")
 
@@ -427,7 +427,7 @@ class TestWorkspaceConfigAnchor:
         for anchored in ("package", "workspace.package"):
             escaped = anchored.replace(".", "\\.")
             config = SOUND_BUMPVERSION.replace("\\[package\\]", f"\\[{escaped}\\]")
-            repo = subject(_crate(**{"Cargo.toml": manifest, ".bumpversion.toml": config}), tag="v1.2.3")
+            repo = subject(crate(**{"Cargo.toml": manifest, ".bumpversion.toml": config}), tag="v1.2.3")
 
             result = repo.run("test_cargo_toml", args=("-k", "anchored"))
 

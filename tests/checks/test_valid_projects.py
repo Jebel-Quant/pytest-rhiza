@@ -34,6 +34,7 @@ ALL = (
     "test_release_tags",
     "test_workflows",
     "test_docs",
+    "test_imports",
 )
 
 EXAMPLE = '"""A package.\n\n>>> 1 + 1\n2\n"""\n'
@@ -83,6 +84,7 @@ BROKEN = {
     "src/demo/__init__.py": EXAMPLE.replace("2\n", "3\n"),
     ".github/workflows/ci.yml": SOUND_WORKFLOW.replace("    timeout-minutes: 10\n", ""),
     "docs/lost.md": "[a](#gone)\n",
+    "src/demo/part.py": "from demo import _hidden\n",
 }
 
 BROKEN_WAYS = (
@@ -93,6 +95,7 @@ BROKEN_WAYS = (
     "test_every_job_has_a_time_limit",
     "test_every_page_is_in_the_menu",
     "test_every_link_to_a_heading_finds_it",
+    "test_no_private_name_is_imported_from_another_module",
 )
 
 

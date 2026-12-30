@@ -149,6 +149,9 @@ parser among the three dependencies. Files in `.rhiza/template.lock` are left ou
 notice, and `# rhiza-allow: <reason>` allows one line. `rhiza-test` doesn't run them here:
 `rhiza_release.yml` breaks three of the workflow rules, and there is no mkdocs site.
 
+`_imports` serves `test_imports`, also opt-in and from `rhiza-task`, but for Python only and
+without a way to allow one place. `rhiza-test` does run it here.
+
 `_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
 consumer's `filterwarnings = error` the latter is raised and fails the check.
 
