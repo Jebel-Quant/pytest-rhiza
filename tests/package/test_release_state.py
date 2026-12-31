@@ -1,14 +1,4 @@
-"""Unit tests for ``_release_state``: the bound on how long a release may stay in flight.
-
-``_versions`` permits the declared version to lead the newest tag, because that is what a
-release in flight looks like (#62). ``_release_state`` bounds how long it may lead for
-(#85). Both halves matter here: a release that is genuinely in flight must stay green, and
-one that stopped must go red, so most of these tests are about the *quiet* paths.
-
-The git-backed functions are exercised against real throwaway repositories from the
-``subject`` factory rather than against a mocked ``git``, for the same reason the checks
-are: what is being asserted is what git actually answers.
-"""
+"""Tests for ``_release_state``: how long a release may stay in flight (#85), asked of real repositories."""
 
 from __future__ import annotations
 
@@ -48,86 +38,48 @@ READ = partial(toml_version, "project")
 
 
 def _with_origin(repo: Subject) -> Subject:
-    """Give a subject an ``origin/HEAD`` without giving it a remote.
-
-    ``default_branch`` reads ``refs/remotes/origin/HEAD``, which a bare ``git init`` never
-    writes. Creating the two refs by hand is enough and avoids a second repository: what
-    is under test is the lookup, not git's clone machinery.
-
-    Args:
-        repo: The subject to annotate.
-
-    Returns:
-        The same subject, now with ``origin/HEAD`` pointing at ``origin/main``.
-    """
+    """Give a repository the ``origin/HEAD`` that a clone has, without a remote."""
     repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
     repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     return repo
 
 
-class TestGraceDays:
-    """The bound is a default with an environment override, like the process timeouts."""
+def _judge(repo: Subject, tag: str = "v0.4.0", declared: str = "0.4.1", *, days: float = 0) -> None:
+    """Run the assertion as it would run in some days."""
+    now = datetime.now(UTC) + timedelta(days=days)
+    assert_release_not_stalled(repo.path, tag, declared, manifest="pyproject.toml", read_version=READ, now=now)
 
-    def test_the_default_applies_when_nothing_is_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """An unset variable means the default rather than no bound at all."""
-        monkeypatch.delenv(GRACE_DAYS_ENV, raising=False)
-        assert grace_days() == DEFAULT_GRACE_DAYS
 
-    def test_a_slower_cadence_can_raise_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A project that genuinely releases less often is the case the knob exists for."""
-        monkeypatch.setenv(GRACE_DAYS_ENV, "30")
-        assert grace_days() == 30
-
-    def test_a_typo_falls_back_rather_than_removing_the_bound(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A misspelled value must not be able to disable the check silently."""
-        monkeypatch.setenv(GRACE_DAYS_ENV, "soon")
-        assert grace_days() == DEFAULT_GRACE_DAYS
+def test_the_grace_period_can_be_changed_but_not_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A typo falls back to the default."""
+    for value, days in (("30", 30), ("soon", DEFAULT_GRACE_DAYS), ("", DEFAULT_GRACE_DAYS)):
+        monkeypatch.setenv(GRACE_DAYS_ENV, value)
+        assert grace_days() == days
 
 
 class TestDefaultBranch:
     """Naming the default branch, and admitting when git cannot."""
 
-    def test_it_reads_origin_head(self, subject: Callable[..., Subject]) -> None:
-        """The ordinary case: a clone has origin/HEAD and it names the default branch."""
-        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
-
-        assert default_branch(repo.path) == "origin/main"
-
-    def test_a_repository_without_a_remote_answers_none(self, subject: Callable[..., Subject]) -> None:
-        """`git init` writes no remote-tracking refs at all, and that is unjudgeable."""
-        repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0")
-
+    def test_origin_head_outranks_the_fallback(self, subject: Callable[..., Subject]) -> None:
+        """``actions/checkout`` writes ``origin/<branch>`` but never ``origin/HEAD`` (#117)."""
+        repo = subject({"pyproject.toml": PYPROJECT})
         assert default_branch(repo.path) is None
 
-    @pytest.mark.parametrize("name", ["main", "master"])
-    def test_a_ci_checkout_without_origin_head_falls_back(self, subject: Callable[..., Subject], name: str) -> None:
-        """`actions/checkout` writes `origin/<branch>` but never `origin/HEAD` (#117)."""
-        repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0")
-        repo.git("update-ref", f"refs/remotes/origin/{name}", "HEAD")
+        for name in ("master", "main", "develop"):
+            repo.git("update-ref", f"refs/remotes/origin/{name}", "HEAD")
+            assert default_branch(repo.path) == ("origin/main" if name == "develop" else f"origin/{name}")
 
-        assert default_branch(repo.path) == f"origin/{name}"
-
-    def test_origin_head_outranks_the_fallback(self, subject: Callable[..., Subject]) -> None:
-        """A clone's own answer wins over a guessed name, so a `develop` default holds."""
-        repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0")
-        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        repo.git("update-ref", "refs/remotes/origin/develop", "HEAD")
         repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
-
         assert default_branch(repo.path) == "origin/develop"
 
     @pytest.mark.parametrize(("status", "printed"), [(1, "origin/stale\n"), (0, "\n")], ids=["failed", "silent"])
     def test_an_unusable_answer_falls_back(self, monkeypatch: pytest.MonkeyPatch, status: int, printed: str) -> None:
-        """Git has to succeed *and* name a branch; either alone is no answer (#216).
-
-        Faked, because no repository makes a real git do either on demand.
-        """
+        """Git has to succeed *and* name a branch (#216). Faked, since no repository makes it do either."""
 
         def _git(_root: object, command: str, *_args: str) -> subprocess.CompletedProcess[str]:
             """Answer the lookup of origin/HEAD unusably, and find every ref asked for."""
-            if command == "symbolic-ref":
-                return subprocess.CompletedProcess([], status, stdout=printed, stderr="")
-            return subprocess.CompletedProcess([], 0, stdout="", stderr="")
+            asked = command == "symbolic-ref"
+            return subprocess.CompletedProcess([], status if asked else 0, stdout=printed if asked else "", stderr="")
 
         monkeypatch.setattr(_release_state, "git", _git)
 
@@ -137,35 +89,19 @@ class TestDefaultBranch:
 class TestMergedBumpDate:
     """Finding the commit that wrote the declared version into the manifest."""
 
-    def test_it_finds_the_commit_that_introduced_the_version(self, subject: Callable[..., Subject]) -> None:
-        """The newest commit whose manifest declares the version when its parent's does not."""
-        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
+    def test_without_such_a_commit_there_is_no_date(self, subject: Callable[..., Subject]) -> None:
+        """A version not merged yet, a branch that is not there, and a manifest that cannot be read."""
+        repo = _with_origin(subject({"pyproject.toml": PYPROJECT, "broken.toml": "[project"}))
 
-        found = merged_bump_date(repo.path, "origin/main", "pyproject.toml", "0.4.1", read_version=READ)
-
-        assert found is not None
-        assert stalled_for(found, datetime.now(UTC)) == 0
-
-    def test_a_version_never_written_to_the_manifest_answers_none(self, subject: Callable[..., Subject]) -> None:
-        """Nothing on the default branch introduced it, which is phase A still in flight."""
-        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
-
-        assert merged_bump_date(repo.path, "origin/main", "pyproject.toml", "9.9.9", read_version=READ) is None
-
-    def test_a_ref_git_cannot_resolve_answers_none(self, subject: Callable[..., Subject]) -> None:
-        """A branch that does not exist is unjudgeable, not a stalled release."""
-        repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0")
-
-        assert merged_bump_date(repo.path, "origin/nope", "pyproject.toml", "0.4.1", read_version=READ) is None
-
-    def test_a_malformed_manifest_answers_none(self, subject: Callable[..., Subject]) -> None:
-        """A default branch whose manifest does not parse declares nothing to date."""
-        repo = _with_origin(subject({"pyproject.toml": "[project"}, tag="v0.4.0"))
-
-        assert merged_bump_date(repo.path, "origin/main", "pyproject.toml", "0.4.1", read_version=READ) is None
+        for ref, manifest, version in (
+            ("origin/main", "pyproject.toml", "9.9.9"),
+            ("origin/nope", "pyproject.toml", "0.4.1"),
+            ("origin/main", "broken.toml", "0.4.1"),
+        ):
+            assert merged_bump_date(repo.path, ref, manifest, version, read_version=READ) is None
 
     def test_a_version_written_only_by_a_merge_commit_is_dated(self, subject: Callable[..., Subject]) -> None:
-        """Plain ``git log`` shows no diff for a merge, so a bump made inside one went undated."""
+        """Plain ``git log`` shows no diff for a merge."""
         repo = subject({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.4.0")}, tag="v0.4.0")
         repo.git("checkout", "-q", "-b", "side")
         repo.commit("side work")
@@ -197,118 +133,56 @@ class TestMergedBumpDate:
         assert found == repo.git("log", "-1", "--format=%cI").stdout.strip()
 
 
-class TestStalledFor:
-    """Reading git's committer date, and refusing the values it cannot have written."""
+def test_the_days_since_a_date_are_whole_ones() -> None:
+    """What is no date, or names no moment because it has no time zone, has no answer."""
+    now = datetime(2026, 8, 25, 12, 0, tzinfo=UTC)
 
-    def test_whole_days_elapsed(self) -> None:
-        """The number in the failure message is whole days, not a fraction."""
-        now = datetime(2026, 8, 25, 12, 0, tzinfo=UTC)
-
-        assert stalled_for("2026-08-21T20:16:41+04:00", now) == 3
-
-    def test_an_unparseable_date_is_unjudgeable(self) -> None:
-        """Something git could not have written means no verdict, rather than a failure."""
-        assert stalled_for("last Tuesday", datetime.now(UTC)) is None
-
-    def test_a_naive_timestamp_is_unjudgeable(self) -> None:
-        """Comparing naive to aware raises; a naive stamp also names no actual moment."""
-        assert stalled_for("2026-08-21T20:16:41", datetime.now(UTC)) is None
+    assert stalled_for("2026-08-21T20:16:41+04:00", now) == 3
+    assert stalled_for("last Tuesday", now) is None
+    assert stalled_for("2026-08-21T20:16:41", now) is None
 
 
 class TestAssertReleaseNotStalled:
-    """The assertion itself: quiet in every state but the one it exists to catch."""
+    """Quiet in every state but the one it exists to catch."""
 
-    def test_a_bump_merged_long_ago_and_never_tagged_fails(self, subject: Callable[..., Subject]) -> None:
-        """The #85 state: phase A merged, phase B never ran, and nothing said so."""
-        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
-        later = datetime.now(UTC) + timedelta(days=10)
+    def test_a_release_fails_once_the_grace_period_is_over(self, subject: Callable[..., Subject]) -> None:
+        """Not on its last day (#216). ``origin/HEAD`` is missing here, as it is in CI (#117)."""
+        repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0")
+        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
-        with pytest.raises(AssertionError, match="never tagged and never published"):
-            assert_release_not_stalled(
-                repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ, now=later
-            )
+        _judge(repo, days=grace_days() + 0.1)
+        with pytest.raises(AssertionError, match=r"never tagged and never published"):
+            _judge(repo, days=grace_days() + 1.1)
+        with pytest.raises(AssertionError, match="merged into origin/main for 10 days"):
+            _judge(repo, days=10)
 
-    def test_a_release_merged_moments_ago_is_still_in_flight(self, subject: Callable[..., Subject]) -> None:
-        """Phase B follows a merge by minutes, and that window must stay green."""
-        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
-
-        assert_release_not_stalled(repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ)
-
-    def test_the_last_day_of_the_grace_period_still_passes(self, subject: Callable[..., Subject]) -> None:
-        """A release fails once it is older than the grace period, not when it is as old (#216)."""
-        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
-        check = partial(
-            assert_release_not_stalled, repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ
-        )
-        last_day = datetime.now(UTC) + timedelta(days=grace_days(), hours=1)
-
-        check(now=last_day)
-        with pytest.raises(AssertionError, match="never tagged and never published"):
-            check(now=last_day + timedelta(days=1))
-
-    def test_the_steady_state_is_quiet(self, subject: Callable[..., Subject]) -> None:
-        """Declared equals the newest tag: no release in flight, nothing to bound."""
-        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.1"))
-        later = datetime.now(UTC) + timedelta(days=365)
-
-        assert_release_not_stalled(
-            repo.path, "v0.4.1", "0.4.1", manifest="pyproject.toml", read_version=READ, now=later
-        )
+    def test_nothing_in_flight_is_quiet(self, subject: Callable[..., Subject]) -> None:
+        """Also where git cannot name the default branch, which most local repositories are."""
+        # The clone comes first: a skip for the other one would end this test, and hide a failure.
+        _judge(_with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.1")), tag="v0.4.1", days=365)
+        _judge(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.1"), tag="v0.4.1", days=365)
 
     def test_an_open_release_pr_is_quiet(self, subject: Callable[..., Subject]) -> None:
-        """While the bump is only on the PR branch it is not on the default branch."""
-        repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0")
-        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        """The bump is not on the default branch yet."""
+        repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
         repo.write({"pyproject.toml": PYPROJECT.replace("0.4.1", "0.5.0")})
         repo.commit("chore: release v0.5.0")
-        later = datetime.now(UTC) + timedelta(days=10)
 
-        # origin/main still points at the seed commit, so 0.5.0 is not merged.
-        assert_release_not_stalled(
-            repo.path, "v0.4.0", "0.5.0", manifest="pyproject.toml", read_version=READ, now=later
-        )
+        _judge(repo, declared="0.5.0", days=10)
 
-    def test_a_stall_in_a_ci_checkout_fails(self, subject: Callable[..., Subject]) -> None:
-        """The #117 shape: `origin/main` but no `origin/HEAD`, as `actions/checkout` leaves it.
-
-        Until #117 this returned quietly, so the check passed on every CI run while
-        pytest-rhiza's own 0.7.1 sat untagged for 24 days.
-        """
+    def test_no_default_branch_while_in_flight_is_a_skip(self, subject: Callable[..., Subject]) -> None:
+        """A quiet return would read as a pass (#117)."""
         repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0")
-        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        later = datetime.now(UTC) + timedelta(days=10)
-
-        with pytest.raises(AssertionError, match="merged into origin/main for 10 days"):
-            assert_release_not_stalled(
-                repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ, now=later
-            )
-
-    def test_no_default_branch_while_in_flight_skips_rather_than_passes(self, subject: Callable[..., Subject]) -> None:
-        """Nothing to judge is a skip, which the no-skip guard can see; a return was not (#117)."""
-        repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0")
-        later = datetime.now(UTC) + timedelta(days=10)
 
         with pytest.raises(pytest.skip.Exception, match="cannot name the default branch"):
-            assert_release_not_stalled(
-                repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ, now=later
-            )
-
-    def test_no_default_branch_in_the_steady_state_is_still_quiet(self, subject: Callable[..., Subject]) -> None:
-        """With no release in flight there is nothing to judge, so no skip: most repos live here."""
-        repo = subject({"pyproject.toml": PYPROJECT}, tag="v0.4.1")
-        later = datetime.now(UTC) + timedelta(days=10)
-
-        assert_release_not_stalled(
-            repo.path, "v0.4.1", "0.4.1", manifest="pyproject.toml", read_version=READ, now=later
-        )
+            _judge(repo, days=10)
 
     def test_a_malformed_version_is_left_to_the_other_assertion(self, subject: Callable[..., Subject]) -> None:
-        """`assert_declared_version_not_behind_tag` reports these; two reports is noise."""
+        """Which reports it already."""
         repo = _with_origin(subject({"pyproject.toml": PYPROJECT}, tag="v0.4.0"))
 
-        assert_release_not_stalled(repo.path, "v0.4.0", "not-a-version", manifest="pyproject.toml", read_version=READ)
-        assert_release_not_stalled(repo.path, "vNOPE", "0.4.1", manifest="pyproject.toml", read_version=READ)
+        _judge(repo, declared="not-a-version", days=10)
+        _judge(repo, tag="vNOPE", days=10)
 
 
 class TestMergeCommits:
@@ -383,14 +257,7 @@ class TestSignedCommits:
 
         # The skip is caught as well, so that it fails to match: on its own it would skip this test.
         with pytest.raises((AssertionError, pytest.skip.Exception), match="never tagged and never published"):
-            assert_release_not_stalled(
-                repo.path,
-                "v0.4.0",
-                "0.4.1",
-                manifest="pyproject.toml",
-                read_version=READ,
-                now=datetime.now(UTC) + timedelta(days=10),
-            )
+            _judge(repo, days=10)
 
     def test_a_date_that_cannot_be_read_is_unmeasured(
         self, subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch
@@ -400,7 +267,7 @@ class TestSignedCommits:
         monkeypatch.setattr(_release_state, "merged_bump_date", lambda *_args, **_kwargs: '"git" signature')
 
         with pytest.raises(pytest.skip.Exception, match=r"unmeasured: .*is not a date"):
-            assert_release_not_stalled(repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ)
+            _judge(repo)
 
 
 class TestShallowClones:

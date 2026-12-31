@@ -1,20 +1,6 @@
-"""Subject-repository tests for the two README checks.
+"""Tests for ``checks/test_readme.py`` and ``checks/test_readme_validation.py``.
 
-``checks/test_readme.py`` parses ``bash`` fences and never runs them;
-``checks/test_readme_validation.py`` *executes* Python examples — ``pycon`` transcripts as
-one doctest, the convention, and legacy ``python`` fences diffed against the following
-``result`` fence. The asymmetry is deliberate in the checks, and the tests keep it
-visible: a bash fence is documentation that must parse, a Python example is documentation
-that must be true.
-
-Which spellings make a shell fence is tested in ``tests/package/test_fences.py``, on the
-helper. What is here is what the check does with one, plus the whole of the Python half, in
-both its shapes.
-
-``test_readme_validation`` holds four tests — pycon run, pycon parse, legacy run, legacy
-compile — and every one of them passes on a README with nothing for it to do. So a count
-of ``4 passed`` below means "the shape under test was judged and the other shape found
-nothing", which is why the counts are asserted rather than just the exit status.
+How a fence may be written is tested in ``tests/package/test_fences.py``.
 """
 
 from __future__ import annotations
@@ -32,97 +18,158 @@ from pytest_rhiza._fences import bash_usable
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
 
+# On POSIX this forces ASCII. Windows ignores the first and uses its own code page.
+LEGACY_LOCALE = {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
 
-class TestBashFenceExclusions:
-    """Three kinds of fence are not shell to be parsed, and each is excluded differently."""
+SOUND = """\
+# Demo
 
-    def test_skipped_trees_and_comment_only_fences_are_all_excluded(self, subject: Callable[..., Subject]) -> None:
-        """One README carrying all three exclusions still passes.
+Shell that is passed over: skipped, a directory tree, and only comments.
 
-        Each fence here would fail ``bash -n`` if it reached it, so a pass is evidence
-        that all three exclusion paths fired rather than that the fences were benign.
-        """
+```bash +RHIZA_SKIP
+if then fi done esac
+```
+
+```bash
+src/
+├── demo
+└── other (
+```
+
+```bash
+# install the project (
+```
+
+Shell that parses, with a character the locale may not have (#160).
+
+~~~bash
+echo "a → b"
+~~~
+
+Text, not fences (#202).
+
+    ```bash
+    if then (
+    ```
+
+<!--
+```bash
+if then (
+```
+-->
+
+- A fence in a list, and one left open there.
+
+  ```python
+  if True:
+      print("a \\u2192 b")
+  ```
+
+- ```bash
+  ls
+
+Prose with an (odd paren.
+
+```result
+a → b
+```
+
+One doctest, run in the repository, with names that carry over and ELLIPSIS on (#182).
+
+```pycon
+>>> from pathlib import Path
+>>> arrow = "→"
+>>> object()
+<object object at 0x...>
+```
+
+~~~pycon +RHIZA_SKIP
+>>>arrow = this cannot even be parsed
+~~~
+
+~~~pycon
+>>> for word in [arrow, Path("data.txt").read_text().strip(), __name__]:
+...     print(word)
+→
+from the repository
+__main__
+~~~
+
+Skipped sketches need not be valid, and their output is skipped with them (#194, #225).
+
+~~~python +RHIZA_SKIP
+def sketch(...:
+~~~
+
+```result +RHIZA_SKIP
+1
+```
+"""
+
+
+def test_a_sound_readme_passes(subject: Callable[..., Subject]) -> None:
+    """Whatever the platform's encoding is (#160)."""
+    repo = subject({"README.md": SOUND, "data.txt": "from the repository\n"})
+
+    result = repo.run("test_readme", "test_readme_validation", env=LEGACY_LOCALE)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"{7 if bash_usable() else 6} passed" in result.stdout, result.stdout
+
+
+def test_a_script_may_contain_what_the_locale_cannot_encode(subject: Callable[..., Subject]) -> None:
+    """It travels as an argument, which an ASCII locale cannot carry at all, so this keeps the platform's (#160)."""
+    repo = subject({"README.md": '# Demo\n\n```python\nprint("a → b")\n```\n\n```result\na → b\n```\n'})
+
+    result = repo.run("test_readme_validation", env={"PYTHONUTF8": "0"})
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_readme_without_examples_passes(subject: Callable[..., Subject]) -> None:
+    """Without a skip, which a no-skip gate would fail."""
+    result = subject({"README.md": "# Demo\n\nProse only.\n"}).run("test_readme_validation")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "4 passed" in result.stdout, result.stdout
+    assert "skipped" not in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("files", "said"),
+    [
+        ({"README.md": "   \n\n"}, "README.md is empty"),
+        ({"other.md": "# Not the readme\n"}, "README.md not found at project root"),
+    ],
+)
+def test_a_readme_that_says_nothing_is_reported(
+    subject: Callable[..., Subject], files: dict[str, str], said: str
+) -> None:
+    """Empty or missing."""
+    result = subject(files).run("test_readme")
+
+    assert result.returncode != 0
+    assert said in result.stdout, result.stdout
+
+
+class TestShell:
+    """``bash -n`` on every shell fence."""
+
+    def test_a_syntax_error_beside_a_printed_marker_is_reported(self, subject: Callable[..., Subject]) -> None:
+        """Printing a tree's character does not make the fence a tree (#167)."""
         if not bash_usable():
             pytest.skip("no working `bash -n` on this platform")
 
-        readme = """
-        # Demo
-
-        Intentionally excluded, and not valid shell:
-
-        ```bash +RHIZA_SKIP
-        if then fi done esac
-        ```
-
-        A directory tree, which is not shell:
-
-        ```bash
-        src/
-        ├── demo
-        │   └── inner
-        └── other
-        ```
-
-        Only commentary, so there is nothing to parse:
-
-        ```bash
-        # install the project
-        # then run the tests
-        ```
-
-        And one fence that is real shell:
-
-        ```bash
-        make install
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "3 passed" in result.stdout, result.stdout
-
-    def test_an_empty_readme_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """A file that exists but says nothing fails the readability assertion."""
-        repo = subject({"README.md": "   \n\n"}, tag="v1.2.3")
-
-        result = repo.run("test_readme")
+        result = subject({"README.md": '# Demo\n\n```bash\necho "│"\nif then fi\n```\n'}).run("test_readme")
 
         assert result.returncode != 0
-        assert "README.md is empty" in result.stdout, result.stdout
+        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
 
-    def test_a_missing_readme_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """No README at all: the existence assertion fires before anything is parsed."""
-        repo = subject({"other.md": "# Not the readme\n"}, tag="v1.2.3")
+    def test_without_bash_the_check_skips_and_says_so(self, subject: Callable[..., Subject], tmp_path: Path) -> None:
+        """Rather than finding errors that are not there (#45). An empty PATH works on every platform."""
+        repo = subject({"README.md": "# Demo\n\n```bash\nmake install\n```\n"})
 
-        result = repo.run("test_readme")
-
-        assert result.returncode != 0
-        assert "README.md not found at project root" in result.stdout, result.stdout
-
-    def test_a_platform_without_bash_skips_rather_than_inventing_errors(
-        self, subject: Callable[..., Subject], tmp_path: Path
-    ) -> None:
-        """With no usable bash, the fence check skips and says so (#45).
-
-        One of the three silent-skip paths #45 was filed for: it was the only uncovered
-        line in this module, and an untested skip is the failure mode this package fights
-        hardest — a skip reads as a pass (#34).
-
-        Driven by emptying the child's PATH, which is deterministic on every platform this
-        is tested on: with nothing to resolve, `bash` raises OSError and the probe answers
-        False. On Windows `CreateProcess` can still reach System32's WSL launcher, but that
-        stub exits non-zero having written nothing, so the probe answers False there too —
-        both roads lead to the skip, which is why this is asserted rather than guarded.
-        Only a runner with a working WSL distribution would take the other branch, and the
-        images this is tested on have none.
-        """
-        empty = tmp_path / "no-tools"
-        empty.mkdir()
-        repo = subject({"README.md": "# Demo\n\n```bash\nmake install\n```\n"}, tag="v1.2.3")
-
-        result = repo.run("test_readme", env={"PATH": str(empty)})
+        result = repo.run("test_readme", env={"PATH": str(tmp_path)})
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert "no working `bash -n` on this platform" in result.stdout, result.stdout
@@ -131,11 +178,7 @@ class TestBashFenceExclusions:
     def test_the_bash_beside_git_is_used_when_only_git_is_on_the_path(
         self, subject: Callable[..., Subject], tmp_path: Path
     ) -> None:
-        """The PATH a default Git for Windows installation leaves behind (#218).
-
-        On Windows this is the installed Git. Elsewhere its folders are recreated around the
-        system's bash, so the same command line is covered there.
-        """
+        """As Git for Windows leaves it (#218). Elsewhere its folders are recreated around the system's bash."""
         if sys.platform == "win32":
             found = shutil.which("git")
             assert found is not None
@@ -149,7 +192,7 @@ class TestBashFenceExclusions:
             (installed / "bin").mkdir()
             (installed / "cmd" / "git").symlink_to(sys.executable)
             (installed / "bin" / "bash.exe").symlink_to(bash)
-        repo = subject({"README.md": "# Demo\n\n```bash\nif true; then\n```\n"}, tag="v1.2.3")
+        repo = subject({"README.md": "# Demo\n\n```bash\nif true; then\n```\n"})
 
         result = repo.run("test_readme", args=("--rhiza-strict",), env={"PATH": str(installed / "cmd")})
 
@@ -159,637 +202,80 @@ class TestBashFenceExclusions:
         assert "saying nothing" not in result.stdout, "bash gave a reason, and it was left out"
 
 
-class TestFenceSpellings:
-    """However a fence is written, a broken example in it is reported (#194)."""
+class TestPython:
+    """``pycon`` fences run as one doctest, and ``python`` fences as one script."""
 
     @pytest.mark.parametrize(
-        ("fence", "expected"),
+        ("fences", "said"),
         [
-            ("``` pycon\n>>> 1 + 1\n3\n```\n", "README pycon fences failed as a doctest"),
-            ("``` python\nraise SystemExit(3)\n```\n", "README code exited with 3"),
+            ("~~~ pycon\n>>> 1 + 1\n3\n~~~\n", "README pycon fences failed as a doctest"),
             ("```pycon\n1 + 1\n3\n```\n", "pycon fence 0 (README.md line 4): no line starts with `>>>`"),
-        ],
-        ids=["pycon-space", "python-space", "pycon-without-examples"],
-    )
-    def test_a_wrong_python_example_is_reported(
-        self, subject: Callable[..., Subject], fence: str, expected: str
-    ) -> None:
-        """A transcript without a prompt passed as well, having run nothing."""
-        repo = subject({"README.md": f"# Demo\n\n{fence}"}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert expected in result.stdout, result.stdout
-
-    def test_a_skipped_result_fence_is_left_out(self, subject: Callable[..., Subject]) -> None:
-        """The output of a skipped script is skipped along with it."""
-        readme = "# Demo\n\n```python +RHIZA_SKIP\nprint(1)\n```\n\n```result +RHIZA_SKIP\n1\n```\n"
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-
-
-class TestFencesInContext:
-    """What surrounds a fence decides whether it is one, and where it ends (#202)."""
-
-    @pytest.mark.parametrize(
-        "readme",
-        [
-            "- ```bash\n  ls\n\nProse with an (odd paren.\n",
-            "- item\n\n  ```python\n  if True:\n      x = 1\n  ```\n",
-            "Shown as text:\n\n    ```bash\n    if then (\n    ```\n",
-            "<!--\n```bash\nif then (\n```\n-->\n",
-        ],
-        ids=["left-open-in-a-list", "python-in-a-list", "code-block", "comment"],
-    )
-    def test_a_valid_readme_passes(self, subject: Callable[..., Subject], readme: str) -> None:
-        """Each of these is fine as Markdown shows it, and was reported as broken."""
-        repo = subject({"README.md": f"# Demo\n\n{readme}"}, tag="v1.2.3")
-
-        for check in ("test_readme", "test_readme_validation"):
-            result = repo.run(check)
-            assert result.returncode == 0, result.stdout + result.stderr
-
-
-class TestTildeFences:
-    """A fence written with ``~~~`` is held to what its backtick form is (#182)."""
-
-    @pytest.mark.parametrize(
-        ("fences", "expected"),
-        [
-            ("~~~pycon\n>>> 1 + 1\n3\n~~~\n", "README pycon fences failed as a doctest"),
-            ("~~~python\nraise SystemExit(3)\n~~~\n", "README code exited with 3"),
+            ("```pycon\n>>> def broken(:\n```\n", "README.md line 4 (pycon example) has syntax error"),
+            ("``` python\nraise SystemExit(3)\n```\n", "README code exited with 3"),
             ("~~~python\nx = (\n~~~\n", "Code block 0 has syntax error"),
             ("~~~python\nprint(1)\n~~~\n\n~~~result\n2\n~~~\n", "README output does not match"),
         ],
-        ids=["pycon", "python-exit", "python-syntax", "result"],
+        ids=["pycon-output", "pycon-no-prompt", "pycon-syntax", "python-exit", "python-syntax", "python-output"],
     )
-    def test_a_wrong_python_example_is_reported(
-        self, subject: Callable[..., Subject], fences: str, expected: str
-    ) -> None:
-        """The Python half had the same gap, in every label it reads."""
-        repo = subject({"README.md": f"# Demo\n\n{fences}"}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert expected in result.stdout, result.stdout
-
-    def test_correct_and_skipped_fences_pass(self, subject: Callable[..., Subject]) -> None:
-        """The two forms mix in one document, and the skip flag works on both."""
-        readme = """
-        # Demo
-
-        ~~~bash
-        make install
-        ~~~
-
-        ~~~sh +RHIZA_SKIP
-        if then (
-        ~~~
-
-        ~~~pycon
-        >>> x = 2
-        ~~~
-
-        ```pycon
-        >>> x
-        2
-        ```
-
-        ~~~pycon +RHIZA_SKIP
-        >>> boom()
-        ~~~
-
-        ~~~python
-        print("hi")
-        ~~~
-
-        ```result
-        hi
-        ```
-
-        ~~~python +RHIZA_SKIP
-        raise SystemExit(3)
-        ~~~
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme", "test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "7 passed" in result.stdout, result.stdout
-
-
-class TestBoxDrawingInCommands:
-    """A command may print a tree marker; that does not make its fence a tree (#167)."""
-
-    def test_a_syntax_error_beside_a_printed_marker_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """The reported case: this fence passed, even under strict mode, without being parsed."""
-        if not bash_usable():
-            pytest.skip("no working `bash -n` on this platform")
-        repo = subject({"README.md": '# Demo\n\n```bash\necho "│"\nif then fi\n```\n'}, tag="v1.2.3")
-
-        result = repo.run("test_readme")
-
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
-
-
-class TestPythonFenceExecution:
-    """The python half runs the fence and diffs it against the documented result."""
-
-    def test_a_fence_matching_its_result_block_passes(self, subject: Callable[..., Subject]) -> None:
-        """The reference case, including a skipped fence that would raise if executed."""
-        readme = """
-        # Demo
-
-        ```python +RHIZA_SKIP
-        raise RuntimeError("this fence must never run")
-        ```
-
-        ```python
-        print("hello from the readme")
-        ```
-
-        ```result
-        hello from the readme
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-
-    def test_output_disagreeing_with_the_result_block_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """A documented result that the code no longer produces is the defect this catches."""
-        readme = """
-        # Demo
-
-        ```python
-        print("what the code does")
-        ```
-
-        ```result
-        what the readme claims
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
+    def test_a_wrong_example_is_reported(self, subject: Callable[..., Subject], fences: str, said: str) -> None:
+        """However its fence is written (#182, #194)."""
+        result = subject({"README.md": f"# Demo\n\n{fences}"}).run("test_readme_validation")
 
         assert result.returncode != 0
-        assert "1 failed" in result.stdout, result.stdout
-
-    def test_a_fence_that_raises_is_reported_with_its_stderr(self, subject: Callable[..., Subject]) -> None:
-        """The exit status is checked before the diff, so the error is what gets reported."""
-        readme = """
-        # Demo
-
-        ```python
-        raise SystemExit("the example is broken")
-        ```
-
-        ```result
-        nothing
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode != 0
-        assert "README code exited with" in result.stdout, result.stdout
-
-    def test_a_fence_that_does_not_compile_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """Syntax is checked separately, so a fence nobody can run is still named."""
-        readme = """
-        # Demo
-
-        ```python
-        def broken(:
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode != 0
-        assert "has syntax error" in result.stdout, result.stdout
-
-    def test_the_mismatch_message_explains_the_merge_and_shows_a_diff(self, subject: Callable[..., Subject]) -> None:
-        """A drifted result is reported with enough detail to find the fence (#46).
-
-        The assertion that catches this used to carry no message, which mattered because
-        of how the check works: all python fences run as *one* script and all ``result``
-        fences are compared as *one* string, so pytest's own output was two opaque blobs.
-        Two fences here, and the second one drifts, so the message has to do the
-        attribution the reader cannot do by eye.
-
-        ``--tb=long`` overrides the harness default of ``--tb=line``, which shows only the
-        first line of a failure and would hide the very thing under test.
-        """
-        readme = """
-        # Demo
-
-        ```python
-        print("first")
-        ```
-
-        ```result
-        first
-        ```
-
-        ```python
-        print("second")
-        ```
-
-        ```result
-        SECOND
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation", args=("--tb=long",))
-
-        assert result.returncode != 0
-        assert "2 python fence(s)" in result.stdout, result.stdout
-        assert "2 ```result``` fence(s)" in result.stdout, result.stdout
-        # The diff names both sides, so the reader sees which is the documentation.
-        assert "-SECOND" in result.stdout, result.stdout
-        assert "+second" in result.stdout, result.stdout
-
-    def test_a_fence_that_never_terminates_is_killed_rather_than_hanging(self, subject: Callable[..., Subject]) -> None:
-        """A blocking example fails the gate instead of stopping it (#44).
-
-        Before the fix this test could not have been written: the call had no timeout, so
-        the check would have waited on ``time.sleep`` forever and taken the CI job with it.
-        The budget is shortened through the environment so the test costs two seconds
-        rather than the default two minutes — which is what that override is for.
-        """
-        readme = """
-        # Demo
-
-        ```python
-        import time
-
-        time.sleep(60)
-        print("never reached")
-        ```
-
-        ```result
-        never reached
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation", env={"RHIZA_EXECUTE_TIMEOUT": "2"})
-
-        assert result.returncode != 0
-        assert "Killed after 2s" in result.stdout, result.stdout
-        # The message has to say what to do about it, not just that it happened.
-        assert "+RHIZA_SKIP" in result.stdout, result.stdout
-
-    def test_a_skipped_python_fence_need_not_be_valid(self, subject: Callable[..., Subject]) -> None:
-        """``+RHIZA_SKIP`` is for exactly the fence that is a sketch rather than code (#225)."""
-        repo = subject({"README.md": "# Demo\n\n```python +RHIZA_SKIP\ndef sketch(...:\n```\n"}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-
-    def test_a_readme_with_no_python_fences_passes(self, subject: Callable[..., Subject]) -> None:
-        """Nothing to execute is not a defect; the empty code and result strings agree.
-
-        All four tests pass rather than skip — the pycon pair finds no fences either — and
-        that is the property ``rhiza-test``'s skip guard (#34) depends on.
-        """
-        repo = subject({"README.md": "# Demo\n\nProse only.\n"}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-        assert "skipped" not in result.stdout, result.stdout
-
-
-class TestPyconFenceExecution:
-    """The convention: every ``pycon`` fence runs as one doctest, in a child interpreter."""
-
-    def test_a_transcript_that_holds_passes(self, subject: Callable[..., Subject]) -> None:
-        """The reference case: a statement, its inline output, and a multi-line block."""
-        readme = """
-        # Demo
-
-        ```pycon
-        >>> 1 + 1
-        2
-        >>> for word in ["a", "b"]:
-        ...     print(word)
-        a
-        b
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-
-    def test_wrong_expected_output_is_reported_with_doctests_own_report(self, subject: Callable[..., Subject]) -> None:
-        """A drifted transcript fails, and the message is doctest's report of it.
-
-        What the reader needs is which example, where, and expected against actual — all of
-        which doctest already says, so the check shows its report rather than paraphrasing
-        it. The line number is asserted as a *README* line: the fence body starts on line 4
-        and the drifted example is its second, so line 5 is the one to open. ``--tb=long``
-        because the harness default shows only a failure's first line.
-        """
-        readme = """
-        # Demo
-
-        ```pycon
-        >>> x = 2
-        >>> x * 21
-        41
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation", args=("--tb=long",))
-
-        assert result.returncode != 0
-        assert "1 failed" in result.stdout, result.stdout
-        assert "README pycon fences failed as a doctest" in result.stdout, result.stdout
-        assert 'File "README.md", line 5' in result.stdout, result.stdout
-        assert "x * 21" in result.stdout, result.stdout
-        assert "Expected:" in result.stdout, result.stdout
-        assert "41" in result.stdout, result.stdout
-        assert "Got:" in result.stdout, result.stdout
-        assert "42" in result.stdout, result.stdout
-
-    def test_a_skipped_fence_is_never_run_or_parsed(self, subject: Callable[..., Subject]) -> None:
-        """``+RHIZA_SKIP`` works as for every other fence — the body could not even parse."""
-        readme = """
-        # Demo
-
-        ```pycon +RHIZA_SKIP
-        >>>raise RuntimeError("this fence must never run")
-        ```
-
-        ```pycon
-        >>> print("ran")
-        ran
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-
-    def test_ellipsis_is_enabled(self, subject: Callable[..., Subject]) -> None:
-        """``...`` in expected output matches anything, with no per-example directive.
-
-        The case it exists for: an address, a timestamp or a path that differs on every run
-        and is not what the example is documenting.
-        """
-        readme = """
-        # Demo
-
-        ```pycon
-        >>> object()
-        <object object at 0x...>
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-
-    def test_fences_share_one_namespace_and_run_as_main(self, subject: Callable[..., Subject]) -> None:
-        """A name bound in one fence is visible in the next, as it was in the joined script.
-
-        Prose between the fences, and a skipped fence in the middle, must not break the
-        chain. ``__name__`` is checked too, since the legacy script ran as ``__main__`` and
-        an example guarded on it would silently stop printing if that changed.
-        """
-        readme = """
-        # Demo
-
-        ```pycon
-        >>> import math
-        >>> radius = 2
-        ```
-
-        Some prose in between.
-
-        ```pycon +RHIZA_SKIP
-        >>> radius = "not a number"
-        ```
-
-        ```pycon
-        >>> round(math.pi * radius**2, 2)
-        12.57
-        >>> __name__
-        '__main__'
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-
-    def test_examples_run_in_the_repository_root(self, subject: Callable[..., Subject]) -> None:
-        """The child's working directory is the subject, so a README may read its own files."""
-        readme = """
-        # Demo
-
-        ```pycon
-        >>> from pathlib import Path
-        >>> Path("data.txt").read_text().strip()
-        'from the repository'
-        ```
-        """
-        repo = subject({"README.md": readme, "data.txt": "from the repository\n"}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-
-    def test_a_malformed_prompt_is_reported_with_its_readme_line(self, subject: Callable[..., Subject]) -> None:
-        """Doctest refusing the transcript is named by fence and README line.
-
-        Both pycon tests fail: the parse check with the located message, and the run,
-        whose child dies on the same parse before it can report — which is why the run
-        falls back to showing stderr rather than an empty report.
-        """
-        readme = """
-        # Demo
-
-        ```pycon
-        >>> 1
-        1
-        >>>2
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation", args=("--tb=long",))
-
-        assert result.returncode != 0
-        assert "2 failed" in result.stdout, result.stdout
-        assert "not a valid doctest transcript: pycon fence 0 (README.md line 6)" in result.stdout, result.stdout
-        assert "lacks blank after >>>" in result.stdout, result.stdout
+        assert said in result.stdout, result.stdout
 
     @pytest.mark.parametrize(
-        ("example", "evidence"),
+        ("body", "failed", "said"),
         [
-            (">>> 1 + 1\n3", "Expected:"),
-            (">>> import os\n>>> _ = os.write(2, b'gone' + b' early'); os._exit(3)", "gone early"),
+            (
+                ">>> x = 2\n>>> x * 21\n41",
+                1,
+                ['File "README.md", line 5, in README.md', "x * 21", "Expected:", "41", "Got:", "42"],
+            ),
+            # Without a report, the error of the run that died (#216).
+            (">>> import os\n>>> _ = os.write(2, b'gone' + b' early'); os._exit(3)", 1, ["gone early"]),
+            (">>> 1\n1\n>>>2", 2, []),
         ],
-        ids=["doctest-reports", "runner-dies"],
+        ids=["doctest-reports", "runner-dies", "malformed-prompt"],
     )
-    def test_the_failure_shows_whatever_the_runner_left(
-        self, subject: Callable[..., Subject], example: str, evidence: str
+    def test_the_failure_says_what_is_wrong(
+        self, subject: Callable[..., Subject], body: str, failed: int, said: list[str]
     ) -> None:
-        """Doctest's report if there is one, and otherwise the error of a run that died (#216)."""
-        repo = subject({"README.md": f"# Demo\n\n```pycon\n{example}\n```\n"}, tag="v1.2.3")
+        """Each as a line of its own, since pytest also prints the child process's repr."""
+        repo = subject({"README.md": f"# Demo\n\n```pycon\n{body}\n```\n"})
 
         result = repo.run("test_readme_validation", args=("--tb=long",))
 
-        assert result.returncode != 0
-        # As a line of its own: pytest also prints the child process's repr, which holds both
-        # streams whichever one the message shows.
+        assert f"{failed} failed" in result.stdout, result.stdout
         shown = [line.removeprefix("E").strip() for line in result.stdout.splitlines()]
-        assert evidence in shown, result.stdout
+        assert set(said) <= set(shown), result.stdout
+        located = "not a valid doctest transcript: pycon fence 0 (README.md line 6)"
+        assert (located in result.stdout) is (failed == 2), result.stdout
 
-    def test_an_example_that_does_not_compile_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """A well-formed prompt holding invalid Python is a syntax error, named by line."""
-        readme = """
-        # Demo
+    def test_a_script_with_the_wrong_output_is_shown_as_a_diff(self, subject: Callable[..., Subject]) -> None:
+        """All fences run as one script, so the diff is what finds the wrong one (#46)."""
+        pairs = "".join(
+            f'```python\nprint("{word}")\n```\n\n```result\n{shown}\n```\n\n'
+            for word, shown in [("first", "first"), ("second", "SECOND")]
+        )
+        repo = subject({"README.md": f"# Demo\n\n```pycon\n>>> 6 * 7\n42\n```\n\n{pairs}"})
 
-        ```pycon
-        >>> def broken(:
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
+        result = repo.run("test_readme_validation", args=("--tb=long",))
 
-        result = repo.run("test_readme_validation")
+        assert "1 failed, 3 passed" in result.stdout, result.stdout
+        for said in ("2 python fence(s)", "2 ```result``` fence(s)", "-SECOND", "+second"):
+            assert said in result.stdout, result.stdout
 
-        assert result.returncode != 0
-        assert "README.md line 4 (pycon example) has syntax error" in result.stdout, result.stdout
-
-    def test_a_transcript_that_never_terminates_is_killed(self, subject: Callable[..., Subject]) -> None:
-        """The pycon run shares the execute budget (#44), and says how to get out of it."""
-        readme = """
-        # Demo
-
-        ```pycon
-        >>> import time
-        >>> time.sleep(60)
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
+    @pytest.mark.parametrize(
+        ("label", "body"),
+        [("python", "import time\n\ntime.sleep(60)"), ("pycon", ">>> import time\n>>> time.sleep(60)")],
+    )
+    def test_an_example_that_never_ends_is_killed(self, subject: Callable[..., Subject], label: str, body: str) -> None:
+        """And the message says how to leave it out (#44)."""
+        repo = subject({"README.md": f"# Demo\n\n```{label}\n{body}\n```\n"})
 
         result = repo.run("test_readme_validation", env={"RHIZA_EXECUTE_TIMEOUT": "2"})
 
         assert result.returncode != 0
         assert "Killed after 2s" in result.stdout, result.stdout
-        assert "```pycon +RHIZA_SKIP```" in result.stdout, result.stdout
-
-    def test_a_readme_with_both_shapes_has_both_checked(self, subject: Callable[..., Subject]) -> None:
-        """A half-migrated README keeps its legacy coverage while it gains the new one.
-
-        The legacy fence here is wrong, so a green run would mean the pycon check had
-        swallowed it; exactly one failure means each shape was judged by its own test.
-        """
-        readme = """
-        # Demo
-
-        ```pycon
-        >>> 6 * 7
-        42
-        ```
-
-        ```python
-        print("legacy")
-        ```
-
-        ```result
-        stale
-        ```
-        """
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation")
-
-        assert result.returncode != 0
-        assert "1 failed, 3 passed" in result.stdout, result.stdout
-        # The legacy check's own message, so the one failure is attributed to it.
-        assert "README output does not match its documented result" in result.stdout, result.stdout
-
-
-# A locale that cannot encode an arrow. On POSIX this forces ASCII; Windows ignores the
-# LC_ALL half and falls back to its own code page once UTF-8 mode is off, which is the
-# configuration #160 was filed for.
-LEGACY_LOCALE = {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
-
-
-class TestNonAsciiFences:
-    """A README is UTF-8, so its fences must survive a platform whose locale is not (#160)."""
-
-    def test_a_bash_fence_is_parsed(self, subject: Callable[..., Subject]) -> None:
-        """The reported crash: the fence is written to bash's stdin."""
-        repo = subject({"README.md": '# Demo\n\n```bash\necho "a → b"\n```\n'}, tag="v1.2.3")
-
-        result = repo.run("test_readme", env=LEGACY_LOCALE)
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "3 passed" in result.stdout, result.stdout
-
-    def test_a_pycon_fence_holds(self, subject: Callable[..., Subject]) -> None:
-        """Both the example and its expected output carry the character."""
-        repo = subject({"README.md": '# Demo\n\n```pycon\n>>> print("a → b")\na → b\n```\n'}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation", env=LEGACY_LOCALE)
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-
-    def test_a_python_fence_matches_its_result(self, subject: Callable[..., Subject]) -> None:
-        """The platform's own locale here, with UTF-8 mode off.
-
-        The fence travels as a command-line argument, which an ASCII locale cannot carry on
-        POSIX at all. Windows passes arguments as Unicode, so there this exercises the
-        output side against the real code page.
-        """
-        readme = '# Demo\n\n```python\nprint("a → b")\n```\n\n```result\na → b\n```\n'
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation", env={"PYTHONUTF8": "0"})
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-
-    def test_a_python_fence_may_print_what_the_locale_cannot(self, subject: Callable[..., Subject]) -> None:
-        """The same output side on POSIX, with the character escaped so the argument is ASCII."""
-        readme = '# Demo\n\n```python\nprint("a \\u2192 b")\n```\n\n```result\na → b\n```\n'
-        repo = subject({"README.md": readme}, tag="v1.2.3")
-
-        result = repo.run("test_readme_validation", env=LEGACY_LOCALE)
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
+        assert f"```{label} +RHIZA_SKIP```" in result.stdout, result.stdout

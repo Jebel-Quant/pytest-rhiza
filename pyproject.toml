@@ -125,11 +125,10 @@ import-layers = [
 ]
 # Each needs a program that not every machine has: a working `bash -n`, `ssh-keygen` or git.
 tests-may-skip = [
-    "tests/checks/test_check_readme.py::TestBashFenceExclusions::test_skipped_trees_and_comment_only_fences_are_all_excluded",
-    "tests/checks/test_check_readme.py::TestBashFenceExclusions::test_the_bash_beside_git_is_used_when_only_git_is_on_the_path",
-    "tests/checks/test_check_readme.py::TestBoxDrawingInCommands::test_a_syntax_error_beside_a_printed_marker_is_reported",
+    "tests/checks/test_check_readme.py::TestShell::test_the_bash_beside_git_is_used_when_only_git_is_on_the_path",
+    "tests/checks/test_check_readme.py::TestShell::test_a_syntax_error_beside_a_printed_marker_is_reported",
     "tests/package/test_release_state.py::TestSignedCommits::test_a_stall_is_found_whether_or_not_signatures_are_shown",
-    "tests/repo/test_version.py::test_the_committed_uv_lock_matches_the_committed_pyproject",
+    "tests/repo/test_version.py::_committed",
 ]
 
 # Without this the coverage number for this package is meaningless. The checks are
