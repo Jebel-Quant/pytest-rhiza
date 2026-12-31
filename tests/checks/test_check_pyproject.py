@@ -1,14 +1,7 @@
-"""Subject-repository tests for ``checks/test_pyproject.py``.
+"""Tests for ``checks/test_pyproject.py``.
 
-Every test here builds a throwaway repository, runs the installed check against it with
-the command line a consumer uses, and asserts what the check *said*. The pairing is
-deliberate and is what issue #10 asked for: a sound subject proves the check passes
-something legitimate, and a broken subject proves it would have caught the defect. A
-check that only ever meets a sound subject is indistinguishable from one that asserts
-nothing.
-
-The count assertions matter as much as the exit statuses: a check module whose collection silently produced nothing
-reports success, and "0 passed" is the shape that failure takes.
+A project may hold several defects at once: the number of failures is compared too, so one
+that is no longer found shows up, and so does one that is found twice.
 """
 
 from __future__ import annotations
@@ -19,12 +12,11 @@ from typing import TYPE_CHECKING
 import pytest
 from conftest import RHIZA_MANAGED
 
+from pytest_rhiza._versions import is_python_semver
+
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
 
-# A manifest that satisfies every assertion in the module. Deliberately spelled out in
-# full rather than built from the sound copy by mutation: the broken subjects below are
-# each one edit away from this, and that edit is the point of the test.
 SOUND_PYPROJECT = """
 [project]
 name = "demo"
@@ -49,523 +41,219 @@ commit = false
 tag = false
 """
 
-# Every test in the module, for the sound case. Asserted as a number so that a check
-# lost to a collection change shows up here rather than passing quietly.
 TOTAL_CHECKS = 28
+"""Every test in the module, so that one lost to a collection change shows up."""
 
-# How many of those are about a *written* version and therefore skip on a project that
-# derives it from the VCS: the semver shape, the three bump-config assertions, and the two
-# tag-agreement ones. Asserted as a number for the same reason as TOTAL_CHECKS, and
-# separately from it so that a new assertion taking the `static_version` fixture is visible
-# as a change to this line rather than absorbed into the total.
-DYNAMIC_VERSION_SKIPS = 6
+COMMITS_AND_TAGS = ("commit = false\ntag = false", "commit = true\ntag = true")
 
 
-class TestSoundSubject:
-    """A manifest carrying everything the check asks for passes all of it."""
-
-    def test_a_complete_manifest_passes_every_check(self, subject: Callable[..., Subject]) -> None:
-        """The reference case: nothing skipped, nothing failed."""
-        repo = subject({"pyproject.toml": SOUND_PYPROJECT, "README.md": "# Demo\n", **RHIZA_MANAGED}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert f"{TOTAL_CHECKS} passed" in result.stdout, result.stdout
+def edited(*edits: tuple[str, str]) -> dict[str, str]:
+    """Return the sound project with some of its lines replaced."""
+    manifest = SOUND_PYPROJECT
+    for old, new in edits:
+        assert old in manifest
+        manifest = manifest.replace(old, new, 1)
+    return {"pyproject.toml": manifest, **RHIZA_MANAGED}
 
 
-class TestMissingManifest:
-    """With no pyproject.toml the check reports its absence rather than skipping away."""
+def test_a_complete_manifest_passes_every_check(subject: Callable[..., Subject]) -> None:
+    """A config that cannot be parsed is not one that would win over it."""
+    repo = subject({**edited(), ".bumpversion.toml": "this is not = = toml\n"}, tag="v1.2.3")
 
-    def test_a_repository_without_a_manifest_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """The existence assertion fires, and the rest skip on the missing file."""
-        repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
+    result = repo.run("test_pyproject")
 
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "pyproject.toml not found at project root" in result.stdout, result.stdout
-
-    def test_a_manifest_without_a_project_table_fails_loudly(self, subject: Callable[..., Subject]) -> None:
-        """``[project]`` missing is a failure, not a skip — the fixture calls fail()."""
-        repo = subject({"pyproject.toml": '[tool.other]\nkey = "value"\n'}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "missing a [project] table" in result.stdout, result.stdout
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"{TOTAL_CHECKS} passed" in result.stdout, result.stdout
 
 
-class TestFieldsTheBackendSupplies:
-    """PEP 621 lets a manifest list a field in ``dynamic`` instead of writing it (#227)."""
+@pytest.mark.parametrize(
+    ("files", "said"),
+    [
+        ({"README.md": "# Demo\n"}, "pyproject.toml not found at project root"),
+        ({"pyproject.toml": '[tool.other]\nkey = "value"\n'}, "missing a [project] table"),
+    ],
+    ids=["no-manifest", "no-project-table"],
+)
+def test_nothing_to_read_is_a_failure(subject: Callable[..., Subject], files: dict[str, str], said: str) -> None:
+    """Not a skip."""
+    result = subject(files, tag="v1.2.3").run("test_pyproject")
 
-    # The lines of the sound manifest to drop, and how many tests of their values then skip.
-    WRITTEN = {
-        "description": ('description = "A demonstration project"\n', 1),
-        "readme": ('readme = "README.md"\n', 0),
-        "requires-python": ('requires-python = ">=3.11"\n', 1),
-        "license": ('license = "MIT"\n', 0),
-        "authors": ('authors = [{ name = "Demo Author" }]\n', 1),
-    }
+    assert result.returncode != 0
+    assert said in result.stdout, result.stdout
 
-    @pytest.mark.parametrize("field", WRITTEN)
-    def test_a_listed_field_counts_as_declared(self, subject: Callable[..., Subject], field: str) -> None:
-        """Flit does this for the description, which failed as missing."""
-        line, skips = self.WRITTEN[field]
-        manifest = SOUND_PYPROJECT.replace(line, f'dynamic = ["{field}"]\n')
-        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
 
-        result = repo.run("test_pyproject", args=("--rhiza-strict",))
+def test_everything_missing_is_reported(subject: Callable[..., Subject]) -> None:
+    """Listing another field as dynamic excuses nothing (#227), and classifiers are optional (#204)."""
+    manifest = '[project]\ndynamic = ["name", "keywords"]\n'
 
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert f"{TOTAL_CHECKS - skips} passed" in result.stdout, result.stdout
+    result = subject({"pyproject.toml": manifest}, tag="v1.2.3").run("test_pyproject")
 
-    def test_urls_may_be_listed_too(self, subject: Callable[..., Subject]) -> None:
-        """The table is required as well, though not in the same list of fields."""
-        start, end = SOUND_PYPROJECT.index("[project.urls]"), SOUND_PYPROJECT.index("[dependency-groups]")
-        manifest = (SOUND_PYPROJECT[:start] + SOUND_PYPROJECT[end:]).replace(
-            "[project]\n", '[project]\ndynamic = ["urls"]\n'
-        )
-        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-
-    @pytest.mark.parametrize("field", WRITTEN)
-    def test_a_field_neither_written_nor_listed_still_fails(self, subject: Callable[..., Subject], field: str) -> None:
-        """Listing another field excuses nothing."""
-        manifest = SOUND_PYPROJECT.replace(self.WRITTEN[field][0], 'dynamic = ["keywords"]\n')
-        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
+    assert result.returncode != 0
+    for field in ("name", "description", "readme", "requires-python", "license", "authors"):
         assert f"missing required field '{field}'" in result.stdout, result.stdout
-        # The test of its value fails as well, for a field that has one.
-        assert f"{1 + self.WRITTEN[field][1]} failed" in result.stdout, result.stdout
-
-    def test_the_name_has_to_be_written(self, subject: Callable[..., Subject]) -> None:
-        """The standard does not allow a dynamic name."""
-        manifest = SOUND_PYPROJECT.replace('name = "demo"\n', 'dynamic = ["name"]\n', 1)
-        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "missing required field 'name'" in result.stdout, result.stdout
+    for said in (
+        "[project] declares no version",
+        "missing a [project.urls] table",
+        "missing a [dependency-groups] table",
+    ):
+        assert said in result.stdout, result.stdout
+    assert "13 failed" in result.stdout, result.stdout
 
 
-class TestRequiredFields:
-    """The field assertions have to fail on a manifest that omits them."""
+def test_a_missing_bumpversion_config_is_reported(subject: Callable[..., Subject]) -> None:
+    """With the files that are searched, and a hint on one that never is (rhiza#1453)."""
+    files = edited(("[tool.bumpversion]", "[tool.other]"))
 
-    def test_a_manifest_missing_required_fields_reports_each_one(self, subject: Callable[..., Subject]) -> None:
-        """One failure per absent field, so the report names all of them at once."""
-        repo = subject({"pyproject.toml": '[project]\nname = "demo"\n'}, tag="v1.2.3")
+    result = subject({**files, ".rhiza/.cfg.toml": "[tool.bumpversion]\n"}, tag="v1.2.3").run("test_pyproject")
 
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        for field in ("description", "readme", "requires-python", "license", "authors"):
-            assert f"missing required field '{field}'" in result.stdout, result.stdout
-        # `version` is not in that list, because it is required *either* way. It is
-        # reported by its own assertion, in the words a reader can act on -- write one, or
-        # derive it.
-        assert "[project] declares no version" in result.stdout, result.stdout
-
-    def test_a_non_semver_version_is_rejected(self, subject: Callable[..., Subject]) -> None:
-        """``1.2`` is not MAJOR.MINOR.PATCH, whatever pip makes of it."""
-        repo = subject({"pyproject.toml": SOUND_PYPROJECT.replace('version = "1.2.3"', 'version = "1.2"')})
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "does not follow semver" in result.stdout, result.stdout
-
-    def test_blank_strings_do_not_count_as_present(self, subject: Callable[..., Subject]) -> None:
-        """A key whose value is whitespace is the same defect as a missing key."""
-        manifest = (
-            SOUND_PYPROJECT.replace('name = "demo"', 'name = "   "')
-            .replace('description = "A demonstration project"', 'description = "  "')
-            .replace('requires-python = ">=3.11"', 'requires-python = " "')
-            .replace('authors = [{ name = "Demo Author" }]', 'authors = [{ email = "nobody@example.com" }]')
-        )
-        repo = subject({"pyproject.toml": manifest})
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "must be a non-empty string" in result.stdout, result.stdout
-        assert "must have a non-empty 'name'" in result.stdout, result.stdout
+    assert result.returncode != 0
+    assert "no bumpversion config was found" in result.stdout, result.stdout
+    assert ".bumpversion.toml, .bumpversion.cfg, setup.cfg, pyproject.toml" in result.stdout, result.stdout
+    assert "A leftover .rhiza/.cfg.toml is present" in result.stdout, result.stdout
 
 
-class TestAbsentTables:
-    """What a manifest leaves out is a failure when it is required and a skip when not."""
-
-    def test_absent_tables_are_reported_once(self, subject: Callable[..., Subject]) -> None:
-        """A missing required table is one failure, and the tests of its content skip.
-
-        The asymmetry is the check's design, not an accident: ``[project.urls]`` being
-        absent is reported by ``test_urls_table_present`` while the two entry assertions
-        skip, because "no table" and "table without Homepage" are different defects.
-        """
-        manifest = """
-        [project]
-        name = "demo"
-        version = "1.2.3"
-        description = "A demonstration project"
-        readme = "README.md"
-        requires-python = ">=3.11"
-        license = "MIT"
-        authors = [{ name = "Demo Author" }]
-
-        [tool.bumpversion]
-        commit = false
-        tag = false
-        """
-        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "missing a [project.urls] table" in result.stdout, result.stdout
-        assert "missing a [dependency-groups] table" in result.stdout, result.stdout
-        assert "2 failed" in result.stdout, result.stdout
-        # Homepage + Repository, the Python classifier, and pytest in the test group.
-        # Classifiers are optional, so nothing fails for them (#204).
-        assert "4 skipped" in result.stdout, result.stdout
-
-    def test_empty_url_entries_are_rejected(self, subject: Callable[..., Subject]) -> None:
-        """A present-but-blank Homepage is worse than an absent one — it looks configured."""
-        manifest = SOUND_PYPROJECT.replace('Homepage = "https://example.com/demo"', 'Homepage = "  "')
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "'Homepage' must be non-empty" in result.stdout, result.stdout
-
-    def test_a_deprecated_license_classifier_is_rejected(self, subject: Callable[..., Subject]) -> None:
-        """PyPI deprecated the trove classifiers in favour of the SPDX expression."""
-        manifest = SOUND_PYPROJECT.replace(
-            'classifiers = ["Programming Language :: Python :: 3.11"]',
-            'classifiers = ["Programming Language :: Python :: 3.11", "License :: OSI Approved :: MIT License"]',
-        )
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "must not include any deprecated 'License :: ' entry" in result.stdout, result.stdout
-
-    @pytest.mark.parametrize(
-        ("groups", "expected"),
-        [
-            ('base = ["pytest>=8"]\ntest = [{include-group = "base"}]', None),
-            ('a = ["pytest"]\nb = [{include-group = "a"}]\ntest = ["ruff", {include-group = "b"}]', None),
-            ('Base_Deps = ["pytest"]\ntest = [{include-group = "base-deps"}]', None),
-            ('base = ["ruff"]\ntest = [{include-group = "base"}]', "must list pytest as a dependency"),
-            ('test = ["pytest", {include-group = "gone"}]', "'gone' is included but not declared"),
-            (
-                'a = [{include-group = "test"}]\ntest = ["pytest", {include-group = "a"}]',
-                "test -> a -> test is a cycle",
-            ),
-            ('test = "pytest"', "'test' is not a list"),
-            ('test = [{other = "ruff"}]', "must list pytest as a dependency"),
-        ],
-        ids=["direct", "nested", "normalised-name", "no-pytest", "unknown", "cycle", "not-a-list", "unknown-table"],
+def test_every_wrong_value_is_reported(subject: Callable[..., Subject]) -> None:
+    """A blank value looks configured, which is worse than none."""
+    files = edited(
+        ('name = "demo"', 'name = "   "'),
+        ('version = "1.2.3"', 'version = "1.1.0"'),
+        ("A demonstration project", "  "),
+        (">=3.11", " "),
+        ('{ name = "Demo Author" }', '{ email = "nobody@example.com" }'),
+        (' :: 3.11"]', ' :: 3.11", "License :: OSI Approved :: MIT License"]'),
+        ('Homepage = "https://example.com/demo"', 'Homepage = "  "'),
+        ("pytest>=8.1", "coverage"),
+        ("allow_dirty = false", 'current_version = "1.0.0"'),
+        COMMITS_AND_TAGS,
     )
-    def test_included_groups_are_followed(
-        self, subject: Callable[..., Subject], groups: str, expected: str | None
-    ) -> None:
-        """PEP 735 lets a group include another, which read as a group without pytest (#197)."""
-        manifest = f'[project]\nname = "demo"\nversion = "1.2.3"\n\n[dependency-groups]\n{groups}\n'
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject", args=("-k", "test_group_includes_pytest"))
 
-        if expected is None:
-            assert result.returncode == 0, result.stdout + result.stderr
-            assert "1 passed" in result.stdout, result.stdout
-        else:
-            assert result.returncode != 0, result.stdout + result.stderr
-            assert expected in result.stdout, result.stdout
-
-    def test_a_test_group_without_pytest_is_rejected(self, subject: Callable[..., Subject]) -> None:
-        """``make test`` has to find pytest somewhere, which is the group's only job."""
-        manifest = SOUND_PYPROJECT.replace('test = ["pytest>=8.1"]', 'test = ["coverage"]')
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "must list pytest as a dependency" in result.stdout, result.stdout
-
-
-class TestBumpversionDiscovery:
-    """The #1453 family: bump-my-version must find the right config, not fall back."""
-
-    def test_no_config_anywhere_is_reported_with_the_search_list(self, subject: Callable[..., Subject]) -> None:
-        """The failure has to name the four filenames, since that list *is* the rule."""
-        manifest = SOUND_PYPROJECT.replace("[tool.bumpversion]\nallow_dirty = false\ncommit = false\ntag = false\n", "")
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "no bumpversion config was found" in result.stdout, result.stdout
-        assert ".bumpversion.toml, .bumpversion.cfg, setup.cfg, pyproject.toml" in result.stdout, result.stdout
-
-    def test_a_leftover_cfg_toml_earns_the_extra_hint(self, subject: Callable[..., Subject]) -> None:
-        """``.rhiza/.cfg.toml`` predates the fix and is never discovered; say so."""
-        manifest = SOUND_PYPROJECT.replace("[tool.bumpversion]\nallow_dirty = false\ncommit = false\ntag = false\n", "")
-        repo = subject(
-            {"pyproject.toml": manifest, ".rhiza/.cfg.toml": '[tool.bumpversion]\ncurrent_version = "1.2.3"\n'},
-            tag="v1.2.3",
-        )
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "A leftover .rhiza/.cfg.toml is present" in result.stdout, result.stdout
-
-    def test_a_toml_config_shadowing_pyproject_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """``.bumpversion.toml`` is searched first, which detaches the bump from the manifest."""
-        repo = subject(
-            {"pyproject.toml": SOUND_PYPROJECT, ".bumpversion.toml": "[tool.bumpversion]\ncommit = false\n"},
-            tag="v1.2.3",
-        )
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "is searched before pyproject.toml" in result.stdout, result.stdout
-
-    def test_an_ini_config_shadowing_pyproject_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """The ``.cfg`` form is detected by text, since it is INI rather than TOML."""
-        repo = subject(
-            {"pyproject.toml": SOUND_PYPROJECT, ".bumpversion.cfg": "[bumpversion]\ncurrent_version = 1.2.3\n"},
-            tag="v1.2.3",
-        )
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "'.bumpversion.cfg'" in result.stdout, result.stdout
-
-    def test_an_unparseable_config_counts_as_absent(self, subject: Callable[..., Subject]) -> None:
-        """Malformed TOML is not a shadowing config, so the sound manifest still wins.
-
-        The alternative reading — treating a file that cannot be parsed as present —
-        would report the *wrong* defect: the repo's problem is the broken file, and the
-        bumpversion table in pyproject.toml is genuinely still the one that runs.
-        """
-        repo = subject(
-            {"pyproject.toml": SOUND_PYPROJECT, ".bumpversion.toml": "this is not = = toml\n", **RHIZA_MANAGED},
-            tag="v1.2.3",
-        )
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert f"{TOTAL_CHECKS} passed" in result.stdout, result.stdout
-
-    def test_a_stale_current_version_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """``current_version`` duplicates ``[project].version`` and then drifts from it."""
-        manifest = SOUND_PYPROJECT.replace(
-            "[tool.bumpversion]\nallow_dirty = false",
-            '[tool.bumpversion]\ncurrent_version = "1.0.0"\nallow_dirty = false',
-        )
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "bumping from the stale value cannot match" in result.stdout, result.stdout
-
-    def test_committing_and_tagging_from_the_bump_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """``/rhiza:release`` owns both, so a config doing them adds a duplicate tag."""
-        manifest = SOUND_PYPROJECT.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "must be false: the release flow commits and tags" in result.stdout, result.stdout
-
-    def test_committing_and_tagging_is_fine_without_the_rhiza_release_flow(
-        self, subject: Callable[..., Subject]
-    ) -> None:
-        """Outside rhiza, bump-my-version's own default — commit and tag — is legitimate (#144).
-
-        A *not applicable* skip, so it stays green under ``--rhiza-strict`` too.
-        """
-        manifest = SOUND_PYPROJECT.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject", args=("--rhiza-strict",), env={"RHIZA_RELEASE_FLOW": ""})
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "the rhiza release workflow is not declared" in result.stdout, result.stdout
-
-    def test_the_variable_declares_the_rhiza_release_flow(self, subject: Callable[..., Subject]) -> None:
-        """``RHIZA_RELEASE_FLOW`` switches the rule on for a repo with no rhiza pointer."""
-        manifest = SOUND_PYPROJECT.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject", env={"RHIZA_RELEASE_FLOW": "yes"})
-
-        assert result.returncode != 0
-        assert "must be false: the release flow commits and tags" in result.stdout, result.stdout
-
-    def test_a_false_variable_does_not_declare_it(self, subject: Callable[..., Subject]) -> None:
-        """``0`` is off, the same as ``RHIZA_STRICT``: one parser for every switch."""
-        manifest = SOUND_PYPROJECT.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject", env={"RHIZA_RELEASE_FLOW": "0"})
-
-        assert result.returncode == 0, result.stdout + result.stderr
-
-    def test_a_dynamic_version_skips_the_bump_assertions(self, subject: Callable[..., Subject]) -> None:
-        """With no written version there is no location to bump, so there is nothing to assert.
-
-        The whole manifest passes now, where it used to fail on ``version`` being a
-        required field. The six assertions about a written version skip with a reason
-        rather than judging a string that does not exist.
-        """
-        manifest = SOUND_PYPROJECT.replace('version = "1.2.3"', 'dynamic = ["version"]')
-        repo = subject({"pyproject.toml": manifest, "README.md": "# Demo\n", **RHIZA_MANAGED}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "no written version to compare against git" in result.stdout, result.stdout
-        assert f"{TOTAL_CHECKS - DYNAMIC_VERSION_SKIPS} passed" in result.stdout, result.stdout
-        assert f"{DYNAMIC_VERSION_SKIPS} skipped" in result.stdout, result.stdout
-
-    def test_a_manifest_declaring_no_version_at_all_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """Neither written nor dynamic is the one case that must still fail.
-
-        The pair to the test above, and the reason ``_is_dynamic`` reads the
-        ``dynamic`` list rather than inferring from an absent ``version``: without this,
-        making the six assertions skip on a missing version would have excused a manifest
-        that simply forgot the field, and a wheel cannot be built from one.
-        """
-        manifest = SOUND_PYPROJECT.replace('version = "1.2.3"\n', "")
-        repo = subject({"pyproject.toml": manifest, "README.md": "# Demo\n"}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "[project] declares no version" in result.stdout, result.stdout
-
-    def test_declaring_a_version_both_ways_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """PEP 621 forbids it, and the failure mode is that the two disagree silently.
-
-        The backend supplies the dynamic one, so the written string becomes decoration
-        that a reader -- and bump-my-version -- still believes.
-        """
-        manifest = SOUND_PYPROJECT.replace('version = "1.2.3"', 'version = "1.2.3"\ndynamic = ["version"]')
-        repo = subject({"pyproject.toml": manifest, "README.md": "# Demo\n"}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "both writes `version` and lists it in `dynamic`" in result.stdout, result.stdout
-
-
-class TestTagAgreement:
-    """The manifest version must be the newest tag or ahead of it, never behind.
-
-    Equality was the rule until #62, and it made every release pull request
-    unmergeable — phase A of ``/rhiza:release`` bumps the manifest and leaves the tag
-    for the merged commit, so leading the tag is the normal state of a release in
-    flight. Both directions are pinned below.
-    """
-
-    def test_a_version_behind_the_tag_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """1.1.0 against v1.2.3 is drift: the next release would reuse a published number."""
-        manifest = SOUND_PYPROJECT.replace('version = "1.2.3"', 'version = "1.1.0"')
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode != 0
-        assert "is behind the newest git tag" in result.stdout, result.stdout
-
-    def test_a_version_ahead_of_the_tag_is_a_release_in_flight(self, subject: Callable[..., Subject]) -> None:
-        """9.9.9 against v1.2.3 must pass — this is the case #62 wrongly failed.
-
-        The number is deliberately absurd: the rule cannot tell a hand-typed version
-        from a legitimate pending bump, because on the default branch after a release
-        PR merges they are the same state. Ordering against the tag is the invariant;
-        whether the bump was sensible is what ``check_version_bump.py`` decides at tag
-        time.
-        """
-        manifest = SOUND_PYPROJECT.replace('version = "1.2.3"', 'version = "9.9.9"')
-        repo = subject({"pyproject.toml": manifest}, tag="v1.2.3")
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-
-    def test_an_untagged_repository_skips_the_comparison(self, subject: Callable[..., Subject]) -> None:
-        """A project that has never released must not fail the version checks."""
-        repo = subject({"pyproject.toml": SOUND_PYPROJECT})
-
-        result = repo.run("test_pyproject")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "No version tags found" in result.stdout, result.stdout
-
-
-class TestStalledRelease:
-    """A release whose phase B never ran must go red rather than stay quietly green (#85)."""
-
-    def test_a_bump_merged_long_ago_with_no_matching_tag_is_reported(
-        self, subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The state pytest-rhiza itself sat in: 0.4.1 declared, merged, and never tagged.
-
-        The commit is backdated through ``GIT_COMMITTER_DATE`` rather than the check being
-        handed a fake clock, because what is under test here is the whole path a consumer
-        runs — the fixture, the pickaxe and the assertion — not just the arithmetic.
-        """
-        monkeypatch.setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00+0000")
-        repo = subject({"pyproject.toml": SOUND_PYPROJECT, "README.md": "# Demo\n"}, tag="v1.2.2")
-        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-
-        result = repo.run("test_pyproject", args=("-k", "bump_that_produced"))
-
-        assert result.returncode != 0
-        assert "never tagged and never published" in result.stdout, result.stdout
-
-    def test_a_release_in_flight_still_passes(self, subject: Callable[..., Subject]) -> None:
-        """The window #62 opened deliberately stays open: a fresh merge is not a stall."""
-        repo = subject({"pyproject.toml": SOUND_PYPROJECT, "README.md": "# Demo\n"}, tag="v1.2.2")
-        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-
-        result = repo.run("test_pyproject", args=("-k", "bump_that_produced"))
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "1 passed" in result.stdout, result.stdout
-
-
-class TestVersionShape:
-    """A version is judged whole, by the rules of its own language (#205)."""
-
-    @pytest.mark.parametrize(
-        ("version", "valid"),
-        [("1.2.3rc1", True), ("1.2.3.dev1", True), ("1.2.3.post1", True), ("1.2.3garbage", False), ("1.2.3.4", False)],
-    )
-    def test_the_suffix_is_judged_too(self, subject: Callable[..., Subject], version: str, valid: bool) -> None:
-        """Only the start used to be looked at. The newest tag is older, so a release is due."""
-        repo = subject({"pyproject.toml": f'[project]\nname = "demo"\nversion = "{version}"\n'}, tag="v1.2.2")
-
-        result = repo.run("test_pyproject", args=("-k", "semver or behind"))
-
-        assert (result.returncode == 0) is valid, result.stdout + result.stderr
-        assert ("does not follow semver" in result.stdout) is not valid, result.stdout
+    result = subject(files, tag="v1.2.3").run("test_pyproject")
+
+    assert result.returncode != 0
+    assert "10 failed" in result.stdout, result.stdout
+    for said in (
+        "[project].name must be a non-empty string",
+        "is behind the newest git tag",
+        "[project].description must be a non-empty string",
+        "[project].requires-python must be",
+        "must have a non-empty 'name'",
+        "must not include any deprecated 'License :: ' entry",
+        "'Homepage' must be non-empty",
+        "must list pytest as a dependency",
+        "bumping from the stale value cannot match",
+        "must be false: the release flow commits and tags",
+    ):
+        assert said in result.stdout, result.stdout
+
+
+def test_fields_the_backend_supplies_count_as_declared(subject: Callable[..., Subject]) -> None:
+    """PEP 621 lets a manifest list them in ``dynamic`` (#227). There is no value to judge then."""
+    start, end = SOUND_PYPROJECT.index("version ="), SOUND_PYPROJECT.index("classifiers =")
+    tables, groups = SOUND_PYPROJECT.index("[project.urls]"), SOUND_PYPROJECT.index("[dependency-groups]")
+    listed = 'dynamic = ["version", "description", "readme", "requires-python", "license", "authors", "urls"]\n'
+    manifest = SOUND_PYPROJECT[:start] + listed + SOUND_PYPROJECT[end:tables] + SOUND_PYPROJECT[groups:]
+    repo = subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3")
+
+    result = repo.run("test_pyproject", args=("--rhiza-strict",))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "no written version to compare against git" in result.stdout, result.stdout
+    # Six about the version, two about the URLs, and three about the other values.
+    assert f"{TOTAL_CHECKS - 11} passed, 11 skipped" in result.stdout, result.stdout
+
+
+def test_a_version_both_written_and_dynamic_is_reported(subject: Callable[..., Subject]) -> None:
+    """The two would disagree silently."""
+    files = edited(('version = "1.2.3"', 'version = "1.2.3"\ndynamic = ["version"]'))
+
+    result = subject(files, tag="v1.2.3").run("test_pyproject")
+
+    assert result.returncode != 0
+    assert "both writes `version` and lists it in `dynamic`" in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("groups", "said"),
+    [
+        ('a = ["pytest"]\nB_c = [{include-group = "a"}]\ntest = ["ruff", {include-group = "b-c"}]', "1 passed"),
+        ('base = ["ruff"]\ntest = [{include-group = "base"}]', "must list pytest as a dependency"),
+        ('test = ["pytest", {include-group = "gone"}]', "'gone' is included but not declared"),
+        ('a = [{include-group = "test"}]\ntest = ["pytest", {include-group = "a"}]', "test -> a -> test is a cycle"),
+        ('test = "pytest"', "'test' is not a list"),
+        ('test = [{other = "ruff"}]', "must list pytest as a dependency"),
+    ],
+    ids=["nested", "no-pytest", "unknown", "cycle", "not-a-list", "unknown-table"],
+)
+def test_included_groups_are_followed(subject: Callable[..., Subject], groups: str, said: str) -> None:
+    """PEP 735 lets a group include another, whose name may be spelled differently (#197)."""
+    repo = subject({"pyproject.toml": f'[project]\nname = "demo"\n\n[dependency-groups]\n{groups}\n'})
+
+    result = repo.run("test_pyproject", args=("-k", "test_group_includes_pytest"))
+
+    assert (result.returncode == 0) is (said == "1 passed"), result.stdout + result.stderr
+    assert said in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("name", "config"),
+    [(".bumpversion.toml", "[tool.bumpversion]\n"), (".bumpversion.cfg", "[bumpversion]\ncurrent_version = 1.2.3\n")],
+)
+def test_a_config_that_wins_over_the_manifest_is_reported(
+    subject: Callable[..., Subject], name: str, config: str
+) -> None:
+    """bump-my-version reads the first one it finds."""
+    result = subject({**edited(), name: config}, tag="v1.2.3").run("test_pyproject")
+
+    assert result.returncode != 0
+    assert f"'{name}'" in result.stdout, result.stdout
+    assert "searched before pyproject.toml" in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(("declared", "judged"), [("", False), ("0", False), ("yes", True)])
+def test_committing_and_tagging_is_judged_for_the_rhiza_release_flow_only(
+    subject: Callable[..., Subject], declared: str, judged: bool
+) -> None:
+    """Elsewhere it is bump-my-version's own default, and fine in strict mode too (#144)."""
+    repo = subject({"pyproject.toml": edited(COMMITS_AND_TAGS)["pyproject.toml"]}, tag="v1.2.3")
+
+    result = repo.run("test_pyproject", args=("--rhiza-strict",), env={"RHIZA_RELEASE_FLOW": declared})
+
+    assert (result.returncode != 0) is judged, result.stdout + result.stderr
+    said = "must be false: the release flow" if judged else "the rhiza release workflow is not declared"
+    assert said in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("tag", "merged", "said"),
+    [
+        (None, None, "No version tags found"),
+        # A release in flight (#62), and one that was forgotten (#85).
+        ("v1.2.2", "", f"{TOTAL_CHECKS} passed"),
+        ("v1.2.2", "2020-01-01T00:00:00+0000", "never tagged and never published"),
+    ],
+    ids=["never-released", "in-flight", "forgotten"],
+)
+def test_a_version_ahead_of_the_tags(
+    subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, tag: str | None, merged: str | None, said: str
+) -> None:
+    """Fine, unless the bump merged long ago."""
+    if merged:
+        monkeypatch.setenv("GIT_COMMITTER_DATE", merged)
+    repo = subject(edited(), tag=tag)
+    repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    result = repo.run("test_pyproject")
+
+    assert (result.returncode != 0) is bool(merged), result.stdout + result.stderr
+    assert said in result.stdout, result.stdout
+
+
+def test_a_version_is_judged_whole(subject: Callable[..., Subject]) -> None:
+    """Only its start used to be looked at (#205)."""
+    assert all(is_python_semver(version) for version in ("1.2.3", "1.2.3rc1", "1.2.3.dev1", "1.2.3.post1"))
+    assert not any(is_python_semver(version) for version in ("1.2", "1.2.3garbage", "1.2.3.4"))
+
+    result = subject(edited(("1.2.3", "1.2.3garbage"))).run("test_pyproject", args=("-k", "semver"))
+
+    assert result.returncode != 0
+    assert "does not follow semver" in result.stdout, result.stdout
