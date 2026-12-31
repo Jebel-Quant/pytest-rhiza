@@ -74,6 +74,15 @@ Everything is optional.
 | `RHIZA_EXECUTE_TIMEOUT` | 120 | [seconds a README example may run](#readme-examples-are-doctest-transcripts) |
 | `RHIZA_INSPECT_TIMEOUT` | 30 | seconds a git query or a `bash -n` may take |
 
+### In `pyproject.toml`
+
+Settings that are lists go into `[tool.pytest-rhiza]`. An unknown or malformed one fails the check
+that reads the table, so a typo cannot switch a rule off.
+
+| setting | default | what it does |
+| --- | --- | --- |
+| `import-layers` | nothing | [the order of the modules](#imports-lead-one-way), lowest layer first |
+
 ## How it is put together
 
 Two halves, because pytest treats them differently.
@@ -102,7 +111,7 @@ and three newer ones that a project opts into:
 | `test_go_module` | `go-core` | `go.mod`, and the version constant against the tags |
 | `test_workflows` | opt-in | [GitHub workflows and actions](#workflow-mistakes-that-leave-a-run-green) are pinned, limited in time and safe |
 | `test_docs` | opt-in | [documentation pages](#pages-a-reader-can-find) are in the menu, and links find their heading |
-| `test_imports` | opt-in | no module [imports a private name](#private-names-stay-in-their-module) of another |
+| `test_imports` | opt-in | no module [imports a private name](#private-names-stay-in-their-module) of another, and [imports lead one way](#imports-lead-one-way) |
 
 The layer is the rhiza template bundle that selects the module; no bundle selects the opt-in
 ones, so name them yourself. `test_workflows` and `test_docs` work for any language. The three manifest checks
@@ -219,6 +228,29 @@ private one first.
 Importing a private *module* within the project, as in `from . import _http`, is fine, and so is
 anything from another package. Ruff's `PLC2701` does not report these, since it leaves out imports
 within one package. There is no comment to allow one.
+
+### Imports lead one way
+
+`test_imports` also fails on an import cycle, and prints the whole circle, such as
+`demo.a -> demo.b -> demo.a`. An import inside a function counts: it only hides the cycle. One
+under `if TYPE_CHECKING:` does not, since it never runs.
+
+A project can write down the order of its modules as well, lowest layer first:
+
+```toml
+[tool.pytest-rhiza]
+import-layers = [
+    ["errors", "_logging"],
+    ["risk", "objective"],
+    ["optimizer"],
+]
+```
+
+A module may then import only from the layers below its own, so `risk` and `objective` may not
+import each other either. A name stands for a module or for a subpackage with everything in it, and
+needs the package in front only where two packages have a part of that name. Every module of the
+package has to be listed, so a new one gets its place when it is added. Without `import-layers` this
+rule is skipped, also in strict mode.
 
 ### Which repository is "root"
 

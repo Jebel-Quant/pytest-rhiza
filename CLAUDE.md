@@ -150,7 +150,12 @@ notice, and `# rhiza-allow: <reason>` allows one line. `rhiza-test` doesn't run 
 `rhiza_release.yml` breaks three of the workflow rules, and there is no mkdocs site.
 
 `_imports` serves `test_imports`, also opt-in and from `rhiza-task`, but for Python only and
-without a way to allow one place. `rhiza-test` does run it here.
+without a way to allow one place. `rhiza-test` does run it here. `_import_graph` (cycles) and
+`_layers` serve it too (rhiza#2098). They follow imports to files instead of comparing names.
+
+`_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
+its `KNOWN`, the README's table and `SETTINGS` in `test_public_interface.py`. This repository's own
+`import-layers` need a new module's name as well.
 
 `_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
 consumer's `filterwarnings = error` the latter is raised and fails the check.

@@ -79,12 +79,16 @@ PROJECTS: dict[str, tuple[dict[str, str], tuple[tuple[str, ...], ...]]] = {
 SETTINGS = ("tags-in-columns", "signatures-in-the-log", "inside-another-repositorys-hook", "warnings-are-errors")
 
 BROKEN = {
-    **_written('license = "MIT"\n', ""),
+    **SOUND,
+    "pyproject.toml": SOUND_PYPROJECT.replace('license = "MIT"\n', "")
+    + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\n',
     "README.md": SOUND["README.md"].replace("2\n", "3\n"),
     "src/demo/__init__.py": EXAMPLE.replace("2\n", "3\n"),
     ".github/workflows/ci.yml": SOUND_WORKFLOW.replace("    timeout-minutes: 10\n", ""),
     "docs/lost.md": "[a](#gone)\n",
     "src/demo/part.py": "from demo import _hidden\n",
+    "src/demo/low.py": "from demo import high\n",
+    "src/demo/high.py": "from demo import low\n",
 }
 
 BROKEN_WAYS = (
@@ -96,6 +100,8 @@ BROKEN_WAYS = (
     "test_every_page_is_in_the_menu",
     "test_every_link_to_a_heading_finds_it",
     "test_no_private_name_is_imported_from_another_module",
+    "test_no_import_cycles",
+    "test_imports_point_to_lower_layers",
 )
 
 
