@@ -30,8 +30,8 @@ Day-to-day loop:
 uv sync
 uv run pytest                                           # whole suite
 uv run pytest tests/repo                                # one folder
-uv run pytest tests/package/test_fences.py              # one file
-uv run pytest tests/package/test_fences.py::test_name   # one test
+uv run pytest tests/package/test_process.py            # one file
+uv run pytest tests/package/test_process.py::test_name   # one test
 uvx prek install                                        # wire the pre-commit hooks
 ```
 

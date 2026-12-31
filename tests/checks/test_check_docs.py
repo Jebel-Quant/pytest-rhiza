@@ -211,17 +211,13 @@ def test_settings_come_from_the_nearest_file(tmp_path: Path) -> None:
     assert alone == (tmp_path / "pages", None, ())
 
 
-def test_which_files_are_pages(subject: Callable[..., Subject]) -> None:
-    """Not those mkdocs leaves out, nor those a build wrote."""
+def test_which_files_are_pages(subject: Callable[..., Subject], tmp_path: Path) -> None:
+    """Not those mkdocs leaves out, nor those a build wrote, which only git knows."""
     pages = ["docs/a/README.md", "docs/index.md", "docs/new.md", "docs/sub/templates/b.md"]
     others = ["docs/README.md", "docs/.hidden/c.md", "docs/templates/d.md", "docs/built/e.md", "docs/f.txt"]
     repo = subject({**dict.fromkeys([*pages, *others], "# A\n"), ".gitignore": "built/\n"})
 
     assert [page.relative_to(repo.path).as_posix() for page in find_pages(repo.path, repo.path / "docs")] == pages
 
-
-def test_pages_are_found_without_git(tmp_path: Path) -> None:
-    """Then nothing says which files a build wrote."""
     (tmp_path / "a.md").touch()
-
     assert find_pages(tmp_path, tmp_path) == [tmp_path / "a.md"]

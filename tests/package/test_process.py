@@ -105,7 +105,7 @@ class TestGit:
                 "-q",
                 "-p",
                 "no:cacheprovider",
-                "tests/package/test_release_state.py::TestReachability",
+                "tests/checks/test_check_release_tags.py",
             ],
             cwd=Path(__file__).parents[2],
             env={**os.environ, "GIT_DIR": str(caller.path / ".git")},

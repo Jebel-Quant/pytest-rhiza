@@ -1,4 +1,4 @@
-"""Tests for the fixtures the ``pytest11`` entry point contributes.
+"""Tests for the plugin's fixtures and strict mode, and for the settings in ``[tool.pytest-rhiza]``.
 
 The ``root`` fixture is the one thing this port genuinely changed — the synced conftest
 counted directories up from ``__file__``, which stops being the repository once the code
@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+
+from pytest_rhiza._settings import KNOWN, read_settings
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -190,3 +192,55 @@ class TestStrictMode:
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert "inherited from the workspace" in result.stdout, result.stdout
+
+
+DEFAULTS = {name: setting.default for name, setting in KNOWN.items()}
+
+
+def _read(root: Path, text: str) -> object:
+    """Return the settings of a project with this ``pyproject.toml``."""
+    (root / "pyproject.toml").write_text(text, encoding="utf-8")
+    return read_settings(root)
+
+
+def test_without_settings_the_defaults_count(tmp_path: Path) -> None:
+    """However little is there. A Rust or Go project has no manifest at all."""
+    assert read_settings(tmp_path) == DEFAULTS
+    for text in ("", "[tool.other]\nx = 1\n", "tool = 1\n", "[tool.pytest-rhiza]\n"):
+        assert _read(tmp_path, text) == DEFAULTS, text
+
+
+def test_a_setting_is_returned_as_written(tmp_path: Path) -> None:
+    """The order of the layers is their meaning."""
+    text = '[tool.pytest-rhiza]\nimport-layers = [["b", "a"], ["c"]]\nmax-function-lines = 5\n'
+
+    assert _read(tmp_path, text) == {**DEFAULTS, "import-layers": [["b", "a"], ["c"]], "max-function-lines": 5}
+
+
+def test_the_defaults_are_valid_settings() -> None:
+    """And documented with the same values."""
+    readme = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+
+    assert all(setting.accepts(setting.default) for setting in KNOWN.values())
+    for name, setting in KNOWN.items():
+        assert f"| `{name}` | {setting.default or 'nothing'} |" in readme
+
+
+def test_a_wrong_setting_fails_by_name(tmp_path: Path) -> None:
+    """Ignored, a typo would switch the rule off under a green run."""
+    cases = [
+        ("[tool.pytest-rhiza]\nimport-layer = []\n", "'import-layer' is not a setting. Known: import-layers"),
+        ('[tool.pytest-rhiza]\nimport-layers = ["a"]\n', "'import-layers' has to be a list of layers, lowest first"),
+        ("[tool.pytest-rhiza]\nimport-layers = [[1]]\n", "'import-layers' has to be a list of layers, lowest first"),
+        ("[tool.pytest-rhiza]\nmax-function-lines = 0\n", "'max-function-lines' has to be a whole number above zero"),
+        ('[tool.pytest-rhiza]\npublic-api = "../a.txt"\n', "'public-api' has to be a file, relative to the repository"),
+        ('[tool.pytest-rhiza]\ntests-may-skip = "a"\n', "'tests-may-skip' has to be a list of tests, files or folders"),
+        ("[tool.pytest-rhiza]\nx = 1\ny = 2\n", "'x' is not a setting; 'y' is not a setting"),
+        ("[tool]\npytest-rhiza = 1\n", "tool.pytest-rhiza in pyproject.toml has to be a table"),
+        ("[tool.pytest-rhiza\n", "pyproject.toml is not valid TOML"),
+    ]
+
+    for text, said in cases:
+        with pytest.raises(pytest.fail.Exception) as failure:
+            _read(tmp_path, text)
+        assert said in str(failure.value)

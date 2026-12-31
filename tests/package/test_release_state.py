@@ -1,4 +1,7 @@
-"""Tests for ``_release_state``, how long a release may stay in flight (#85), and for the check of release tags."""
+"""Tests for ``_release_state``, how long a release may stay in flight (#85).
+
+With them those for ``_versions`` and for finding the bump-my-version config.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pytest_rhiza import _release_state
+from pytest_rhiza._bumpversion import bumpversion_table, has_bumpversion_section
 from pytest_rhiza._release_state import (
     DEFAULT_GRACE_DAYS,
     GRACE_DAYS_ENV,
@@ -22,7 +26,7 @@ from pytest_rhiza._release_state import (
     merged_bump_date,
     stalled_for,
 )
-from pytest_rhiza._versions import toml_version
+from pytest_rhiza._versions import assert_declared_version_not_behind_tag, toml_version
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -384,56 +388,40 @@ def test_only_the_declaration_dates_a_bump(
     assert "has been merged into origin/main" in reported.stdout, reported.stdout
 
 
-class TestReachability:
-    """``checks/test_release_tags.py``: the newest tag is on a commit that some branch contains."""
+CONTEXT = {"location": "[project].version in pyproject.toml", "consequence": "the next release would misfire."}
 
-    def test_a_tag_no_branch_contains_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """As a squash merge leaves it. Checking the tag out does not make it a branch (#195)."""
-        repo = subject({"README.md": "# Demo\n"})
-        repo.commit("release", tag="v2.0.0")
-        repo.git("reset", "--hard", "HEAD~1")
 
-        for ref in ("HEAD", "v2.0.0"):
-            repo.git("checkout", "--quiet", ref)
-            result = repo.run("test_release_tags")
+def test_ahead_of_the_tag_or_equal_is_fine() -> None:
+    """A release in flight, and the time between two. ``0.10.0`` is newer than ``0.9.0``."""
+    for tag, declared in (("v0.2.2", "0.3.0"), ("v0.3.0", "0.3.0"), ("v0.9.0", "0.10.0")):
+        assert_declared_version_not_behind_tag(tag, declared, **CONTEXT)
 
-            assert result.returncode != 0, result.stdout + result.stderr
-            assert "which no branch contains" in result.stdout, result.stdout
 
-    def test_a_sound_tag_passes_from_a_detached_head(self, subject: Callable[..., Subject]) -> None:
-        """With a local branch, then with a remote one only. With none nothing says where the tag is."""
-        repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
-        branch = repo.git("branch", "--show-current").stdout.strip()
-        repo.git("checkout", "--quiet", "v1.2.3")
-        local = repo.run("test_release_tags")
-        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        repo.git("branch", "--quiet", "-D", branch)
-        remote = repo.run("test_release_tags")
-        repo.git("update-ref", "-d", "refs/remotes/origin/main")
-        neither = repo.run("test_release_tags")
+def test_behind_the_tag_is_reported() -> None:
+    """With both versions, the place, and what would happen."""
+    with pytest.raises(AssertionError, match="is behind the newest git tag") as failure:
+        assert_declared_version_not_behind_tag("v0.10.0", "0.9.0", **CONTEXT)
 
-        assert "1 passed" in local.stdout, local.stdout
-        assert "1 passed" in remote.stdout, remote.stdout
-        assert "unmeasured: no branch is present locally" in neither.stdout, neither.stdout
+    assert all(text in str(failure.value) for text in ("'0.9.0'", "'v0.10.0'", *CONTEXT.values()))
 
-    def test_a_tag_that_does_not_resolve_to_a_commit_skips(self, subject: Callable[..., Subject]) -> None:
-        """A tag on something else, here a tree, cannot be judged (#45)."""
-        repo = subject({"README.md": "# Demo\n"})
-        tree = repo.git("rev-parse", "HEAD^{tree}").stdout.strip()
-        repo.git("tag", "v3.0.0", tree)
 
-        result = repo.run("test_release_tags")
+def test_unparseable_versions_fail_as_assertions() -> None:
+    """An ``InvalidVersion`` would read as an error in the check."""
+    for tag, declared in (("v-not-a-version", "0.3.0"), ("v0.3.0", "not-a-version")):
+        with pytest.raises(AssertionError, match="not a valid version"):
+            assert_declared_version_not_behind_tag(tag, declared, **CONTEXT)
 
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "tagged commit for v3.0.0 is not present locally" in result.stdout, result.stdout
 
-    def test_a_shallow_clone_skips_because_the_graph_is_incomplete(self, subject: Callable[..., Subject]) -> None:
-        """CI clones shallowly by default, and every such run would fail."""
-        origin = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
-        clone = subject(git=False)
-        clone.git("clone", "--quiet", "--depth", "1", "--branch", "v1.2.3", origin.path.as_uri(), ".")
+def test_only_a_table_is_a_bumpversion_config(tmp_path: Path) -> None:
+    """The two functions agree on that."""
+    path = tmp_path / "pyproject.toml"
+    cases: dict[str, dict[str, object]] = {
+        "[tool.bumpversion]\ncommit = false\n": {"commit": False},
+        '[project]\nname = "x"\n': {},
+        '[tool]\nbumpversion = "yes"\n': {},
+    }
 
-        result = clone.run("test_release_tags")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "shallow clone" in result.stdout, result.stdout
+    for body, table in cases.items():
+        path.write_text(body, encoding="utf-8")
+        assert bumpversion_table(path) == table
+        assert has_bumpversion_section(path) is bool(table)

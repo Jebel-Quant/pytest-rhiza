@@ -1,19 +1,25 @@
-"""Tests for ``checks/test_readme.py`` and ``checks/test_readme_validation.py``.
-
-How a fence may be written is tested in ``tests/package/test_fences.py``.
-"""
+"""Tests for ``checks/test_readme.py``, and for finding fences and a working bash."""
 
 from __future__ import annotations
 
 import shutil
+import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
-from pytest_rhiza._fences import bash_usable
+from pytest_rhiza import _fences
+from pytest_rhiza._fences import (
+    SHELL_LABELS,
+    bash_usable,
+    classify_bash_blocks,
+    find_fences,
+    skip_reason,
+    working_bash,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -58,81 +64,21 @@ if then (
 ```
 -->
 
-- A fence in a list, and one left open there.
+- A fence left open in a list.
 
-  ```python
-  if True:
-      print("a \\u2192 b")
-  ```
-
-- ```bash
+  ```bash
   ls
 
 Prose with an (odd paren.
-
-```result
-a → b
-```
-
-One doctest, run in the repository, with names that carry over and ELLIPSIS on (#182).
-
-```pycon
->>> from pathlib import Path
->>> arrow = "→"
->>> object()
-<object object at 0x...>
-```
-
-~~~pycon +RHIZA_SKIP
->>>arrow = this cannot even be parsed
-~~~
-
-~~~pycon
->>> for word in [arrow, Path("data.txt").read_text().strip(), __name__]:
-...     print(word)
-→
-from the repository
-__main__
-~~~
-
-Skipped sketches need not be valid, and their output is skipped with them (#194, #225).
-
-~~~python +RHIZA_SKIP
-def sketch(...:
-~~~
-
-```result +RHIZA_SKIP
-1
-```
 """
 
 
 def test_a_sound_readme_passes(subject: Callable[..., Subject]) -> None:
     """Whatever the platform's encoding is (#160)."""
-    repo = subject({"README.md": SOUND, "data.txt": "from the repository\n"})
-
-    result = repo.run("test_readme", "test_readme_validation", env=LEGACY_LOCALE)
+    result = subject({"README.md": SOUND}).run("test_readme", env=LEGACY_LOCALE)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"{7 if bash_usable() else 6} passed" in result.stdout, result.stdout
-
-
-def test_a_script_may_contain_what_the_locale_cannot_encode(subject: Callable[..., Subject]) -> None:
-    """It travels as an argument, which an ASCII locale cannot carry at all, so this keeps the platform's (#160)."""
-    repo = subject({"README.md": '# Demo\n\n```python\nprint("a → b")\n```\n\n```result\na → b\n```\n'})
-
-    result = repo.run("test_readme_validation", env={"PYTHONUTF8": "0"})
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_a_readme_without_examples_passes(subject: Callable[..., Subject]) -> None:
-    """Without a skip, which a no-skip gate would fail."""
-    result = subject({"README.md": "# Demo\n\nProse only.\n"}).run("test_readme_validation")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "4 passed" in result.stdout, result.stdout
-    assert "skipped" not in result.stdout, result.stdout
+    assert f"{3 if bash_usable() else 2} passed" in result.stdout, result.stdout
 
 
 @pytest.mark.parametrize(
@@ -202,84 +148,195 @@ class TestShell:
         assert "saying nothing" not in result.stdout, "bash gave a reason, and it was left out"
 
 
-class TestPython:
-    """``pycon`` fences run as one doctest, and ``python`` fences as one script."""
+def test_why_a_shell_fence_is_not_parsed() -> None:
+    """The author's flag is reported first, then what the fence looks like."""
+    tree = "src/\n├── demo\n│   └── inner\n└── other"
+    assert skip_reason(" other-flag", "make test") is None
+    assert skip_reason(" +RHIZA_SKIP other-flag", tree) == "+RHIZA_SKIP flag"
+    for code in (tree, "  a\n  └── b", "a\n│ b"):
+        assert skip_reason("", code) == "directory tree representation"
+    for code in ("# one\n# two\n\n", "\n  \n", ""):
+        assert skip_reason("", code) == "only comments"
+    # Printing a tree's character does not make a tree (#167), nor a comment beside a command a comment.
+    for code in ('echo "│"\nmake test', 'echo "├── demo"', "make test  # runs the suite", "# explain\nmake test"):
+        assert skip_reason("", code) is None
 
-    @pytest.mark.parametrize(
-        ("fences", "said"),
-        [
-            (
-                "~~~ pycon\n>>> 1 + 1\n3\n~~~\n\n``` python\nraise SystemExit(3)\n```\n",
-                ["README pycon fences failed as a doctest", "README code exited with 3"],
-            ),
-            (
-                "```pycon\n1 + 1\n3\n```\n\n~~~python\nx = (\n~~~\n",
-                ["pycon fence 0 (README.md line 4): no line starts with `>>>`", "Code block 0 has syntax error"],
-            ),
-            (
-                "```pycon\n>>> def broken(:\n```\n\n~~~python\nprint(1)\n~~~\n\n~~~result\n2\n~~~\n",
-                ["README.md line 4 (pycon example) has syntax error", "README output does not match"],
-            ),
-        ],
-        ids=["output-and-exit", "no-prompt-and-syntax", "syntax-and-output"],
-    )
-    def test_a_wrong_example_is_reported(self, subject: Callable[..., Subject], fences: str, said: list[str]) -> None:
-        """However its fence is written (#182, #194)."""
-        result = subject({"README.md": f"# Demo\n\n{fences}"}).run("test_readme_validation")
 
-        assert result.returncode != 0
-        assert all(text in result.stdout for text in said), result.stdout
+class TestFindFences:
+    """Every way Markdown lets a fence be written is found by the one parser (#175, #182, #194, #202)."""
 
-    @pytest.mark.parametrize(
-        ("body", "failed", "said"),
-        [
-            (
-                ">>> x = 2\n>>> x * 21\n41",
-                1,
-                ['File "README.md", line 5, in README.md', "x * 21", "Expected:", "41", "Got:", "42"],
-            ),
-            # Without a report, the error of the run that died (#216).
-            (">>> import os\n>>> _ = os.write(2, b'gone' + b' early'); os._exit(3)", 1, ["gone early"]),
-            (">>> 1\n1\n>>>2", 2, []),
-        ],
-        ids=["doctest-reports", "runner-dies", "malformed-prompt"],
-    )
-    def test_the_failure_says_what_is_wrong(
-        self, subject: Callable[..., Subject], body: str, failed: int, said: list[str]
+    def test_every_spelling_is_found(self) -> None:
+        """All in one document, and each with its own body, so a missing one is named."""
+        spellings = [
+            "```bash\nls\n```",
+            "``` bash\nls\n```",
+            "```Bash\nls\n```",
+            "```bash title=x\nls\n```",
+            "```bash{.numbered}\nls\n```",
+            "````bash\nls\n````",
+            "```bash\nls\n`````",
+            "~~~ bash\nls\n~~~",
+            "  ```bash\n  ls\n  ```",
+            "<!-- a comment -->\n```bash\nls\n```",
+            "- ```bash\n  ls\n  ```",
+            "- ```bash\n  ls\nprose",
+            "-\t```bash\n\tls\n\t```",
+            "text\n-\t```bash\n\tls",
+            "-\n  ```bash\n  ls\n  ```",
+            "- item\n\n  1. nested\n\n     ```bash\n     ls\n     ```",
+            "- a paragraph\ngoing on\n  ```bash\n  ls\n  ```",
+            "10. a paragraph\ngoing on\n    ```bash\n    ls\n    ```",
+            "1. ```bash\n   ls\n   ```",
+            "> ```bash\n> ls\n> ```",
+            "> ```bash\n> ls",
+        ]
+        doc = "\n\nText.\n\n".join(text.replace("ls", f"ls {number}") for number, text in enumerate(spellings))
+
+        found = [fence.body.strip() for fence in find_fences(doc, SHELL_LABELS)]
+
+        assert found == [f"ls {number}" for number in range(len(spellings))]
+
+    def test_a_fence_left_open_ends_with_what_holds_it(self) -> None:
+        """The document, or the list item."""
+        for doc in ("```bash\nls", "> - ```bash\n>   ls\n> ```text\n"):
+            assert [fence.body for fence in find_fences(doc, SHELL_LABELS)] == ["ls\n"], doc
+
+    def test_what_is_not_a_shell_fence_is_left_alone(self) -> None:
+        """A mention, another label, or a fence shown inside another one."""
+        docs = [
+            "Write ```bash in prose, or ` ```sh `.\n",
+            "```bash` is inline code\nls\n```\n",
+            "``bash\nls\n``\n",
+            "```bashrc\nls\n```\n\n```shell-session\n$ ls\n```\n\n```python\nls\n```\n",
+            "````markdown\n```bash\nls\n```\n````\n",
+            "    ```bash\n    ls\n    ```\n\n- Text:\n\n      ```bash\n      ls\n      ```\n",
+            "-     ```bash\n",
+            "<!--\n```bash\nls\n```\n-->\n",
+            "- <!-- a\n  ```bash\n  ls\n  ```\n",
+        ]
+
+        assert [doc for doc in docs if list(find_fences(doc, SHELL_LABELS))] == []
+
+    def test_only_a_line_of_the_marker_alone_closes_a_fence(self) -> None:
+        """Fewer characters, the other character, or text after them are all body (#182), whatever the label."""
+        doc = "````bash\n```\n~~~~\n```` x\n````\nafter\n"
+        assert [fence.body for fence in find_fences(doc, SHELL_LABELS)] == ["```\n~~~~\n```` x\n"]
+
+        doc = "```text\n~~~bash\n```\n\n```sh\nls\n```\n"
+        assert [(fence.body, fence.line) for fence in find_fences(doc, SHELL_LABELS)] == [("ls\n", 5)]
+
+
+def test_shell_fences_are_numbered_as_a_reader_counts_them() -> None:
+    """Those that are not parsed count too, with every label (#175)."""
+    doc = "```bash +RHIZA_SKIP\na\n```\n```sh\n# b\n```\n```python\nc\n```\n```shell\nd\ne\n```\n"
+
+    assert classify_bash_blocks(doc) == [
+        (0, "a\n", "+RHIZA_SKIP flag"),
+        (1, "# b\n", "only comments"),
+        (2, "d\ne\n", None),
+    ]
+
+
+class TestBashUsable:
+    """On Windows ``bash`` may be a stub that fails without a word, as if every fence were wrong."""
+
+    @pytest.fixture(autouse=True)
+    def _forget_the_answer(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+        """Leave no answer of a faked bash behind, and find none beside git."""
+        monkeypatch.setattr(_fences, "GIT", "no-git-anywhere")
+        working_bash.cache_clear()
+        yield
+        working_bash.cache_clear()
+
+    def test_agrees_with_the_real_interpreter(self) -> None:
+        """Whatever that is on this machine."""
+        try:
+            direct = subprocess.run([_fences.BASH, "-n"], input=":\n", capture_output=True, encoding="utf-8")
+        except OSError:
+            expected = False
+        else:
+            expected = direct.returncode == 0
+
+        assert bash_usable() is expected
+
+    def test_a_bash_that_does_not_work_is_not_usable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """It fails in silence, never comes back (#44), or is missing. Faked, since no machine has all three."""
+
+        def _run(*_args: object, **_kwargs: object) -> object:
+            """Stand in for the probe's child process."""
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        monkeypatch.setattr(_fences.subprocess, "run", _run)
+        outcomes = (subprocess.CompletedProcess([], 1, "", ""), subprocess.TimeoutExpired("bash", 1), OSError())
+        for outcome in outcomes:
+            working_bash.cache_clear()
+            assert bash_usable() is False, outcome
+
+    def test_the_answer_is_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Every fence would ask again otherwise."""
+        monkeypatch.setattr(
+            _fences.subprocess, "run", lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0, "", "")
+        )
+        assert bash_usable() is True
+
+        monkeypatch.setattr(_fences.subprocess, "run", None)
+        assert bash_usable() is True
+
+
+class TestGitBash:
+    """Git for Windows ships a bash that is usually not on the PATH (#218).
+
+    The layout is recreated with empty files and the child process is faked, so the choice
+    is tested on every platform. ``test_check_readme.py`` runs the check for real.
+    """
+
+    @pytest.fixture
+    def installed(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+        """Lay out ``<Git>``, put its ``cmd`` git in use, and forget the cached answer around it."""
+        for name in ("cmd/git.exe", "bin/bash.exe", "mingw64/bin/git.exe"):
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).touch()
+        monkeypatch.setattr(_fences, "BASH", "path-bash")
+        monkeypatch.setattr(_fences, "GIT", str(tmp_path / "cmd" / "git.exe"))
+        working_bash.cache_clear()
+        yield tmp_path
+        working_bash.cache_clear()
+
+    @staticmethod
+    def _only_works(monkeypatch: pytest.MonkeyPatch, *working: str) -> None:
+        """Let just these commands parse the probe; any other exits non-zero in silence."""
+
+        def _run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            """Stand in for the probe's child process."""
+            return subprocess.CompletedProcess(command, 0 if command[0] in working else 1, stdout="", stderr="")
+
+        monkeypatch.setattr(_fences.subprocess, "run", _run)
+
+    def test_it_is_used_when_the_one_on_the_path_does_not_work(
+        self, installed: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Each as a line of its own, since pytest also prints the child process's repr."""
-        repo = subject({"README.md": f"# Demo\n\n```pycon\n{body}\n```\n"})
+        """From either place Git may be started from."""
+        bash = str(installed / "bin" / "bash.exe")
+        self._only_works(monkeypatch, bash)
+        for git in ("cmd/git.exe", "mingw64/bin/git.exe"):
+            monkeypatch.setattr(_fences, "GIT", str(installed / git))
+            working_bash.cache_clear()
 
-        result = repo.run("test_readme_validation", args=("--tb=long",))
+            assert working_bash() == bash, git
 
-        assert f"{failed} failed" in result.stdout, result.stdout
-        shown = [line.removeprefix("E").strip() for line in result.stdout.splitlines()]
-        assert set(said) <= set(shown), result.stdout
-        located = "not a valid doctest transcript: pycon fence 0 (README.md line 6)"
-        assert (located in result.stdout) is (failed == 2), result.stdout
+    def test_a_working_one_on_the_path_is_preferred(self, installed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The PATH is the user's choice (#143)."""
+        self._only_works(monkeypatch, "path-bash", str(installed / "bin" / "bash.exe"))
 
-    def test_a_script_with_the_wrong_output_is_shown_as_a_diff(self, subject: Callable[..., Subject]) -> None:
-        """All fences run as one script, so the diff is what finds the wrong one (#46)."""
-        pairs = "".join(
-            f'```python\nprint("{word}")\n```\n\n```result\n{shown}\n```\n\n'
-            for word, shown in [("first", "first"), ("second", "SECOND")]
-        )
-        repo = subject({"README.md": f"# Demo\n\n```pycon\n>>> 6 * 7\n42\n```\n\n{pairs}"})
+        assert working_bash() == "path-bash"
 
-        result = repo.run("test_readme_validation", args=("--tb=long",))
+    def test_neither_working_is_no_bash(self, installed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Whether Git's own is broken or missing."""
+        self._only_works(monkeypatch)
+        assert working_bash() is None
 
-        assert "1 failed, 3 passed" in result.stdout, result.stdout
-        for said in ("2 python fence(s)", "2 ```result``` fence(s)", "-SECOND", "+second"):
-            assert said in result.stdout, result.stdout
-
-    def test_an_example_that_never_ends_is_killed(self, subject: Callable[..., Subject]) -> None:
-        """And the message says how to leave it out (#44)."""
-        sleeps = "```python\nimport time\n\ntime.sleep(60)\n```\n\n```pycon\n>>> import time\n>>> time.sleep(60)\n```\n"
-
-        result = subject({"README.md": f"# Demo\n\n{sleeps}"}).run(
-            "test_readme_validation", env={"RHIZA_EXECUTE_TIMEOUT": "2"}
-        )
-
-        assert "2 failed" in result.stdout, result.stdout
-        assert "Killed after 2s" in result.stdout, result.stdout
-        assert all(f"```{label} +RHIZA_SKIP```" in result.stdout for label in ("python", "pycon")), result.stdout
+        (installed / "bin" / "bash.exe").unlink()
+        working_bash.cache_clear()
+        assert working_bash() is None

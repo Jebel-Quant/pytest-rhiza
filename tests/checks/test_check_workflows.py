@@ -90,7 +90,7 @@ class TestTheCheck:
         result = subject(files).run("test_workflows")
 
         assert "4 failed" in result.stdout, result.stdout
-        found = re.findall(r"AssertionError: .*?(\.github/\S+:\d+): ", result.stdout)
+        found = re.findall(r"^E +AssertionError: (\S+:\d+): ", result.stdout, re.MULTILINE)
         assert found == [f"{name}:{line}" for name, (*_, line) in zip(names, BROKEN, strict=True)], result.stdout
 
     def test_files_from_the_template_are_left_out_and_counted(self, subject: Callable[..., Subject]) -> None:
@@ -186,10 +186,6 @@ def test_which_jobs_have_a_time_limit() -> None:
 
     for job in [*unbounded, *fine]:
         assert unbounded_jobs(f"{first}{job}\nenv:\n  steps: a\n") == ([6] if job in unbounded else []), job
-
-
-def test_a_file_without_jobs_has_none_unbounded() -> None:
-    """An action has steps and no jobs."""
     assert not any(unbounded_jobs(text) for text in ("", "jobs:\n", "jobs:\n  a:\n", ACTION))
 
 

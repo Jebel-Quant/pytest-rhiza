@@ -180,14 +180,11 @@ def test_each_rule_finds_a_planted_violation() -> None:
         (_raisable_warnings, "from warnings import warn\nwarn('x')\n"),
     ]
 
+    # Bytes need no encoding, and a named one is enough.
+    fine = "path.open('rb')\nopen(p, mode='wb')\nsubprocess.run(argv)\npath.read_text(encoding='utf-8')\n"
+
     assert [source for rule, source in cases if not rule(ast.parse(source))] == []
-
-
-def test_what_is_allowed_is_not_reported() -> None:
-    """Bytes need no encoding, and a named one is enough."""
-    source = "path.open('rb')\nopen(p, mode='wb')\nsubprocess.run(argv)\npath.read_text(encoding='utf-8')\n"
-
-    assert not _unnamed_encodings(ast.parse(source))
+    assert not _unnamed_encodings(ast.parse(fine))
 
 
 def test_the_direction_rule_itself() -> None:
