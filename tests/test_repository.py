@@ -260,7 +260,6 @@ def test_the_readme_example_can_be_copied() -> None:
 LIMITS = {"max-class-methods", "max-function-lines", "max-module-statements"}
 SETTINGS = {"import-layers", "public-api", "tests-may-skip", "tests-without-assertion"} | LIMITS
 OPTIONS = {"--rhiza-root", "--rhiza-strict"}
-CHECKS = (ROOT / "tests" / "checks.txt").read_text(encoding="utf-8").splitlines()
 
 
 def _pytest(*args: str) -> str:
@@ -289,21 +288,8 @@ def _documented_settings() -> set[str]:
     return {name for cell in cells for name in re.findall(r"--rhiza-[a-z-]+|RHIZA_[A-Z_]+", cell)}
 
 
-def test_every_check_keeps_its_name() -> None:
-    """As pytest collects them. ``checks.txt`` has the module and the test in each line."""
-    modules = [f"pytest_rhiza.checks.{path.stem}" for path in (PACKAGE / "checks").glob("test_*.py")]
-    lines = _pytest("--collect-only", "-q", "--pyargs", *modules).splitlines()
-    collected = {re.sub(r"\.py|\[.*", "", line.rpartition("/")[2]) for line in lines if "::" in line}
-
-    assert sorted(collected) == CHECKS
-
-
-def test_the_fixtures_and_options_keep_their_names() -> None:
-    """The fixtures from the plugin itself, since pytest's own listing mixes in every other plugin's."""
-    functions = [node for node in _parse(PACKAGE / "plugin.py").body if isinstance(node, ast.FunctionDef)]
-    fixtures = {node.name for node in functions if any("fixture" in ast.unparse(mark) for mark in node.decorator_list)}
-
-    assert fixtures == {"root", "logger", "latest_tag"}
+def test_the_options_keep_their_names() -> None:
+    """As ``pytest --help`` lists them. ``public_api.txt`` has the fixtures and the checks."""
     assert set(re.findall(r"^\s+(--rhiza-[a-z-]+)", _pytest("--help"), re.MULTILINE)) == OPTIONS
 
 
@@ -325,32 +311,19 @@ def test_the_readme_lists_every_check() -> None:
     """One missing from the table is never found."""
     section = (ROOT / "README.md").read_text(encoding="utf-8").split("\n## The checks\n", 1)[1].split("\n## ", 1)[0]
 
-    assert set(re.findall(r"^\| `(test_\w+)`", section, re.MULTILINE)) == {name.partition("::")[0] for name in CHECKS}
+    assert set(re.findall(r"^\| `(test_\w+)`", section, re.MULTILINE)) == {
+        path.stem for path in (PACKAGE / "checks").glob("test_*.py")
+    }
 
 
 # The workflows keep what makes a green run mean something.
 #
-# ``actionlint`` proves they are valid. It has no opinion on an action that follows a moving
-# branch, a job missing from ``ci-gate``, or a system dropped from the matrix, and each of
-# those would leave every check green. Read by hand, because a
-# YAML parser would be one more dependency.
-WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+# ``actionlint`` proves they are valid. ``test_workflows`` runs in the ``rhiza-test``
+# gate. Neither has an opinion on a job missing from ``ci-gate``, or a system dropped from the
+# matrix, and each of those would leave every check green. Read by hand, because a YAML parser
+# would be one more dependency.
 
 SYSTEMS = {"ubuntu-latest", "macos-latest", "windows-latest"}
-
-UNBOUNDED = {"rhiza_release.yml"}
-"""Workflows allowed to have no time limit. A release must not be stopped halfway through
-publishing, which is also why that file never cancels a running one."""
-
-
-def _uses(text: str) -> list[str]:
-    """Return what follows each ``uses:`` key, comment included."""
-    return re.findall(r"^\s*(?:-\s+)?uses:\s*(.+?)\s*$", text, re.MULTILINE)
-
-
-def _pinned(use: str) -> bool:
-    """Return whether an action is fixed to a commit, with its version noted for the reader."""
-    return bool(re.fullmatch(r"[^@\s]+@[0-9a-f]{40}\s+#\s*v?\d\S*", use))
 
 
 def _jobs(text: str) -> dict[str, str]:
@@ -375,27 +348,6 @@ def _matrix(job: str, key: str) -> set[str]:
 def _ci() -> dict[str, str]:
     """Return the jobs of ``ci.yml``."""
     return _jobs((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
-
-
-def test_every_action_is_pinned_to_a_commit() -> None:
-    """A tag or branch can be moved to other code after it was reviewed."""
-    uses = {path.name: _uses(path.read_text(encoding="utf-8")) for path in WORKFLOWS}
-
-    assert uses
-    assert all(uses.values()), "no action found in a workflow, so nothing was checked there"
-    assert [(name, use) for name, found in uses.items() for use in found if not _pinned(use)] == []
-    # A tag, a branch, a commit nobody can put a version to, and a shortened one are not.
-    refs = ["v7", "main # v7.0.1", "a" * 40, f"{'a' * 39} # v7.0.1"]
-    assert not any(_pinned(f"actions/checkout@{ref}") for ref in refs)
-
-
-def test_every_job_has_a_time_limit() -> None:
-    """GitHub's own is six hours."""
-    jobs = {path.name: _jobs(path.read_text(encoding="utf-8")) for path in WORKFLOWS}
-    limit = re.compile(r"^    timeout-minutes: \d+", re.MULTILINE)
-
-    assert all(jobs.values())
-    assert {name for name, found in jobs.items() if not all(map(limit.search, found.values()))} == UNBOUNDED
 
 
 def test_the_gate_waits_for_every_job() -> None:
