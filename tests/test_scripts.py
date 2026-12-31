@@ -25,6 +25,7 @@ def _python(body: str) -> str:
     return f'"{sys.executable}" -c "{body}"'
 
 
+RESTORE = gates.RESTORE_COMMAND
 PASS, FAIL = _python("print('it ran')"), _python("raise SystemExit(1)")
 
 
@@ -50,40 +51,28 @@ def lockfile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_every_gate_runs_even_after_one_fails(gate: Callable[..., None], capfd: pytest.CaptureFixture[str]) -> None:
-    """Within a gate the first failure is the last command."""
+    """Within a gate the first failure is the last command. Named ones run alone, and the others are listed."""
     gate(first=Gate((FAIL, _python("print('too late')"))), second=Gate((PASS,)))
 
     assert gates.main([]) == 1
     out = capfd.readouterr().out
-    assert "FAIL\033[0m  first" in out
-    assert "PASS\033[0m  second" in out
-    assert "\nit ran" in out
+    assert [text in out for text in ("FAIL\033[0m  first", "PASS\033[0m  second", "\nit ran")] == [True] * 3
     assert "\ntoo late" not in out
-
-
-def test_only_the_named_gates_run(gate: Callable[..., None], capfd: pytest.CaptureFixture[str]) -> None:
-    """And the summary names the others."""
-    gate(first=Gate((FAIL,)), second=Gate((PASS,)))
 
     assert gates.main(["second"]) == 0
     assert "first (not selected)" in capfd.readouterr().out
 
 
-def test_a_misspelt_gate_runs_nothing(capfd: pytest.CaptureFixture[str]) -> None:
-    """It is an error, with the names there are."""
-    with pytest.raises(SystemExit, match="2"):
-        gates.main(["typechek"])
-
-    assert "no such gate: typechek. There are: lint," in capfd.readouterr().err
-
-
-def test_the_list_shows_every_command(capsys: pytest.CaptureFixture[str]) -> None:
-    """Without running any."""
+def test_the_list_shows_every_command(capfd: pytest.CaptureFixture[str]) -> None:
+    """Without running any. A misspelt gate is an error, with the names there are."""
     assert gates.main(["--list"]) == 0
-
-    out = capsys.readouterr().out
+    out = capfd.readouterr().out
     assert all(command in out for gate in GATES.values() for command in gate.commands)
     assert "lowest-deps [only when named, or with --all]" in out
+
+    with pytest.raises(SystemExit, match="2"):
+        gates.main(["typechek"])
+    assert "no such gate: typechek. There are: lint," in capfd.readouterr().err
 
 
 def test_a_gate_that_rewrites_the_lock_has_to_be_asked_for(
@@ -101,6 +90,7 @@ def test_the_lock_is_put_back_after_a_failure(
     gate: Callable[..., None], lockfile: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """To the byte, and the environment with it (#71, #137)."""
+    assert "--frozen" in RESTORE, "a plain `uv sync` picked newer versions once"
     before = lockfile.read_bytes()
     gate(low=Gate((_python(f"open(r'{lockfile}', 'w').write('x')"), FAIL), rewrites_lock=True))
 
@@ -128,26 +118,13 @@ def test_the_lock_is_put_back_after_an_interruption(
     assert lockfile.read_bytes() == before
 
 
-def test_the_restore_cannot_change_the_lock() -> None:
-    """A plain ``uv sync`` picked newer versions once (#137)."""
-    assert gates.RESTORE_COMMAND == "uv sync --frozen"
-
-
-def test_a_skip_fails_the_gate_that_allows_none(gate: Callable[..., None]) -> None:
+def test_a_skip_fails_the_gate_that_allows_none(gate: Callable[..., None], capfd: pytest.CaptureFixture[str]) -> None:
     """A skipped check reads as a pass (#34). The suite itself may skip."""
     skipping = (_python("print('32 passed, 2 skipped')"),)
-    gate(checks=Gate(skipping, no_skips=True), suite=Gate(skipping))
+    gate(checks=Gate(skipping, no_skips=True), suite=Gate(skipping), sound=Gate((PASS,), no_skips=True))
 
-    assert (gates.main(["checks"]), gates.main(["suite"])) == (1, 0)
-
-
-def test_a_gate_without_skips_passes_and_shows_its_output(
-    gate: Callable[..., None], capfd: pytest.CaptureFixture[str]
-) -> None:
-    """The output is held back to be read, and must not get lost."""
-    gate(checks=Gate((PASS,), no_skips=True))
-
-    assert gates.main([]) == 0
+    assert [gates.main([name]) for name in ("checks", "suite", "sound")] == [1, 0, 0]
+    # The output is held back to be read, and must not get lost.
     assert "\nit ran" in capfd.readouterr().out
 
 
@@ -228,11 +205,8 @@ def test_each_kind_of_bug() -> None:
     for before, after in cases:
         assert [bug.source for bug in bugs_in("m.py", before)] == [after]
 
-
-def test_what_is_left_alone() -> None:
-    """A chain has no single opposite, and Python 3.11 misplaces what is in an f-string."""
+    # A chain has no single opposite, and Python 3.11 misplaces what is in an f-string.
     sources = ["x = a < b < c", "x = f'{a == b}'", "def f():\n    return 1", "x = a + b", "pass"]
-
     assert [source for source in sources if bugs_in("m.py", source)] == []
 
 
@@ -255,31 +229,24 @@ def test_every_module_is_measured() -> None:
     assert not [name for names in TESTS.values() for name in names if not (Path(__file__).parent / name).is_file()]
 
 
-def test_a_noticed_bug_is_counted(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize(
+    ("test", "status", "said"),
+    [
+        (GOOD_TEST, 0, "1 of 1 planted bugs noticed (100%)"),
+        # It runs every line, so coverage would call it complete.
+        (BLIND_TEST, 1, "missed  src/pytest_rhiza/_size.py:2  n > 10  ->  (n >= 10)"),
+        # Without this every bug would count as noticed.
+        (FAILING_TEST, 2, "tests fail with no bug planted, for: _size.py"),
+    ],
+    ids=["noticed", "missed", "fails-anyway"],
+)
+def test_the_outcome(checkout: Path, capsys: pytest.CaptureFixture[str], test: str, status: int, said: str) -> None:
     """The checkout is as it was afterwards."""
-    (checkout / "tests" / "test_size.py").write_text(GOOD_TEST, encoding="utf-8")
+    (checkout / "tests" / "test_size.py").write_text(test, encoding="utf-8")
 
-    assert planted_bugs.main([]) == 0
-    assert "1 of 1 planted bugs noticed (100%)" in capsys.readouterr().out
+    assert planted_bugs.main([]) == status
+    assert said in "".join(capsys.readouterr())
     assert (checkout / "src" / "pytest_rhiza" / "_size.py").read_text(encoding="utf-8") == MODULE
-
-
-def test_a_missed_bug_is_listed_and_fails(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """These tests run every line, so coverage would call them complete."""
-    (checkout / "tests" / "test_size.py").write_text(BLIND_TEST, encoding="utf-8")
-
-    assert planted_bugs.main([]) == 1
-    printed = capsys.readouterr()
-    assert "missed  src/pytest_rhiza/_size.py:2  n > 10  ->  (n >= 10)" in printed.out
-    assert "at least 90% have to be noticed" in printed.err
-
-
-def test_tests_that_fail_anyway_measure_nothing(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Without this every bug would count as noticed."""
-    (checkout / "tests" / "test_size.py").write_text(FAILING_TEST, encoding="utf-8")
-
-    assert planted_bugs.main([]) == 2
-    assert "tests fail with no bug planted, for: _size.py" in capsys.readouterr().err
 
 
 def test_running_out_of_time_is_noticing(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -30,6 +30,7 @@ import sys
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from textwrap import dedent
+from typing import Any
 
 import pytest
 
@@ -171,6 +172,29 @@ class Subject:
             text=True,
             env={**os.environ, **env} if env else None,
         )
+
+    def passes(self, modules: str, *said: str, **options: Any) -> str:
+        """Run check modules, separated by spaces, that have to pass and to say all of this.
+
+        Returns:
+            What the run printed.
+        """
+        return _judged(self.run(*modules.split(), **options), said, passing=True)
+
+    def fails(self, modules: str, *said: str, **options: Any) -> str:
+        """Run check modules, separated by spaces, that have to fail and to say all of this.
+
+        Returns:
+            What the run printed.
+        """
+        return _judged(self.run(*modules.split(), **options), said, passing=False)
+
+
+def _judged(result: subprocess.CompletedProcess[str], said: tuple[str, ...], *, passing: bool) -> str:
+    """Compare the outcome of a run, and return its output."""
+    assert (result.returncode == 0) is passing, result.stdout + result.stderr
+    assert [text for text in said if text not in result.stdout] == [], result.stdout
+    return result.stdout
 
 
 @pytest.fixture

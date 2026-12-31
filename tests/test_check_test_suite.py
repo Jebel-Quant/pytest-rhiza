@@ -8,12 +8,10 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+
+from conftest import Subject
 
 from pytest_rhiza._test_suite import idle_tests, switched_off
-
-if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
-    from conftest import Subject
 
 CONFTEST = """\
 import pytest
@@ -46,8 +44,9 @@ def _parsed(body: str) -> dict[str, ast.Module]:
 
 
 def test_a_test_that_checks_something_passes() -> None:
-    """Itself, through a helper that calls a helper, or through a fixture."""
+    """Itself, through a helper that calls a helper, or through a fixture. Mentioning a skip is none."""
     bodies = [
+        "def test_a():\n    'pytest.skip()'\n    with pytest.raises(pytest.skip.Exception):\n        reader.skip()\n",
         "def test_a():\n    assert 1\n",
         "async def test_a():\n    assert 1\n",
         "def test_a():\n    with pytest.raises(ValueError):\n        f()\n",
@@ -105,22 +104,18 @@ def test_a_test_that_is_switched_off_is_found() -> None:
 
 
 def test_both_are_reported(subject: Callable[..., Subject]) -> None:
-    """Each by its own test, with the place."""
-    result = subject(_suite("def test_a():\n    f()\n\n\ndef test_b():\n    assert pytest.skip()\n")).run(
-        "test_test_suite"
+    """Each by its own test, with the place. The project cannot fix the template's."""
+    files = {
+        **_suite("def test_a():\n    f()\n\n\ndef test_b():\n    assert pytest.skip()\n"),
+        "tests/test_b.py": "def test_c():\n    pytest.skip()\n",
+        ".rhiza/template.lock": "files:\n- tests/test_b.py\n",
+    }
+    subject(files).fails(
+        "test_test_suite",
+        "2 failed",
+        "1 test(s) that check nothing; add an assertion: tests/test_a.py::test_a (line 1)",
+        "1 place(s) that switch a test off; fix or delete it: tests/test_a.py::test_b (line 6)",
     )
-
-    assert "2 failed" in result.stdout, result.stdout
-    assert "1 test(s) that check nothing; add an assertion: tests/test_a.py::test_a (line 1)" in result.stdout
-    assert "1 place(s) that switch a test off; fix or delete it: tests/test_a.py::test_b (line 6)" in result.stdout
-
-
-def test_what_only_mentions_a_skip_passes(subject: Callable[..., Subject]) -> None:
-    """Its exception, a method of the same name, and text."""
-    body = "def test_a():\n    'pytest.skip()'\n    with pytest.raises(pytest.skip.Exception):\n        reader.skip()\n"
-    result = subject(_suite(body)).run("test_test_suite")
-
-    assert "2 passed" in result.stdout, result.stdout
 
 
 def test_an_exception_covers_all_it_holds(subject: Callable[..., Subject]) -> None:
@@ -129,35 +124,19 @@ def test_an_exception_covers_all_it_holds(subject: Callable[..., Subject]) -> No
     files = dict.fromkeys(("tests/sub/test_a.py", "tests/test_b.py", "tests/test_c.py", "tests/test_d.py"), body)
     names = '["tests/sub", "tests/test_b.py", "tests/test_c.py::TestA", "tests/test_d.py::TestA::test_a"]'
     settings = f"[tool.pytest-rhiza]\ntests-may-skip = {names}\ntests-without-assertion = {names}\n"
-    result = subject({**files, "pyproject.toml": settings}).run("test_test_suite")
-
-    assert "2 passed" in result.stdout, result.stdout
+    subject({**files, "pyproject.toml": settings}).passes("test_test_suite", "2 passed")
 
 
 def test_an_exception_covers_no_other_test(subject: Callable[..., Subject]) -> None:
     """And one that nothing needs has to go, or it would cover the next test of that name."""
-    settings = '[tool.pytest-rhiza]\ntests-without-assertion = ["tests/test_a.py::test_b"]\n'
-    idle, sound = ("def test_a():\n    f()\n", "def test_a():\n    assert 1\n")
+    settings = {"pyproject.toml": '[tool.pytest-rhiza]\ntests-without-assertion = ["tests/test_a.py::test_b"]\n'}
+    idle, sound = ({**_suite(f"def test_a():\n    {line}\n"), **settings} for line in ("f()", "assert 1"))
 
-    reported = subject({**_suite(idle), "pyproject.toml": settings}).run("test_test_suite")
-    unused = subject({**_suite(sound), "pyproject.toml": settings}).run("test_test_suite")
-
-    assert "add an assertion: tests/test_a.py::test_a (line 1)" in reported.stdout, reported.stdout
-    assert "remove from tests-without-assertion" in unused.stdout, unused.stdout
-    assert "tests/test_a.py::test_b." in unused.stdout, unused.stdout
-
-
-def test_template_files_are_left_out(subject: Callable[..., Subject]) -> None:
-    """The project cannot fix those."""
-    files = {**_suite("def test_a():\n    assert 1\n"), "tests/test_b.py": "def test_b():\n    pytest.skip()\n"}
-    result = subject({**files, ".rhiza/template.lock": "files:\n- tests/test_b.py\n"}).run("test_test_suite")
-
-    assert "2 passed" in result.stdout, result.stdout
+    subject(idle).fails("test_test_suite", "add an assertion: tests/test_a.py::test_a (line 1)")
+    subject(sound).fails("test_test_suite", "remove from tests-without-assertion", "tests/test_a.py::test_b.")
 
 
 def test_a_project_without_tests_is_unmeasured(subject: Callable[..., Subject]) -> None:
     """It asked for its tests to be judged, so strict mode does not let it pass."""
-    project = subject({"src/a.py": ""})
-
-    assert "2 skipped" in project.run("test_test_suite").stdout
-    assert project.run("test_test_suite", args=("--rhiza-strict",)).returncode == 1
+    subject({"src/a.py": ""}).passes("test_test_suite", "2 skipped")
+    subject({"src/a.py": ""}).fails("test_test_suite", args=("--rhiza-strict",))

@@ -125,7 +125,7 @@ source text. A false alarm costs more than a miss, so `_test_suite` accepts a te
 
 `_public_api` serves `test_public_api` (rhiza#2098), which imports the project through `_discovery`.
 Its lines have to be the same on every run and every Python version. The gate does not run it here:
-what this package offers is on record in `tests/test_repository.py`.
+what this package offers is on record in `tests/test_repository.py` and `tests/checks.txt`.
 
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
 its `KNOWN`, the README's table and `SETTINGS` in `test_public_interface.py`. This repository's own

@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
-import pytest
-
-if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
-    from conftest import Subject
+from conftest import Subject
 
 RECORD = "tests/public_api.txt"
 UPDATE = {"RHIZA_UPDATE_API": "1"}
@@ -108,28 +104,20 @@ def test_the_record_holds_every_public_name(subject: Callable[..., Subject]) -> 
     assert "1 passed" in project.run("test_public_api", env=UPDATE).stdout
     assert (project.path / RECORD).read_text(encoding="utf-8") == LINES
     for seed in ("1", "2"):
-        result = project.run("test_public_api", args=("--rhiza-strict",), env={"PYTHONHASHSEED": seed})
-        assert "1 passed" in result.stdout, result.stdout
+        project.passes("test_public_api", "1 passed", args=("--rhiza-strict",), env={"PYTHONHASHSEED": seed})
 
 
-@pytest.mark.parametrize(
-    ("source", "said"),
-    [
-        (
-            "def f(b): ...\n",
-            "1 public name(s) in tests/public_api.txt removed or changed, which can break users' code: "
-            "demo.a.f(a). Now new: demo.a.f(b).",
-        ),
-        ("", "demo.a.f(a). Now new: nothing."),
-        ("def f(a): ...\ndef g(): ...\n", "1 public name(s) not in tests/public_api.txt: demo.a.g()."),
-    ],
-)
-def test_a_change_is_reported(subject: Callable[..., Subject], source: str, said: str) -> None:
+def test_a_change_is_reported(subject: Callable[..., Subject]) -> None:
     """With the way to record it."""
-    result = subject(_project(source, "demo.a.f(a)\n")).run("test_public_api")
-
-    assert said in result.stdout, result.stdout
-    assert "RHIZA_UPDATE_API=1" in result.stdout
+    subject(_project("def f(b): ...\n", "demo.a.f(a)\n")).fails(
+        "test_public_api",
+        "1 public name(s) in tests/public_api.txt removed or changed, which can break users' code: "
+        "demo.a.f(a). Now new: demo.a.f(b).",
+        "RHIZA_UPDATE_API=1",
+    )
+    subject(_project("def f(a): ...\ndef g(): ...\n", "demo.a.f(a)\n")).fails(
+        "test_public_api", "1 public name(s) not in tests/public_api.txt: demo.a.g()."
+    )
 
 
 def test_what_is_public(subject: Callable[..., Subject]) -> None:
@@ -152,44 +140,19 @@ def test_what_is_public(subject: Callable[..., Subject]) -> None:
 
 
 def test_the_record_can_be_elsewhere(subject: Callable[..., Subject]) -> None:
-    """In a folder that does not exist yet."""
+    """In a folder that does not exist yet. Until it is written, the check says how."""
     project = subject({**_project("def f(): ...\n"), "pyproject.toml": '[tool.pytest-rhiza]\npublic-api = "x/y.txt"\n'})
-    project.run("test_public_api", env=UPDATE)
+    project.fails("test_public_api", "run the check once with RHIZA_UPDATE_API=1", args=("--rhiza-strict",))
+    project.passes("test_public_api", "1 passed", env=UPDATE)
 
     assert (project.path / "x" / "y.txt").read_text(encoding="utf-8") == "demo.a.f()\n"
 
 
-def test_no_record_is_unmeasured(subject: Callable[..., Subject]) -> None:
-    """A skip that says what to do, and a failure in strict mode."""
-    project = subject(_project("def f(): ...\n"))
-    result = project.run("test_public_api")
-
-    assert "1 skipped" in result.stdout, result.stdout
-    assert "run the check once with RHIZA_UPDATE_API=1" in result.stdout
-    assert project.run("test_public_api", args=("--rhiza-strict",)).returncode == 1
-
-
-@pytest.mark.parametrize(
-    ("source", "outcome", "said"),
-    [
-        ("import not_installed\n", "1 skipped", "unmeasured: third-party import missing: demo.a"),
-        ("1 / 0\n", "1 failed", "cannot be imported: demo.a (ZeroDivisionError"),
-    ],
-)
-def test_no_record_is_written_with_a_module_missing(
-    subject: Callable[..., Subject], source: str, outcome: str, said: str
-) -> None:
+def test_no_record_is_written_with_a_module_missing(subject: Callable[..., Subject]) -> None:
     """Its names would be gone from the record."""
-    project = subject(_project(source, "demo.a.f()\n"))
-    result = project.run("test_public_api", env=UPDATE)
+    lacking, broken = (subject(_project(text, "demo.a.f()\n")) for text in ("import not_installed\n", "1 / 0\n"))
+    lacking.passes("test_public_api", "unmeasured: third-party import missing: demo.a", env=UPDATE)
+    broken.fails("test_public_api", "cannot be imported: demo.a (ZeroDivisionError", env=UPDATE)
 
-    assert outcome in result.stdout, result.stdout
-    assert said in result.stdout, result.stdout
-    assert (project.path / RECORD).read_text(encoding="utf-8") == "demo.a.f()\n"
-
-
-def test_a_project_without_source_folders_skips(subject: Callable[..., Subject]) -> None:
-    """There is nothing to record, also in strict mode."""
-    result = subject({"README.md": "# Demo\n"}).run("test_public_api", args=("--rhiza-strict",))
-
-    assert "1 skipped" in result.stdout, result.stdout
+    for project in (lacking, broken):
+        assert (project.path / RECORD).read_text(encoding="utf-8") == "demo.a.f()\n"

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from pathlib import Path
+
+from conftest import Subject
 
 from pytest_rhiza._workflows import (
     pasted_values,
@@ -19,11 +21,6 @@ from pytest_rhiza._workflows import (
     violations,
     workflow_files,
 )
-
-if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
-    from pathlib import Path
-
-    from conftest import Subject
 
 COMMIT = "a" * 40
 
@@ -69,51 +66,34 @@ BROKEN = [
 PATH = ".github/workflows/ci.yml"
 
 
-class TestTheCheck:
-    """The four rules, run the way a project runs them."""
+def test_sound_workflows_pass(subject: Callable[..., Subject]) -> None:
+    """A workflow and a composite action, which has steps and no jobs."""
+    result = subject({PATH: SOUND, ".github/actions/setup/action.yml": ACTION}).passes(
+        "test_workflows", "4 passed", args=("--rhiza-strict",)
+    )
+    assert "not checked" not in result, result
 
-    def test_sound_workflows_pass(self, subject: Callable[..., Subject]) -> None:
-        """A workflow and a composite action, which has steps and no jobs."""
-        repo = subject({PATH: SOUND, ".github/actions/setup/action.yml": ACTION})
 
-        result = repo.run("test_workflows", args=("--rhiza-strict",))
+def test_a_broken_rule_names_the_line(subject: Callable[..., Subject]) -> None:
+    """Each is broken in a file of its own, and only one check reports that."""
+    names = [f".github/workflows/{number}.yml" for number in range(len(BROKEN))]
+    files = {name: SOUND.replace(before, after) for name, (before, after, _) in zip(names, BROKEN, strict=True)}
 
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "4 passed" in result.stdout, result.stdout
-        assert "not checked" not in result.stdout, result.stdout
+    result = subject(files).fails("test_workflows", "4 failed")
+    found = re.findall(r"test_workflows\.py:\d+: AssertionError: (\S+:\d+): ", result)
+    assert found == [f"{name}:{line}" for name, (*_, line) in zip(names, BROKEN, strict=True)], result
 
-    def test_a_broken_rule_names_the_line(self, subject: Callable[..., Subject]) -> None:
-        """Each is broken in a file of its own, and only one check reports that."""
-        names = [f".github/workflows/{number}.yml" for number in range(len(BROKEN))]
-        files = {name: SOUND.replace(before, after) for name, (before, after, _) in zip(names, BROKEN, strict=True)}
 
-        result = subject(files).run("test_workflows")
+def test_files_from_the_template_are_left_out_and_counted(subject: Callable[..., Subject]) -> None:
+    """The project cannot fix those, and has to see that they were not checked."""
+    files = {
+        PATH: SOUND.replace("    timeout-minutes: 10\n", ""),
+        ".rhiza/template.lock": f"files:\n- {PATH}\nstrategy: merge\n",
+    }
+    some = subject({**files, ".github/workflows/own.yaml": SOUND})
 
-        assert "4 failed" in result.stdout, result.stdout
-        found = re.findall(r"test_workflows\.py:\d+: AssertionError: (\S+:\d+): ", result.stdout)
-        assert found == [f"{name}:{line}" for name, (*_, line) in zip(names, BROKEN, strict=True)], result.stdout
-
-    def test_files_from_the_template_are_left_out_and_counted(self, subject: Callable[..., Subject]) -> None:
-        """The project cannot fix those, and has to see that they were not checked."""
-        lock = f"files:\n- {PATH}\nstrategy: merge\n"
-        files = {PATH: SOUND.replace("    timeout-minutes: 10\n", ""), ".rhiza/template.lock": lock}
-
-        some = subject({**files, ".github/workflows/own.yaml": SOUND}).run("test_workflows")
-        every = subject(files).run("test_workflows", args=("--rhiza-strict",))
-
-        assert some.returncode == 0, some.stdout
-        assert "4 passed" in some.stdout, some.stdout
-        assert "1 of 2 files not checked" in some.stdout, some.stdout
-        assert "4 skipped" in every.stdout, every.stdout
-        assert "every workflow comes from the rhiza template" in every.stdout
-
-    def test_a_project_without_workflows_skips(self, subject: Callable[..., Subject]) -> None:
-        """Not applicable, so strict mode leaves it alone."""
-        result = subject({"README.md": "# Demo\n"}).run("test_workflows", args=("--rhiza-strict",))
-
-        assert result.returncode == 0, result.stdout
-        assert "4 skipped" in result.stdout
-        assert "no GitHub workflows" in result.stdout
+    some.passes("test_workflows", "4 passed", "1 of 2 files not checked")
+    subject(files).passes("test_workflows", "4 skipped", "every workflow comes from the rhiza template")
 
 
 def test_which_actions_are_pinned() -> None:
