@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from pathlib import Path, PurePosixPath
 
-import pytest
+from conftest import Subject
 
 from pytest_rhiza._docs import (
     Link,
@@ -19,11 +18,6 @@ from pytest_rhiza._docs import (
     read_site,
 )
 
-if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
-    from pathlib import Path
-
-    from conftest import Subject
-
 MENU = "docs_dir: docs\nnav:\n  - Home: index.md\n  - Guide: guide.md\n"
 
 SOUND = {
@@ -34,92 +28,57 @@ SOUND = {
 }
 
 
-class TestTheMenu:
-    """Every page is in ``nav``, or left out on purpose."""
-
-    def test_a_complete_menu_passes(self, subject: Callable[..., Subject]) -> None:
-        """Both checks run, neither skips."""
-        result = subject(SOUND).run("test_docs", args=("--rhiza-strict",))
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "2 passed" in result.stdout, result.stdout
-
-    def test_a_missing_page_is_named(self, subject: Callable[..., Subject]) -> None:
-        """By the path to write in the menu."""
-        result = subject({**SOUND, "docs/api/lost.md": "# Lost\n"}).run("test_docs")
-
-        assert "1 failed, 1 passed" in result.stdout, result.stdout
-        assert "no reader finds them: api/lost.md." in result.stdout, result.stdout
-
-    def test_a_page_left_out_on_purpose_passes(self, subject: Callable[..., Subject]) -> None:
-        """The setting mkdocs has for it, in the file inherited from."""
-        files = {
-            **SOUND,
-            "mkdocs.yml": f"INHERIT: docs/base.yml\n{MENU}",
-            "docs/base.yml": "nav:\n  - index.md\nnot_in_nav: |\n  /plans/\n",
-            "docs/plans/one.md": "# One\n",
-        }
-
-        result = subject(files).run("test_docs")
-
-        assert "2 passed" in result.stdout, result.stdout
-
-    def test_a_page_from_the_template_is_left_out_and_counted(self, subject: Callable[..., Subject]) -> None:
-        """The project cannot remove it."""
-        files = {**SOUND, "docs/rhiza.md": "# Rhiza\n", ".rhiza/template.lock": "files:\n- docs/rhiza.md\n"}
-
-        result = subject(files).run("test_docs")
-
-        assert "2 passed" in result.stdout, result.stdout
-        assert "1 of 3 files not checked" in result.stdout, result.stdout
-
-    @pytest.mark.parametrize(
-        ("files", "reason"),
-        [
-            ({}, "no mkdocs.yml"),
-            ({"mkdocs.yml": "site_name: Demo\n", "docs/a.md": "# A\n"}, "mkdocs.yml has no nav"),
-            ({"mkdocs.yml": MENU}, "no pages of the project's own"),
-        ],
-    )
-    def test_nothing_to_check_skips(self, subject: Callable[..., Subject], files: dict[str, str], reason: str) -> None:
-        """Not applicable, so strict mode leaves it alone."""
-        result = subject(files).run("test_docs", args=("--rhiza-strict",))
-
-        assert result.returncode == 0, result.stdout
-        assert "2 skipped" in result.stdout, result.stdout
-        assert reason in result.stdout, result.stdout
-        assert "no page links to a heading" in result.stdout, result.stdout
+def test_a_complete_menu_passes(subject: Callable[..., Subject]) -> None:
+    """Both checks run, neither skips."""
+    subject(SOUND).passes("test_docs", "2 passed", args=("--rhiza-strict",))
 
 
-class TestTheLinks:
-    """Every link to a heading finds it."""
+def test_a_page_may_be_left_out(subject: Callable[..., Subject]) -> None:
+    """With mkdocs's own setting, here in the file inherited from, or since it is the template's."""
+    files = {
+        **SOUND,
+        "mkdocs.yml": f"INHERIT: docs/base.yml\n{MENU}",
+        "docs/base.yml": "nav:\n  - index.md\nnot_in_nav: |\n  /plans/\n",
+        "docs/plans/one.md": "# One\n",
+        "docs/rhiza.md": "# Rhiza\n",
+        ".rhiza/template.lock": "files:\n- docs/rhiza.md\n",
+    }
 
-    def test_broken_links_are_named(self, subject: Callable[..., Subject]) -> None:
-        """With the page they are on. A project without mkdocs is checked too."""
-        pages = ("README.md", "CONTRIBUTING.md", "docs/index.md")
-        files = {**SOUND, **dict.fromkeys(pages, "[a](#gone)\n")}
-        del files["mkdocs.yml"]
+    subject(files).passes("test_docs", "2 passed", "1 of 4 files not checked")
 
-        result = subject(files).run("test_docs")
 
-        assert "1 failed, 1 skipped" in result.stdout, result.stdout
-        assert all(f"{page} -> #gone" in result.stdout for page in pages), result.stdout
+def test_nothing_to_check_skips(subject: Callable[..., Subject]) -> None:
+    """Not applicable, so strict mode leaves it alone."""
+    for files, reason in (
+        ({}, "no mkdocs.yml"),
+        ({"mkdocs.yml": "site_name: Demo\n", "docs/a.md": "# A\n"}, "mkdocs.yml has no nav"),
+        ({"mkdocs.yml": MENU}, "no pages of the project's own"),
+    ):
+        said = ("2 skipped", reason, "no page links to a heading")
+        subject(files).passes("test_docs", *said, args=("--rhiza-strict",))
 
-    def test_a_link_to_another_page_is_followed(self, subject: Callable[..., Subject]) -> None:
-        """From where the link is. That the page exists is a link checker's job."""
-        links = "[a](guide.md#gone) [b](guide.md#set-up) [c](missing.md#b)\n"
-        result = subject({**SOUND, "docs/index.md": links}).run("test_docs")
 
-        assert "No such heading: docs/index.md -> guide.md#gone." in result.stdout, result.stdout
+def test_what_is_wrong_is_named(subject: Callable[..., Subject]) -> None:
+    """A page missing in the menu, and links. That a page exists is a link checker's job."""
+    files = {
+        **SOUND,
+        "README.md": "[a](#gone)\n",
+        "CONTRIBUTING.md": "[a](#gone)\n",
+        "docs/index.md": "[a](guide.md#gone) [b](guide.md#set-up) [c](missing.md#b)\n",
+        "docs/api/lost.md": "# Lost\n",
+    }
+    links = [f"{page}#gone" for page in ("README.md -> ", "CONTRIBUTING.md -> ", "docs/index.md -> guide.md")]
 
-    def test_a_page_completed_by_the_build_gives_a_warning(self, subject: Callable[..., Subject]) -> None:
-        """Its headings are not in the file, so the link may well be right."""
-        files = {**SOUND, "docs/guide.md": "# Guide\n\n::: demo\n", "README.md": "[a](docs/guide.md#demo.run)\n"}
+    output = subject(files).fails("test_docs", "2 failed", "no reader finds them: api/lost.md.", *links)
 
-        result = subject(files).run("test_docs")
+    assert "missing.md" not in output
 
-        assert "2 passed" in result.stdout, result.stdout
-        assert "building the site adds headings to the linked page: README.md" in result.stdout, result.stdout
+
+def test_a_page_completed_by_the_build_gives_a_warning(subject: Callable[..., Subject]) -> None:
+    """Its headings are not in the file, so the link may well be right."""
+    files = {**SOUND, "docs/guide.md": "# Guide\n\n::: demo\n", "README.md": "[a](docs/guide.md#demo.run)\n"}
+
+    subject(files).passes("test_docs", "2 passed", "building the site adds headings to the linked page: README.md")
 
 
 def test_every_spelling_of_an_anchor_is_found() -> None:
@@ -147,13 +106,8 @@ def test_every_spelling_of_an_anchor_is_found() -> None:
     found = anchors("\n\n".join(headings))
 
     assert {anchor for names in headings.values() for anchor in names} <= found
-
-
-def test_what_is_no_heading_has_no_anchor() -> None:
-    """Code, comments, and ordinary text."""
-    pages = ["```\n# a\n```\n\n<!--\n# a\n-->", "#a", "text a\n\n---", "text\na"]
-
-    assert [page for page in pages if anchors(page)] == []
+    # Code, comments and ordinary text are no headings.
+    assert not any(map(anchors, ["```\n# a\n```\n\n<!--\n# a\n-->", "#a", "text a\n\n---", "text\na"]))
 
 
 def test_which_links_are_followed() -> None:

@@ -60,7 +60,7 @@ defect are still worth looking for.
 | Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
 | Complexity | `C901` in `ruff.toml` |
 | Architecture, messages, encodings, dependencies | `tests/test_repository.py` |
-| Public interface, documented settings | `tests/test_repository.py` |
+| Public interface, documented settings | `tests/test_repository.py`, `tests/checks.txt` |
 | CI wiring, pinned actions, systems and versions tested | `tests/test_repository.py` |
 | Checks that fail a correct project | `tests/test_package.py` |
 | Skips that read as passes | `tests/test_repository.py` |

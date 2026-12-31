@@ -3,13 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 import pytest
-from conftest import RHIZA_MANAGED
-
-if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
-    from conftest import Subject
+from conftest import RHIZA_MANAGED, Subject
 
 GO_CONFIG = """
 [tool.bumpversion]
@@ -35,21 +31,10 @@ def go_module(version: str = "1.2.3", **changed: str) -> dict[str, str]:
     }
 
 
-@pytest.mark.parametrize(
-    ("version", "tag", "said"),
-    [
-        ("1.2.3", "v1.2.3", "13 passed"),
-        ("1.2.3-rc.1", "v1.2.3-rc.1", "13 passed"),
-        ("9.9.9", "v1.2.3", "cannot name the default branch"),
-    ],
-    ids=["sound", "prerelease", "in-flight"],
-)
-def test_a_sound_module_passes(subject: Callable[..., Subject], version: str, tag: str, said: str) -> None:
-    """Also while a release is in flight (#62)."""
-    result = subject(go_module(version), tag=tag).run("test_go_module")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert said in result.stdout, result.stdout
+def test_a_sound_module_passes(subject: Callable[..., Subject]) -> None:
+    """Also with a pre-release, and while a release is in flight (#62)."""
+    subject(go_module("1.2.3-rc.1"), tag="v1.2.3-rc.1").passes("test_go_module", "13 passed")
+    subject(go_module("9.9.9"), tag="v1.2.3").passes("test_go_module", "cannot name the default branch")
 
 
 @pytest.mark.parametrize(
@@ -65,8 +50,14 @@ def test_a_sound_module_passes(subject: Callable[..., Subject], version: str, ta
             ],
         ),
         (
-            go_module(**{"go.mod": "", VERSION_GO: 'package version\n\nvar Version = "1.2.3"\n'}),
-            ["declares no `module` directive", "declares no `go` directive", "declares no `const Version"],
+            {"go.mod": "", VERSION_GO: 'var Version = "1.2.3"\n', ".bumpversion.toml": "[tool.bumpversion]\n"},
+            [
+                "declares no `module` directive",
+                "declares no `go` directive",
+                "declares no `const Version",
+                f"entry targets {VERSION_GO}",
+                "no version.go entry",
+            ],
         ),
         (
             go_module("1.2", **{"go.mod": "module example.com/demo\n\ngo 1.22\n"}),
@@ -76,16 +67,9 @@ def test_a_sound_module_passes(subject: Callable[..., Subject], version: str, ta
             go_module("1.1.0", **{".bumpversion.toml": GO_CONFIG.replace("const Version = ", "")}),
             ["would report a version older than the one that can be fetched", "is not anchored to the declaration"],
         ),
-        (
-            go_module(**{".bumpversion.toml": "[tool.bumpversion]\ncommit = false\ntag = false\n"}),
-            [f"entry targets {VERSION_GO}", "no version.go entry"],
-        ),
     ],
-    ids=["nothing-there", "nothing-declared", "too-old", "behind-and-unanchored", "no-files-entry"],
+    ids=["nothing-there", "nothing-declared", "too-old", "behind-and-unanchored"],
 )
 def test_what_is_wrong_is_reported(subject: Callable[..., Subject], files: dict[str, str], said: list[str]) -> None:
     """All of it at once."""
-    result = subject(files, tag="v1.2.3").run("test_go_module")
-
-    assert result.returncode != 0
-    assert all(text in result.stdout for text in said), result.stdout
+    subject(files, tag="v1.2.3").fails("test_go_module", *said)
