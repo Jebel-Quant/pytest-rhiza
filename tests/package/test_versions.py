@@ -1,31 +1,12 @@
-"""The tag-versus-declared-version rule is an inequality, and the direction matters.
-
-Issue #62: all three language layers asserted ``declared == newest tag``. That is true of
-a repository sitting between releases, and false of one *during* a release — which is the
-only time the assertion gets read by anyone. ``/rhiza:release`` is two-phase by necessity
-(a squash-merge rewrites the branch's commits, so a tag cut before the merge names a SHA
-that never lands), so the bump lands by pull request and the tag follows. For the whole
-life of that pull request the manifest leads the newest tag by one step.
-
-The check runs in CI and feeds the branch-protection gate, so equality did not merely
-misreport — it made every release pull request unmergeable. It had been dormant only
-because CI checked out shallow and the ``latest_tag`` fixture skipped (#34); closing that
-is what exposed this.
-
-These tests pin the direction, because a future simplification back to ``==`` would look
-tidier and would resurrect the bug:
-
-* :func:`test_ahead_is_a_release_in_flight` is the case equality got wrong.
-* :func:`test_behind_is_drift` is the defect the assertion actually exists to catch, and
-  must keep failing.
-* :func:`test_equal_is_the_steady_state` is the between-releases case, which both the old
-  and the new rule accept — it is here so a mistaken inversion cannot pass unnoticed.
-"""
+"""Tests for ``_versions``, and for finding the bump-my-version config."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
+from pytest_rhiza._bumpversion import bumpversion_table, has_bumpversion_section
 from pytest_rhiza._versions import assert_declared_version_not_behind_tag
 
 # The two strings every call needs and no assertion reads for its verdict. Held here so
@@ -92,3 +73,21 @@ def test_unparseable_versions_fail_as_assertions(tag: str, declared: str) -> Non
     """
     with pytest.raises(AssertionError, match="not a valid version"):
         assert_declared_version_not_behind_tag(tag, declared, **CONTEXT)
+
+
+@pytest.mark.parametrize(
+    ("body", "table"),
+    [
+        ("[tool.bumpversion]\ncommit = false\n", {"commit": False}),
+        ('[project]\nname = "x"\n', {}),
+        ('[tool]\nbumpversion = "yes"\n', {}),
+    ],
+    ids=["table", "missing", "not-a-table"],
+)
+def test_only_a_table_is_a_bumpversion_config(tmp_path: Path, body: str, table: dict[str, object]) -> None:
+    """The two functions agree on that."""
+    path = tmp_path / "pyproject.toml"
+    path.write_text(body, encoding="utf-8")
+
+    assert bumpversion_table(path) == table
+    assert has_bumpversion_section(path) is bool(table)

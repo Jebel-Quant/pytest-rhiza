@@ -1,4 +1,4 @@
-"""Tests for ``_release_state``: how long a release may stay in flight (#85), asked of real repositories."""
+"""Tests for ``_release_state``, how long a release may stay in flight (#85), and for the check of release tags."""
 
 from __future__ import annotations
 
@@ -415,3 +415,69 @@ class TestTheSameNumberElsewhereInTheManifest:
         assert result.returncode != 0, result.stdout + result.stderr
         assert "1 failed" in result.stdout, result.stdout
         assert "has been merged into origin/main" in result.stdout, result.stdout
+
+
+class TestReachability:
+    """``checks/test_release_tags.py``: the newest tag is on a commit that some branch contains."""
+
+    def test_a_tag_no_branch_contains_is_reported(self, subject: Callable[..., Subject]) -> None:
+        """As a squash merge leaves it. Checking the tag out does not make it a branch (#195)."""
+        repo = subject({"README.md": "# Demo\n"})
+        repo.commit("release", tag="v2.0.0")
+        repo.git("reset", "--hard", "HEAD~1")
+
+        for ref in ("HEAD", "v2.0.0"):
+            repo.git("checkout", "--quiet", ref)
+            result = repo.run("test_release_tags")
+
+            assert result.returncode != 0, result.stdout + result.stderr
+            assert "which no branch contains" in result.stdout, result.stdout
+
+    @pytest.mark.parametrize("remote_only", [False, True], ids=["local-branch", "remote-branch"])
+    def test_a_sound_tag_passes_from_a_detached_head(self, subject: Callable[..., Subject], remote_only: bool) -> None:
+        """A CI checkout may have remote-tracking branches and no local one."""
+        repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
+        branch = repo.git("branch", "--show-current").stdout.strip()
+        repo.git("checkout", "--quiet", "v1.2.3")
+        if remote_only:
+            repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+            repo.git("branch", "--quiet", "-D", branch)
+
+        result = repo.run("test_release_tags")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout, result.stdout
+
+    def test_a_checkout_without_any_branch_is_unmeasured(self, subject: Callable[..., Subject]) -> None:
+        """Only the tag was fetched, so nothing says which branch it is on."""
+        repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
+        branch = repo.git("branch", "--show-current").stdout.strip()
+        repo.git("checkout", "--quiet", "v1.2.3")
+        repo.git("branch", "--quiet", "-D", branch)
+
+        result = repo.run("test_release_tags")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "unmeasured: no branch is present locally" in result.stdout, result.stdout
+
+    def test_a_tag_that_does_not_resolve_to_a_commit_skips(self, subject: Callable[..., Subject]) -> None:
+        """A tag on something else, here a tree, cannot be judged (#45)."""
+        repo = subject({"README.md": "# Demo\n"})
+        tree = repo.git("rev-parse", "HEAD^{tree}").stdout.strip()
+        repo.git("tag", "v3.0.0", tree)
+
+        result = repo.run("test_release_tags")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "tagged commit for v3.0.0 is not present locally" in result.stdout, result.stdout
+
+    def test_a_shallow_clone_skips_because_the_graph_is_incomplete(self, subject: Callable[..., Subject]) -> None:
+        """CI clones shallowly by default, and every such run would fail."""
+        origin = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
+        clone = subject(git=False)
+        clone.git("clone", "--quiet", "--depth", "1", "--branch", "v1.2.3", origin.path.as_uri(), ".")
+
+        result = clone.run("test_release_tags")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "shallow clone" in result.stdout, result.stdout

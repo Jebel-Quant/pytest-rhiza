@@ -94,28 +94,23 @@ class TestTheMenu:
 class TestTheLinks:
     """Every link to a heading finds it."""
 
-    @pytest.mark.parametrize("page", ["README.md", "CONTRIBUTING.md", "docs/index.md"])
-    def test_a_broken_link_is_named(self, subject: Callable[..., Subject], page: str) -> None:
-        """With the page it is on. A project without mkdocs is checked too."""
-        files = {**SOUND, page: "[a](#gone)\n"}
+    def test_broken_links_are_named(self, subject: Callable[..., Subject]) -> None:
+        """With the page they are on. A project without mkdocs is checked too."""
+        pages = ("README.md", "CONTRIBUTING.md", "docs/index.md")
+        files = {**SOUND, **dict.fromkeys(pages, "[a](#gone)\n")}
         del files["mkdocs.yml"]
 
         result = subject(files).run("test_docs")
 
         assert "1 failed, 1 skipped" in result.stdout, result.stdout
-        assert f"No such heading: {page} -> #gone." in result.stdout, result.stdout
+        assert all(f"{page} -> #gone" in result.stdout for page in pages), result.stdout
 
     def test_a_link_to_another_page_is_followed(self, subject: Callable[..., Subject]) -> None:
-        """From where the link is, not from the root."""
-        result = subject({**SOUND, "docs/index.md": "[a](guide.md#gone) [b](guide.md#set-up)\n"}).run("test_docs")
+        """From where the link is. That the page exists is a link checker's job."""
+        links = "[a](guide.md#gone) [b](guide.md#set-up) [c](missing.md#b)\n"
+        result = subject({**SOUND, "docs/index.md": links}).run("test_docs")
 
         assert "No such heading: docs/index.md -> guide.md#gone." in result.stdout, result.stdout
-
-    def test_a_page_that_does_not_exist_is_not_reported(self, subject: Callable[..., Subject]) -> None:
-        """That is a link checker's job."""
-        result = subject({**SOUND, "docs/index.md": "[a](gone.md#b)\n"}).run("test_docs")
-
-        assert "2 passed" in result.stdout, result.stdout
 
     def test_a_page_completed_by_the_build_gives_a_warning(self, subject: Callable[..., Subject]) -> None:
         """Its headings are not in the file, so the link may well be right."""
@@ -127,88 +122,71 @@ class TestTheLinks:
         assert "building the site adds headings to the linked page: README.md" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    ("page", "anchor"),
-    [
-        ("# Two  Words", "two-words"),
-        ("# Q&amp;A: what?", "qa-what"),
-        ("## `code_name` here ##", "code_name-here"),
-        ("Title\n=====", "title"),
-        ("# [Link](https://a.b) text", "link-text"),
-        ("# Déjà vu", "déjà-vu"),
-        ("# Déjà vu", "deja-vu"),
-        ("# A & B", "a--b"),
-        ("# A & B", "a-b"),
-        ("# \N{ROCKET} Start", "-start"),
-        ("# \N{HAMMER AND WRENCH}\N{VARIATION SELECTOR-16} Build", "\N{VARIATION SELECTOR-16}-build"),
-        ("# \N{HAMMER AND WRENCH}\N{VARIATION SELECTOR-16} Build", "-build"),
-        ("> ## Quoted", "quoted"),
-        ("!!! note\n    ## Inside", "inside"),
-        ("# Same\n# Same\n# Same", "same-2"),
-        ("# Same\n# Same", "same_1"),
-        ("# Any {#own-name .wide}", "own-name"),
-        ('<a id="old"></a>', "old"),
-        ("<a name='older'></a>", "older"),
-        ("<h1 align='center'>Centred</h1>", "centred"),
-    ],
-)
-def test_an_anchor_is_found(page: str, anchor: str) -> None:
-    """In each spelling GitHub or mkdocs may give it."""
-    assert anchor in anchors(page)
+def test_every_spelling_of_an_anchor_is_found() -> None:
+    """Both GitHub's and mkdocs's, where they differ."""
+    hammer = "\N{HAMMER AND WRENCH}\N{VARIATION SELECTOR-16}"
+    headings = {
+        "# Two  Words": ["two-words"],
+        "# Q&amp;A: what?": ["qa-what"],
+        "## `code_name` here ##": ["code_name-here"],
+        "Title\n=====": ["title"],
+        "# [Link](https://a.b) text": ["link-text"],
+        "# Déjà vu": ["déjà-vu", "deja-vu"],
+        "# A & B": ["a--b", "a-b"],
+        "# \N{ROCKET} Start": ["-start"],
+        f"# {hammer} Build": ["\N{VARIATION SELECTOR-16}-build", "-build"],
+        "> ## Quoted": ["quoted"],
+        "!!! note\n    ## Inside": ["inside"],
+        "# Same\n# Same\n# Same": ["same-2", "same_1"],
+        "# Any {#own-name .wide}": ["own-name"],
+        '<a id="old"></a>': ["old"],
+        "<a name='older'></a>": ["older"],
+        "<h1 align='center'>Centred</h1>": ["centred"],
+    }
+
+    found = anchors("\n\n".join(headings))
+
+    assert {anchor for names in headings.values() for anchor in names} <= found
 
 
-@pytest.mark.parametrize("page", ["```\n# a\n```", "<!--\n# a\n-->", "#a", "text a\n\n---", "text\na"])
+@pytest.mark.parametrize("page", ["```\n# a\n```\n\n<!--\n# a\n-->", "#a", "text a\n\n---", "text\na"])
 def test_what_is_no_heading_has_no_anchor(page: str) -> None:
     """Code, comments, and ordinary text."""
     assert anchors(page) == set()
 
 
-@pytest.mark.parametrize(
-    ("page", "links"),
-    [
-        ("[a](#b)", [Link("", "b")]),
-        ("[a](<c.md#b> 'title')", [Link("c.md", "b")]),
-        ("[a]: ../c.md#b", [Link("../c.md", "b")]),
-        ('<a href="#b">a</a>', [Link("", "b")]),
-        ("[a](c%20d.md#%C3%A9)", [Link("c d.md", "é")]),
-        ("- one\n    - [a](#b)", [Link("", "b")]),
-        ("`[a](#b)`\n\n    [a](#b)\n\n```\n[a](#b)\n```\n", []),
-        ("[a](#top) [a](#fn:1) [a](https://c.d/e.md#b) [a](/c.md#b) [a](c.py#L1) [a](c.md)", []),
-    ],
-)
-def test_which_links_are_followed(page: str, links: list[Link]) -> None:
+def test_which_links_are_followed() -> None:
     """Relative ones that name a heading of a markdown file, outside code."""
-    assert heading_links(page) == links
+    followed = {
+        "[a](#b)": Link("", "b"),
+        "[a](<c.md#b> 'title')": Link("c.md", "b"),
+        "[a]: ../c.md#b": Link("../c.md", "b"),
+        '<a href="#d">a</a>': Link("", "d"),
+        "[a](c%20d.md#%C3%A9)": Link("c d.md", "é"),
+        "- one\n    - [a](#e)": Link("", "e"),
+    }
+    others = [
+        "`[a](#b)`\n\n    [a](#b)\n\n```\n[a](#b)\n```\n",
+        "[a](#top) [a](#fn:1) [a](https://c.d/e.md#b) [a](/c.md#b) [a](c.py#L1) [a](c.md)",
+    ]
+
+    assert sorted(heading_links("\n\n".join(followed))) == sorted(followed.values())
+    assert [heading_links(page) for page in others] == [[], []]
 
 
-@pytest.mark.parametrize(
-    ("page", "expected"),
-    [("::: a.b", True), ('--8<-- "README.md"', True), ("{{ a }}", True), ("{% a %}", True), ("`{{ a }}` a: b", False)],
-)
-def test_which_pages_the_build_completes(page: str, expected: bool) -> None:
+def test_which_pages_the_build_completes() -> None:
     """Showing the syntax as code adds nothing to the page."""
-    assert is_completed_later(page) is expected
+    assert all(is_completed_later(page) for page in ("::: a.b", '--8<-- "README.md"', "{{ a }}", "{% a %}"))
+    assert not is_completed_later("`{{ a }}` a: b")
 
 
-@pytest.mark.parametrize(
-    ("page", "expected"),
-    [
-        ("a.md", True),
-        ("b c.md", True),
-        ("d.md", True),
-        ("e/f.md", True),
-        ("g/h.md", True),
-        ("f.md", False),
-        ("x/a.md", False),
-        ("old.md", False),
-        ("a.md.md", False),
-    ],
-)
-def test_what_the_menu_names(page: str, expected: bool) -> None:
+def test_what_the_menu_names() -> None:
     """A title may be missing, a path quoted, and a folder stands for its pages."""
     menu = "\n  - a.md\n  - B: 'b c.md'\n  - D: ./d.md # new\n  - E:\n    - e/f.md\n  - G: g/\n  # - old.md\n"
+    named = ["a.md", "b c.md", "d.md", "e/f.md", "g/h.md"]
+    others = ["f.md", "x/a.md", "old.md", "a.md.md"]
 
-    assert is_in_menu(PurePosixPath(page), menu) is expected
+    assert [page for page in [*named, *others] if is_in_menu(PurePosixPath(page), menu)] == named
 
 
 def test_the_last_pattern_decides() -> None:

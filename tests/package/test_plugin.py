@@ -9,9 +9,14 @@ from __future__ import annotations
 
 import shutil
 import subprocess  # nosec B404
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
+    from conftest import Subject
 
 _GIT = shutil.which("git") or "/usr/bin/git"
 
@@ -160,3 +165,36 @@ class TestLatestTag:
     def test_a_malformed_tag_is_still_reported_when_it_is_the_only_one(self, pytester: pytest.Pytester) -> None:
         """Returned rather than skipped, so the version checks can fail on it by name."""
         _assert_latest_tag(pytester, ("v1.0.0.oops",), "v1.0.0.oops")
+
+
+class TestStrictMode:
+    """``--rhiza-strict`` fails a check that could not measure anything (#133), since a skip reads as a pass (#34)."""
+
+    @pytest.mark.parametrize(
+        ("check", "args", "env", "said"),
+        [
+            # Skipped in a fixture, and then in the test itself.
+            ("test_release_tags", (), {}, "unmeasured: No version tags found in repository"),
+            ("test_release_tags", ("--rhiza-strict",), {}, "--rhiza-strict: unmeasured: No version tags found"),
+            ("test_release_tags", (), {"RHIZA_STRICT": "1"}, "--rhiza-strict: unmeasured: No version tags found"),
+            ("test_docstrings", ("--rhiza-strict",), {}, "--rhiza-strict: unmeasured: No doctest folder found"),
+        ],
+        ids=["off", "flag", "variable", "in-the-test"],
+    )
+    def test_an_unmeasured_skip_fails(
+        self, subject: Callable[..., Subject], check: str, args: tuple[str, ...], env: dict[str, str], said: str
+    ) -> None:
+        """Only in strict mode, so that an upgrade alone fails nobody."""
+        result = subject({"README.md": "# demo\n"}).run(check, args=args, env=env)
+
+        assert (result.returncode != 0) is said.startswith("--rhiza-strict"), result.stdout + result.stderr
+        assert said in result.stdout, result.stdout
+
+    def test_a_skip_for_what_does_not_apply_never_fails(self, subject: Callable[..., Subject]) -> None:
+        """A crate that inherits its version has nothing to compare."""
+        repo = subject({"Cargo.toml": '[package]\nname = "demo"\nversion.workspace = true\n'}, tag="v1.2.3")
+
+        result = repo.run("test_cargo_toml", args=("--rhiza-strict", "-k", "semver"))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "inherited from the workspace" in result.stdout, result.stdout

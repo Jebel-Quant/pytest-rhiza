@@ -98,7 +98,15 @@ class TestGit:
         before = caller.git("for-each-ref").stdout
 
         result = subprocess.run(  # nosec B603
-            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/checks/test_check_release_tags.py"],
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "tests/package/test_release_state.py::TestReachability",
+            ],
             cwd=Path(__file__).parents[2],
             env={**os.environ, "GIT_DIR": str(caller.path / ".git")},
             capture_output=True,
@@ -129,7 +137,6 @@ class TestGit:
                 "-q",
                 "-p",
                 "no:cacheprovider",
-                "tests/checks/test_strict.py",
                 "tests/package/test_plugin.py",
             ],
             cwd=Path(__file__).parents[2],

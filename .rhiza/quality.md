@@ -63,7 +63,7 @@ defect are still worth looking for.
 | Public interface, documented settings | `tests/repo/test_public_interface.py` |
 | CI wiring, pinned actions, systems and versions tested | `tests/repo/test_workflows.py` |
 | Checks that fail a correct project | `tests/checks/test_valid_projects.py` |
-| Skips that read as passes | `tests/repo/test_skip_classification.py` |
+| Skips that read as passes | `tests/repo/test_architecture.py` |
 
 ## Emphasis
 

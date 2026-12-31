@@ -244,15 +244,15 @@ mode (#34) is the one this suite is most careful about.
   it attempts none.
 - **Version numbers live in exactly two places**, kept in step by
   `[[tool.bumpversion.files]]`: `[project].version` (read natively) and
-  `pytest_rhiza.__version__`. `tests/repo/test_version.py` asserts both that they agree and that
+  `pytest_rhiza.__version__`. `tests/repo/test_packaging.py` asserts both that they agree and that
   the bumpversion entry still exists. It sat three releases stale when that entry was
   described in a comment but never written (#12).
 - **No version literal in `README.md`.** The documented pin is a `<version>` placeholder;
   nothing bumps a number written there, so it rotted at `0.1.0` for three releases (#17).
-  `tests/repo/test_readme_pin.py` keeps a literal from creeping back.
+  `tests/repo/test_packaging.py` keeps a literal from creeping back.
 - **`src/pytest_rhiza/py.typed` is what makes `mypy --strict` worth anything to a consumer.**
   Without the PEP 561 marker a type checker must treat the installed package as untyped, so
-  every annotation stops at this repository's edge (#73). `tests/repo/test_py_typed.py` guards it
+  every annotation stops at this repository's edge (#73). `tests/repo/test_packaging.py` guards it
   in two directions, because the failure is silent here: the suite runs against an editable
   install, which finds the marker in `src` whether or not the wheel would ship it.
 - **Nothing here invokes `jebel-quant/rhiza`.** That repo pins pytest-rhiza as a dependency,

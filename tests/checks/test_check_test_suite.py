@@ -47,9 +47,9 @@ def _parsed(body: str) -> dict[str, ast.Module]:
     return {name: ast.parse(text) for name, text in _suite(body).items()}
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
+def test_a_test_that_checks_something_passes() -> None:
+    """Itself, through a helper that calls a helper, or through a fixture."""
+    bodies = [
         "def test_a():\n    assert 1\n",
         "async def test_a():\n    assert 1\n",
         "def test_a():\n    with pytest.raises(ValueError):\n        f()\n",
@@ -62,12 +62,9 @@ def _parsed(body: str) -> dict[str, ast.Module]:
         "def test_a():\n    subprocess.run(['a'], check=True)\n",
         "def helper():\n    f()\n",
         "class A:\n    def test(self):\n        raise AssertionError\n",
-    ],
-)
-def test_a_test_that_checks_something_passes(body: str) -> None:
-    """Itself, through a helper that calls a helper, or through a fixture."""
-    assert idle_tests(_parsed(body)) == []
-    assert switched_off(_parsed(body)) == []
+    ]
+
+    assert [body for body in bodies if idle_tests(_parsed(body)) or switched_off(_parsed(body))] == []
 
 
 @pytest.mark.parametrize(
@@ -129,14 +126,13 @@ def test_what_only_mentions_a_skip_passes(subject: Callable[..., Subject]) -> No
     assert "2 passed" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    "name", ["tests", "tests/test_a.py", "tests/test_a.py::TestA", "tests/test_a.py::TestA::test_a"]
-)
-def test_an_exception_covers_all_it_holds(subject: Callable[..., Subject], name: str) -> None:
+def test_an_exception_covers_all_it_holds(subject: Callable[..., Subject]) -> None:
     """A folder, a file, a class or a test."""
     body = "class TestA:\n    def test_a(self):\n        pytest.skip()\n"
-    settings = f'[tool.pytest-rhiza]\ntests-may-skip = ["{name}"]\ntests-without-assertion = ["{name}"]\n'
-    result = subject({**_suite(body), "pyproject.toml": settings}).run("test_test_suite")
+    files = dict.fromkeys(("tests/sub/test_a.py", "tests/test_b.py", "tests/test_c.py", "tests/test_d.py"), body)
+    names = '["tests/sub", "tests/test_b.py", "tests/test_c.py::TestA", "tests/test_d.py::TestA::test_a"]'
+    settings = f"[tool.pytest-rhiza]\ntests-may-skip = {names}\ntests-without-assertion = {names}\n"
+    result = subject({**files, "pyproject.toml": settings}).run("test_test_suite")
 
     assert "2 passed" in result.stdout, result.stdout
 

@@ -118,34 +118,33 @@ class TestTheCheck:
         assert "no GitHub workflows" in result.stdout
 
 
-@pytest.mark.parametrize(
-    ("line", "found"),
-    [
-        ("- uses: a/b@v1", True),
-        ("- uses: a/b@main # v1.0.0", True),
-        (f"- uses: a/b@{'a' * 39}", True),
-        (f"- uses: 'a/b@{COMMIT}'", False),
-        ("- uses: docker://alpine:3", True),
-        (f"- uses: docker://alpine@sha256:{'b' * 64}", False),
-        ("- uses: ./.github/actions/setup", False),
-        ("- uses:", False),
-        ("# - uses: a/b@v1", False),
-        ("- run: |\n    uses: a/b@v1", False),
-        ("- with: {a: b}\n  uses: a/b@v1", True),
-    ],
-)
-def test_which_actions_are_pinned(line: str, found: bool) -> None:
+def test_which_actions_are_pinned() -> None:
     """A script that mentions ``uses:`` uses nothing."""
-    assert bool(unpinned_actions(line)) is found
+    unpinned = [
+        "- uses: a/b@v1",
+        "- uses: a/b@main # v1.0.0",
+        f"- uses: a/b@{'a' * 39}",
+        "- uses: docker://alpine:3",
+        "- with: {a: b}\n  uses: a/b@v1",
+    ]
+    fine = [
+        f"- uses: 'a/b@{COMMIT}'",
+        f"- uses: docker://alpine@sha256:{'b' * 64}",
+        "- uses: ./.github/actions/setup",
+        "- uses:",
+        "# - uses: a/b@v1",
+        "- run: |\n    uses: a/b@v1",
+    ]
+
+    assert [step for step in [*unpinned, *fine] if unpinned_actions(step)] == unpinned
 
 
-@pytest.mark.parametrize(
-    ("value", "found"),
-    [("true", True), ("'True'", True), ("true # for now", True), ("false", False), ("${{ matrix.new }}", False)],
-)
-def test_which_failures_are_tolerated(value: str, found: bool) -> None:
+def test_which_failures_are_tolerated() -> None:
     """Only a step that may always fail."""
-    assert bool(tolerated_failures(f"- run: a\n  continue-on-error: {value}\n")) is found
+    always = ["true", "'True'", "true # for now"]
+    values = [*always, "false", "${{ matrix.new }}"]
+
+    assert [value for value in values if tolerated_failures(f"- run: a\n  continue-on-error: {value}\n")] == always
 
 
 @pytest.mark.parametrize(
@@ -191,10 +190,9 @@ def test_which_jobs_have_a_time_limit(job: str, found: bool) -> None:
     assert unbounded_jobs(text) == ([6] if found else [])
 
 
-@pytest.mark.parametrize("text", ["", "jobs:\n", "jobs:\n  a:\n", ACTION])
-def test_a_file_without_jobs_has_none_unbounded(text: str) -> None:
+def test_a_file_without_jobs_has_none_unbounded() -> None:
     """An action has steps and no jobs."""
-    assert unbounded_jobs(text) == []
+    assert not any(unbounded_jobs(text) for text in ("", "jobs:\n", "jobs:\n  a:\n", ACTION))
 
 
 @pytest.mark.parametrize(
