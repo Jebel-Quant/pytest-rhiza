@@ -7,8 +7,7 @@ something legitimate, and a broken subject proves it would have caught the defec
 check that only ever meets a sound subject is indistinguishable from one that asserts
 nothing.
 
-The count assertions matter as much as the exit statuses, for the reason
-``test_checks.py`` gives: a check module whose collection silently produced nothing
+The count assertions matter as much as the exit statuses: a check module whose collection silently produced nothing
 reports success, and "0 passed" is the shape that failure takes.
 """
 

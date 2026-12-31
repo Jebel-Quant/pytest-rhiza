@@ -1,11 +1,18 @@
-"""Subject-repository tests for ``checks/test_test_suite.py``."""
+"""Tests for ``checks/test_test_suite.py``.
+
+How a test can check something or be switched off is tested on the helpers, what the check
+says in whole runs.
+"""
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import pytest
+
+from pytest_rhiza._test_suite import idle_tests, switched_off
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -35,6 +42,11 @@ def _suite(body: str) -> dict[str, str]:
     return {"tests/conftest.py": CONFTEST, "tests/test_a.py": body}
 
 
+def _parsed(body: str) -> dict[str, ast.Module]:
+    """Return the same project, parsed."""
+    return {name: ast.parse(text) for name, text in _suite(body).items()}
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -52,11 +64,10 @@ def _suite(body: str) -> dict[str, str]:
         "class A:\n    def test(self):\n        raise AssertionError\n",
     ],
 )
-def test_a_test_that_checks_something_passes(subject: Callable[..., Subject], body: str) -> None:
+def test_a_test_that_checks_something_passes(body: str) -> None:
     """Itself, through a helper that calls a helper, or through a fixture."""
-    result = subject(_suite(body)).run("test_test_suite", args=("--rhiza-strict",))
-
-    assert "2 passed" in result.stdout, result.stdout
+    assert idle_tests(_parsed(body)) == []
+    assert switched_off(_parsed(body)) == []
 
 
 @pytest.mark.parametrize(
@@ -66,20 +77,16 @@ def test_a_test_that_checks_something_passes(subject: Callable[..., Subject], bo
         ("async def test_a():\n    f()\n", "tests/test_a.py::test_a (line 1)"),
         (
             "class TestA:\n    class TestB:\n        def test_c(self):\n            f()\n",
-            "TestA::TestB::test_c (line 3)",
+            "tests/test_a.py::TestA::TestB::test_c (line 3)",
         ),
         ("def test_a():\n    warnings.simplefilter('ignore')\n", "tests/test_a.py::test_a (line 1)"),
         ("def test_a():\n    subprocess.run(['a'], check=False)\n", "tests/test_a.py::test_a (line 1)"),
         ("def helper():\n    f()\n\n\ndef test_a():\n    helper()\n", "tests/test_a.py::test_a (line 5)"),
     ],
 )
-def test_a_test_that_checks_nothing_is_reported(subject: Callable[..., Subject], body: str, place: str) -> None:
+def test_a_test_that_checks_nothing_is_found(body: str, place: str) -> None:
     """By the name pytest gives it."""
-    result = subject(_suite(body)).run("test_test_suite")
-
-    assert "1 failed, 1 passed" in result.stdout, result.stdout
-    assert "1 test(s) that check nothing" in result.stdout, result.stdout
-    assert place in result.stdout, result.stdout
+    assert [f"{name} (line {line})" for name, line in idle_tests(_parsed(body))] == [place]
 
 
 @pytest.mark.parametrize(
@@ -90,17 +97,28 @@ def test_a_test_that_checks_nothing_is_reported(subject: Callable[..., Subject],
         ("from pytest import mark\n@mark.xfail\ndef test_a():\n    assert 1\n", "tests/test_a.py::test_a (line 2)"),
         ("from pytest import skip as leave\ndef test_a():\n    assert leave()\n", "tests/test_a.py::test_a (line 3)"),
         ("import unittest\n@unittest.skip('x')\nclass TestA:\n    x = 1\n", "tests/test_a.py::TestA (line 2)"),
-        ("class TestA:\n    def test_a(self):\n        assert self.skipTest('x')\n", "TestA::test_a (line 3)"),
+        (
+            "class TestA:\n    def test_a(self):\n        assert self.skipTest('x')\n",
+            "tests/test_a.py::TestA::test_a (line 3)",
+        ),
         ("pytestmark = pytest.mark.skip\n", "tests/test_a.py (line 1)"),
         ("np = pytest.importorskip('numpy')\n", "tests/test_a.py (line 1)"),
     ],
 )
-def test_a_test_that_is_switched_off_is_reported(subject: Callable[..., Subject], body: str, place: str) -> None:
+def test_a_test_that_is_switched_off_is_found(body: str, place: str) -> None:
     """However it is done, by the innermost name around it."""
-    result = subject(_suite(body)).run("test_test_suite")
+    assert [f"{name} (line {line})" for name, line in switched_off(_parsed(body))] == [place]
 
-    assert "1 place(s) that switch a test off" in result.stdout, result.stdout
-    assert place in result.stdout, result.stdout
+
+def test_both_are_reported(subject: Callable[..., Subject]) -> None:
+    """Each by its own test, with the place."""
+    result = subject(_suite("def test_a():\n    f()\n\n\ndef test_b():\n    assert pytest.skip()\n")).run(
+        "test_test_suite"
+    )
+
+    assert "2 failed" in result.stdout, result.stdout
+    assert "1 test(s) that check nothing; add an assertion: tests/test_a.py::test_a (line 1)" in result.stdout
+    assert "1 place(s) that switch a test off; fix or delete it: tests/test_a.py::test_b (line 6)" in result.stdout
 
 
 def test_what_only_mentions_a_skip_passes(subject: Callable[..., Subject]) -> None:
