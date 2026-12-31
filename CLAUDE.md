@@ -157,6 +157,10 @@ without a way to allow one place. `rhiza-test` does run it here. `_import_graph`
 source text. A false alarm costs more than a miss, so `_test_suite` accepts a test when in doubt.
 `_sources` finds and parses the files for all three.
 
+`_public_api` serves `test_public_api` (rhiza#2098), which imports the project through `_discovery`.
+Its lines have to be the same on every run and every Python version. The gate does not run it here:
+what this package offers is on record in `tests/repo/test_public_interface.py`.
+
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
 its `KNOWN`, the README's table and `SETTINGS` in `test_public_interface.py`. This repository's own
 `import-layers` need a new module's name as well.

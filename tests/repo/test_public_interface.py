@@ -26,6 +26,7 @@ SETTINGS = {
     "max-class-methods",
     "max-function-lines",
     "max-module-statements",
+    "public-api",
     "tests-may-skip",
     "tests-without-assertion",
 }
@@ -107,6 +108,7 @@ CHECKS: dict[str, tuple[str, ...]] = {
         "TestReadmeTestEdgeCases::test_readme_code_is_syntactically_valid",
     ),
     "test_release_tags": ("test_latest_tag_is_reachable_from_a_branch",),
+    "test_public_api": ("test_the_public_api_is_as_recorded",),
     "test_test_suite": ("test_every_test_checks_something", "test_no_test_is_switched_off"),
     "test_workflows": (
         "test_every_action_is_pinned_to_a_commit",

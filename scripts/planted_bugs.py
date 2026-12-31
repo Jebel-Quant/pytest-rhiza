@@ -54,6 +54,7 @@ TESTS: dict[str, tuple[str, ...]] = {
     "_layers.py": ("checks/test_check_imports.py",),
     "_process.py": ("package/test_process.py",),
     "_release_state.py": ("package/test_release_state.py",),
+    "_public_api.py": ("checks/test_check_public_api.py",),
     "_settings.py": ("package/test_settings.py",),
     "_skips.py": ("checks/test_strict.py",),
     "_source_folder.py": ("checks/test_check_docstrings.py",),
@@ -73,6 +74,7 @@ TESTS: dict[str, tuple[str, ...]] = {
     "checks/test_readme.py": ("checks/test_check_readme.py",),
     "checks/test_readme_validation.py": ("checks/test_check_readme.py",),
     "checks/test_release_tags.py": ("checks/test_check_release_tags.py",),
+    "checks/test_public_api.py": ("checks/test_check_public_api.py",),
     "checks/test_test_suite.py": ("checks/test_check_test_suite.py",),
     "checks/test_workflows.py": ("checks/test_check_workflows.py",),
 }

@@ -71,6 +71,7 @@ Everything is optional.
 | `RHIZA_DOCTEST_EXCLUDE` | nothing | [files the doctests leave out](#doctest-scope-comes-from-source_folder), separated by spaces |
 | `RHIZA_RELEASE_GRACE_DAYS` | 3 | [days a merged version bump may stay untagged](#how-long-a-release-may-stay-in-flight) |
 | `RHIZA_RELEASE_FLOW=1` | off | [declare that the repository releases with `/rhiza:release`](#using-it-without-rhiza) |
+| `RHIZA_UPDATE_API=1` | off | [rewrite the record of the public API](#the-public-api-is-on-record) |
 | `RHIZA_EXECUTE_TIMEOUT` | 120 | [seconds a README example may run](#readme-examples-are-doctest-transcripts) |
 | `RHIZA_INSPECT_TIMEOUT` | 30 | seconds a git query or a `bash -n` may take |
 
@@ -85,6 +86,7 @@ that reads the table, so a typo cannot switch a rule off.
 | `max-function-lines` | 70 | [lines in a function](#code-stays-small-enough-to-read) |
 | `max-class-methods` | 35 | [methods in a class](#code-stays-small-enough-to-read) |
 | `max-module-statements` | 350 | [statements in a module](#code-stays-small-enough-to-read) |
+| `public-api` | tests/public_api.txt | [the file with the public API](#the-public-api-is-on-record) |
 | `tests-without-assertion` | nothing | [tests that may check nothing](#tests-that-test-something) |
 | `tests-may-skip` | nothing | [tests that may be switched off](#tests-that-test-something) |
 
@@ -103,7 +105,7 @@ in the session without a `conftest.py`:
 
 **The checks** are tests, which an entry point cannot contribute, so they are named
 explicitly with `--pyargs`. One module per file the template used to sync, names unchanged,
-and five newer ones that a project opts into:
+and six newer ones that a project opts into:
 
 | module | layer | what it checks |
 | --- | --- | --- |
@@ -119,6 +121,7 @@ and five newer ones that a project opts into:
 | `test_imports` | opt-in | no module [imports a private name](#private-names-stay-in-their-module) of another, and [imports lead one way](#imports-lead-one-way) |
 | `test_test_suite` | opt-in | every test [checks something](#tests-that-test-something), and none is switched off |
 | `test_code_size` | opt-in | functions, classes and modules [stay small](#code-stays-small-enough-to-read) |
+| `test_public_api` | opt-in | the public API is [as recorded](#the-public-api-is-on-record) |
 
 The layer is the rhiza template bundle that selects the module; no bundle selects the opt-in
 ones, so name them yourself. `test_workflows` and `test_docs` work for any language. The three manifest checks
@@ -142,6 +145,7 @@ test_docs
 test_docstrings
 test_go_module
 test_imports
+test_public_api
 test_pyproject
 test_readme
 test_readme_validation
@@ -287,6 +291,28 @@ tests-may-skip = ["tests/windows"]
 module, in the source folders. Docstrings do not count, and neither do comments in a module. The
 defaults are generous. Set a lower limit to keep what the project has, or a higher one where it can
 be defended.
+
+### The public API is on record
+
+`test_public_api` compares the project's public names with a text file, one line each:
+
+```text
+demo.prices.load(path, *, strict=True)
+demo.prices.Prices(values)
+demo.prices.Prices.returns(self)
+```
+
+So a renamed parameter or a changed default shows up in the pull request before it breaks someone's
+code. Write the file once, and again after a change you intend:
+
+```bash +RHIZA_SKIP
+RHIZA_UPDATE_API=1 make rhiza-test
+```
+
+Public is what a module lists in `__all__`. Without that, it is the classes and functions it
+defines, and for a package also those it imports from its own modules. Modules with a leading
+underscore are left out, and so are types. A missing file is *unmeasured*: a skip, or a failure in
+[strict mode](#strict-mode-fail-a-check-that-measured-nothing).
 
 ### Which repository is "root"
 

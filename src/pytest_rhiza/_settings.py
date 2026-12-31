@@ -63,6 +63,17 @@ def _is_limit(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _is_file(value: object) -> bool:
+    """Return whether a value names a file in the project.
+
+    Examples:
+        >>> [_is_file(value) for value in ("tests/public_api.txt", "../api.txt", "/api.txt", "", 1)]
+        [True, False, False, False, False]
+    """
+    text = value if isinstance(value, str) else ""
+    return bool(text) and not text.startswith("/") and not Path(text).is_absolute() and ".." not in Path(text).parts
+
+
 _LIMIT = "a whole number above zero"
 _NAMES = "a list of tests, files or folders, such as 'tests/test_a.py::test_b'"
 
@@ -71,6 +82,7 @@ KNOWN = {
     "max-class-methods": Setting(_is_limit, _LIMIT, 35),
     "max-function-lines": Setting(_is_limit, _LIMIT, 70),
     "max-module-statements": Setting(_is_limit, _LIMIT, 350),
+    "public-api": Setting(_is_file, "a file, relative to the repository", "tests/public_api.txt"),
     "tests-may-skip": Setting(_is_names, _NAMES, []),
     "tests-without-assertion": Setting(_is_names, _NAMES, []),
 }
