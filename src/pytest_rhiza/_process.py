@@ -184,7 +184,7 @@ def run(
     budget = inspect_timeout() if timeout is None else timeout
     inherited = {name: value for name, value in os.environ.items() if name not in without}
     try:
-        return subprocess.run(  # noqa: S603 - fixed argument list, no shell  # nosec B603
+        return subprocess.run(  # noqa: S603, TID251 - fixed argument list, and the time limit is here  # nosec B603
             argv,
             capture_output=True,
             encoding="utf-8",

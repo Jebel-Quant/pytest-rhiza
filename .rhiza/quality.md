@@ -59,7 +59,8 @@ defect are still worth looking for.
 | Coverage | the 100% floor in `scripts/gates.py` |
 | Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
 | Complexity | `C901` in `ruff.toml` |
-| Architecture, messages, encodings, dependencies | `tests/test_repository.py` |
+| Messages, encodings, dependencies | `tests/test_repository.py` |
+| Which module may use what | `ruff.toml`, `import-layers` in `pyproject.toml` |
 | Public interface, documented settings | `tests/test_repository.py`, `tests/public_api.txt` |
 | CI wiring, systems and versions tested | `tests/test_repository.py` |
 | Pinned actions, time limits, text pasted into scripts | `test_workflows` in the `rhiza-test` gate |

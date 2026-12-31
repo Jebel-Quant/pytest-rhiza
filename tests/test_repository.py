@@ -10,7 +10,7 @@ import re
 import subprocess  # nosec B404
 import sys
 import tomllib
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -22,9 +22,7 @@ from scripts.gates import GATES
 
 # Rules about the source that hold today and that nothing else would notice being broken.
 #
-# Each was measured by hand in a quality run and could have slipped the day after. A rule here
-# is a function over parsed source, so that a planted violation can show it is able to fail:
-# one that found nothing because it looked in the wrong place would read as a pass.
+# Most are in ``ruff.toml``, with the calls and imports it bans. The two here are what ruff cannot see.
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "pytest_rhiza"
@@ -39,28 +37,6 @@ RUNTIME_DEPENDENCIES = {"pytest", "pytest-timeout", "packaging"}
 def _parse(path: Path) -> ast.Module:
     """Return the parsed file."""
     return ast.parse(path.read_text(encoding="utf-8"), str(path))
-
-
-def _unbounded(tree: ast.AST) -> list[int]:
-    """Return the line of each ``subprocess.run``, which has no time limit of its own (#44)."""
-    return [call.lineno for _, call in _calls(tree) if ast.unparse(call.func) == "subprocess.run"]
-
-
-def _imports(tree: ast.AST) -> list[tuple[int, str]]:
-    """Return the line and the text of each import of this package."""
-    nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom)]
-    return [(node.lineno, ast.unparse(node)) for node in nodes if "pytest_rhiza" in ast.unparse(node)]
-
-
-def _local_imports(tree: ast.AST) -> list[int]:
-    """Return the line of each import of this package made inside a function."""
-    functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
-    return [line for function in functions for line, _ in _imports(function)]
-
-
-def _imported_checks(tree: ast.AST) -> list[int]:
-    """Return the line of each import of a check. ``import-layers`` does not see one check use another."""
-    return [line for line, text in _imports(tree) if re.search(r"pytest_rhiza(\.| import )checks", text)]
 
 
 def _silent_asserts(tree: ast.AST) -> list[int]:
@@ -95,28 +71,19 @@ def _unnamed_encodings(tree: ast.AST) -> list[int]:
     return lines
 
 
-def _raisable_warnings(tree: ast.AST) -> list[int]:
-    """Return the line of each ``warnings.warn``, which ``filterwarnings = error`` raises (#224)."""
-    return [call.lineno for name, call in _calls(tree) if name in ("warn", "warn_explicit")]
+def test_the_source_keeps_the_rules() -> None:
+    """The two that ruff does not have, over the package and the gate runner alike."""
+    trees = {path.relative_to(ROOT): _parse(path) for path in [*SOURCES.values(), *(ROOT / "scripts").glob("*.py")]}
+    silent = [(str(path), line) for path, tree in trees.items() for line in _silent_asserts(tree)]
+    unnamed = [(str(path), line) for path, tree in trees.items() for line in _unnamed_encodings(tree)]
 
-
-@pytest.mark.parametrize(
-    ("rule", "exempt", "advice"),
-    [
-        (_local_imports, "^$", "import at the top of the module; inside a function it hides a cycle"),
-        (_imported_checks, "^$", "nothing may use a check, or the published modules depend on each other"),
-        (_unbounded, "^(?!.*/checks/)", "use pytest_rhiza._process.run in a check, which has a time limit (#44)"),
-        (_silent_asserts, "^$", "say what is wrong and how to fix it: the message is all a consumer sees"),
-        (_unnamed_encodings, "^$", 'pass encoding="utf-8"'),
-        (_raisable_warnings, "/_notices.py", "use pytest_rhiza._notices.notice, which cannot fail the check (#224)"),
-    ],
-)
-def test_the_source_keeps_the_rule(rule: Callable[[ast.AST], list[int]], exempt: str, advice: str) -> None:
-    """Over the package and the gate runner alike."""
-    paths = [*SOURCES.values(), *(ROOT / "scripts").glob("*.py")]
-    found = [f"{path.relative_to(ROOT).as_posix()}:{line}" for path in paths for line in rule(_parse(path))]
-
-    assert not [place for place in found if not re.search(exempt, place)], advice
+    assert not silent, "say what is wrong and how to fix it: the message is all a consumer sees"
+    assert not unnamed, 'pass encoding="utf-8"'
+    # They pass because the source is clean, not because they are blind.
+    assert _silent_asserts(ast.parse("assert value"))
+    bad = ["path.read_text()", "path.write_text(body)", "open(path)", "path.open('w')", "run(argv, text=True)"]
+    good = ["path.open('rb')", "open(p, mode='wb')", "run(argv)", "path.read_text(encoding='utf-8')"]
+    assert [source for source in [*bad, *good] if _unnamed_encodings(ast.parse(source))] == bad
 
 
 def test_the_runtime_dependencies_are_the_three_allowed() -> None:
@@ -126,31 +93,6 @@ def test_the_runtime_dependencies_are_the_three_allowed() -> None:
 
     assert names == RUNTIME_DEPENDENCIES
     assert not project.get("optional-dependencies"), "an extra is a dependency consumers can pull in too"
-
-
-def test_each_rule_finds_a_planted_violation() -> None:
-    """The rules pass on the real source because it is clean, not because they are blind."""
-    cases: list[tuple[Callable[[ast.AST], list[int]], str]] = [
-        (_local_imports, "def f():\n    from pytest_rhiza._skips import unmeasured\n"),
-        (_local_imports, "def f():\n    import pytest_rhiza._skips\n"),
-        (_imported_checks, "from pytest_rhiza.checks import test_readme\n"),
-        (_imported_checks, "from pytest_rhiza import checks\n"),
-        (_unbounded, "subprocess.run(argv)\n"),
-        (_silent_asserts, "assert value\n"),
-        (_unnamed_encodings, "path.read_text()\n"),
-        (_unnamed_encodings, "path.write_text(body)\n"),
-        (_unnamed_encodings, "open(path)\n"),
-        (_unnamed_encodings, "path.open('w')\n"),
-        (_unnamed_encodings, "subprocess.run(argv, text=True)\n"),
-        (_raisable_warnings, "warnings.warn('x')\n"),
-        (_raisable_warnings, "from warnings import warn\nwarn('x')\n"),
-    ]
-
-    # Bytes need no encoding, and a named one is enough.
-    fine = "path.open('rb')\nopen(p, mode='wb')\nsubprocess.run(argv)\npath.read_text(encoding='utf-8')\n"
-
-    assert [source for rule, source in cases if not rule(ast.parse(source))] == []
-    assert not _unnamed_encodings(ast.parse(fine))
 
 
 SKIPS = {
@@ -180,14 +122,11 @@ a number here, decide which kind the new skip is.
 
 
 def test_every_skip_is_of_a_kind_somebody_chose() -> None:
-    """A new one, or one that changes its kind, changes a number."""
+    """A new one, or one that changes its kind, changes a number. Ruff bans every other way to skip."""
     called = {name: [ast.unparse(call.func) for _, call in _calls(_parse(path))] for name, path in SOURCES.items()}
     found = {f"{name}.py": (calls.count("pytest.skip"), calls.count("unmeasured")) for name, calls in called.items()}
 
     assert {name: counts for name, counts in found.items() if any(counts)} == SKIPS
-    # Another way to skip would not be counted.
-    texts = [ast.unparse(_parse(path)) for path in SOURCES.values()]
-    assert not [text for text in texts if re.search(r"pytest\.importorskip\(|@pytest\.mark\.skip", text)]
 
 
 # What this package ships, and what its README tells people to copy.
