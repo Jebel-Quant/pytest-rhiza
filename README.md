@@ -477,87 +477,33 @@ uv sync
 uv run pytest
 ```
 
-### The gates, and where they are defined
+### The gates
 
-**There is no Makefile, and no `.rhiza/` layer. `.github/workflows/ci.yml` defines every
-gate** (#52), and each job is a single command with a comment saying why its threshold is
-what it is.
-
-| gate | what it runs |
-| --- | --- |
-| `lint` | `uvx prek run --all-files` — every hook in `.pre-commit-config.yaml` |
-| `test` | the suite on 3 OSes × 5 Python versions, over `src` and `scripts`, at a 100% floor |
-| `typecheck` | `ty check src scripts`, then `mypy --strict src scripts` |
-| `docs-coverage` | interrogate over `src`, `tests` and `scripts`, at a 100% floor |
-| `deptry` | declared-vs-imported deps, against `[tool.deptry]` in `pyproject.toml` |
-| `security` | bandit over `src` and `scripts`, medium-and-above |
-| `audit` | `pip-audit` over the locked environment |
-| `lowest-deps` | the suite against `--resolution lowest-direct`, testing the version floors |
-| `license` | refuses strong copyleft in the runtime closure |
-| `rhiza-test` | the checks this package ships, against this repository, with tags |
-| `wheel` | the same checks from a freshly built, non-editable install, as consumers get them |
-| `ci-gate` | one required check that fails unless every job above succeeded |
-
-#### Running one by hand
+`scripts/gates.py` holds the command line of every gate, and CI runs each one through it:
 
 ```bash
-# lint
-uvx prek run --all-files --show-diff-on-failure
-# typecheck
-uv run --with ty ty check src scripts
-uv run --with mypy mypy --strict src scripts
-# docs-coverage
-uv run --with interrogate interrogate -vv --fail-under 100 --ignore-init-method --ignore-magic src tests scripts
-# deptry
-uvx deptry src
-# security
-uvx bandit -r src scripts -ll -q
-# audit
-uv run --with pip-audit pip-audit
-# license
-uv run --with pip-licenses pip-licenses --allow-only "MIT;MIT License;BSD-2-Clause;BSD-3-Clause;Apache-2.0;Apache-2.0 OR BSD-2-Clause;DFSG approved"
-# test
-uv run --group test pytest -ra -n auto --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=100
-# lowest-deps
-uv sync --all-extras --all-groups --resolution lowest-direct
-uv run --all-extras --all-groups --resolution lowest-direct pytest -ra -n auto
-# rhiza-test
-uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_imports pytest_rhiza.checks.test_test_suite pytest_rhiza.checks.test_code_size --rhiza-strict
-# wheel
-uv run --isolated --no-project --refresh-package pytest-rhiza --with . pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict
-```
-
-`ci.yml` is the definition and this block is a copy of it. `tests/repo/test_readme_gates.py` fails
-when the two differ, so a gate is always edited in both.
-
-Two of these need care when run by hand:
-
-- `lowest-deps` rewrites `uv.lock`. Get back with `git restore uv.lock` and then
-  `uv sync --frozen`; a plain `uv sync` may re-resolve instead (#137).
-- `rhiza-test` in CI also fails if any check *skips* (#34). The line above does not.
-
-#### Running all of them
-
-```bash
-python scripts/gates.py              # every gate except the destructive ones
+python scripts/gates.py              # every gate except lowest-deps
 python scripts/gates.py lint test    # just these
-python scripts/gates.py --list       # what is defined, without running anything
+python scripts/gates.py --list       # the command lines, without running anything
 ```
 
-`scripts/gates.py` runs the block above, and handles what a copied command line does not:
+| gate | what it checks |
+| --- | --- |
+| `lint` | every hook in `.pre-commit-config.yaml`, also on files git does not track yet |
+| `typecheck` | `ty` and `mypy --strict` over `src` and `scripts` |
+| `docs-coverage` | a docstring on everything in `src`, `tests` and `scripts` |
+| `deptry` | declared against imported dependencies |
+| `security` | bandit over `src` and `scripts` |
+| `audit` | known vulnerabilities in the locked dependencies |
+| `license` | only permissive licences among the dependencies |
+| `test` | the suite, at 100% coverage; in CI on three systems and five Python versions |
+| `lowest-deps` | the suite with the oldest versions allowed. It rewrites `uv.lock` and puts it back, so it runs only when named or with `--all` |
+| `rhiza-test` | this package's checks, on this repository. A skipped check fails it |
+| `wheel` | the same from a freshly built package |
 
-- `lowest-deps` runs only when named or with `--all`, and `uv.lock` is restored afterwards.
-- `rhiza-test` fails on a skipped check, as it does in CI.
-- `lint` also covers files git does not track yet.
-
-Every selected gate runs even after one fails, and the summary at the end shows them all.
-
-`weekly.yml` carries the three that are too slow or noisy for every push: a fresh dependency
-resolution, a link check over this file, and `scripts/planted_bugs.py`, which plants small bugs
-in the code and fails when the tests notice fewer than 90% of them.
-
-Day to day, `uv sync` then `uv run pytest` is the loop; `uvx prek install` wires the hooks
-so the formatting gate cannot surprise you.
+Branch protection requires `ci-gate`, which fails unless every job succeeded. `weekly.yml` runs
+what is too slow or noisy for every push: the newest dependency versions, the links in this file,
+and `scripts/planted_bugs.py`, which plants small bugs and counts how many the tests notice.
 
 ### Design notes
 

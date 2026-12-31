@@ -46,9 +46,8 @@ The package's own code and its declared dependency closure:
 Two things are deliberately **not** vulnerabilities in this package:
 
 - **A check executing content from the repository under test.** `test_readme_validation`
-  runs the `python` fences in a consumer's own `README.md`, and `scripts/gates.py` runs the
-  command lines in this repository's. Both are by design and documented where they happen;
-  the trust boundary is the repository's own reviewed content, the same boundary `pytest`
+  runs the `python` fences in a consumer's own `README.md`. This is by design and documented
+  where it happens; the trust boundary is the repository's own reviewed content, the same boundary `pytest`
   itself crosses when it imports a `conftest.py`. A way to cross it *from outside* that
   content — an injection through a path, an environment variable, or a manifest value — is
   in scope and worth reporting.

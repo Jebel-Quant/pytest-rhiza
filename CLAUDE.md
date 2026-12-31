@@ -19,11 +19,10 @@ propagates into every consumer.
 
 ## Commands
 
-There is **no Makefile** — removed deliberately in #52 — and nothing here invokes
-`rhiza-task`. `.github/workflows/ci.yml` is the definition of every gate; `README.md` under
-"Running one by hand" carries a copy, and `tests/repo/test_readme_gates.py` pins the two together
-in both directions. **Edit a gate's command line in `ci.yml` and the suite fails until the
-README matches.**
+There is **no Makefile** (#52), and nothing here invokes `rhiza-task`. `scripts/gates.py` holds
+the command line of every gate, and each job in `.github/workflows/ci.yml` runs the gate of its
+name through it. **Edit a gate there, and nowhere else.** A new gate needs a job as well, which
+`tests/repo/test_workflows.py` checks.
 
 Day-to-day loop:
 
@@ -36,58 +35,26 @@ uv run pytest tests/package/test_fences.py::test_name   # one test
 uvx prek install                                        # wire the pre-commit hooks
 ```
 
-The gates have a local entry point again as of #66 — **prefer it over retyping a command
-line**, because it executes the README fence rather than a copy of it:
-
 ```bash
-python scripts/gates.py              # every gate except the destructive ones
+python scripts/gates.py              # every gate except lowest-deps
 python scripts/gates.py lint test    # just these
-python scripts/gates.py --list       # what is defined, without running anything
+python scripts/gates.py --list       # the command lines, without running anything
 ```
 
-`scripts/gates.py` holds no recipes. It parses the fence under *Running one by hand* in
-`README.md` and runs what it finds, and it shares that parser with
-`tests/repo/test_readme_gates.py` — so the test's proof that the README equals `ci.yml` is what
-makes running the runner equivalent to running CI. Adding a gate means editing `ci.yml` and
-the README fence; the runner picks it up with no change.
-
-It does exactly three things more than the fence says, each declared in a table so it lands
-in a reviewable diff: `SKIP_GUARD` (#34), `GATE_ENV` (#81), and `GIT_SCOPED` (#89). The
-third is the subtlest: `prek run --all-files` is scoped by **git**, not by the filesystem, so
-`lint` alone could go green on an untracked module that CI rejects — which is how #89 was
-found, when `_release_state.py` passed the gate while untracked and failed `ruff check` the
-moment it was staged. The second pass swaps `--all-files` for `--files <paths>` **in the
-gate's own documented command**, so the no-recipes property survives; writing a fresh `prek`
-line here would have been the second home #52 removed.
+`lint` runs twice when there are files git does not track yet: `prek run --all-files` does not
+see them, so a new module could pass here and fail in CI (#89).
 
 Two gates have side effects worth knowing before running them:
 
-- `lowest-deps` (`uv sync --resolution lowest-direct`) **rewrites `uv.lock`'s resolution in
-  your working tree**. The runner excludes it from a bare run for that reason; naming it (or
-  `--all`) is the opt-in. Since #71 it restores the tree in a `finally` once the gate
-  finishes, so a red or interrupted run recovers too. Since #137 that restore writes back
-  the lock's own pre-run bytes and then runs `uv sync --frozen`: a plain `uv sync` is free
-  to re-resolve, and did, leaving `uv.lock` rewritten after a "restore". Run the bare
-  command line by hand and `git restore uv.lock` then `uv sync --frozen` is still yours to
-  remember.
-- `rhiza-test` runs this package's own checks against this repository. CI wraps the pytest
-  call in a `grep` guard that fails the job if any check *skips*, and checks out with
-  `fetch-depth: 0` so the tag-comparing assertions have tags to compare (#34). The README's
-  copy stops at the pytest invocation, because the guard is a property of the pipeline —
-  `scripts/gates.py` carries the guard, so a local pass means what CI's does. Its job also
-  sets `RHIZA_DOCTEST_FOLDERS` to `"src scripts"`, and `GATE_ENV` in `scripts/gates.py`
-  carries that for the same reason (#81): the variable's own fallback is `src` alone, so
-  leaving it unset held `scripts/` to a docstring *presence* bar with nothing running the
-  examples in those docstrings. It cannot live in the README fence — `_run` splits a
-  documented line with `shlex.split` and no shell, so a `KEY=value` prefix would become
-  `argv[0]` — so the value has two homes, and `tests/repo/test_readme_gates.py` pins them
-  together in both directions the way it already pins the README to `ci.yml`.
+- `lowest-deps` **rewrites `uv.lock`** while it runs, so it runs only when named or with
+  `--all`. Afterwards the runner puts the file back and runs `uv sync --frozen`; a plain
+  `uv sync` may change it again (#71, #137).
+- `rhiza-test` runs this package's own checks on this repository, and fails if one *skips*
+  (#34). Its job checks out with `fetch-depth: 0`, so that there are tags to compare. It sets
+  `RHIZA_DOCTEST_FOLDERS`, because the examples in `scripts/` would not run otherwise (#81).
 
-Thresholds are deliberately single-homed: the 100% docstring floor, the 100% coverage floor
-and `mypy`'s `--strict` all live on their CI command lines and are **not** mirrored into
-`pyproject.toml`, so there is one place to change each. There is no `[tool.mypy]` table and
-adding one would create a second home.
-
+Every threshold is in `scripts/gates.py` and **not** in `pyproject.toml` as well, so there is
+one place to change each. There is no `[tool.mypy]` table, and adding one would create a second.
 The complexity limit is the exception: it is ruff's, so it lives in `ruff.toml`.
 
 **Some tests hold a rule or a list rather than a behaviour**, so that a quality once reached
@@ -172,8 +139,8 @@ consumer's `filterwarnings = error` the latter is raised and fails the check.
 plain `pytest.skip`, always a skip) and *unmeasured* (`unmeasured()`, a failure under
 `--rhiza-strict` / `RHIZA_STRICT`). **A new skip that means "the inputs were missing" must
 use `unmeasured()`**, or strict mode silently stops covering it. This repo's `rhiza-test`
-passes the flag *and* keeps the grep guard: the guard is stricter (no skips of either kind)
-and was kept deliberately, so don't drop it as redundant.
+passes the flag *and* fails on any skip, of either kind. That is stricter and deliberate, so
+don't drop it as redundant.
 
 **`_bumpversion` holds test code on purpose, and this is not a layering violation.**
 Besides plain functions it defines `SyncedBumpversionConfig`, a base class carrying six
@@ -197,8 +164,8 @@ Some of them encode non-obvious decisions:
   commit and tag, so it applies only where the workflow is **declared**: by
   `.rhiza/template.yml`, or by `RHIZA_RELEASE_FLOW`. It is never inferred from the config
   being judged, which would let a repo opt out by breaking the rule. This repo has no
-  pointer, so its `rhiza-test` declares the variable in `ci.yml` and `GATE_ENV`; drop it
-  and the grep guard fails on the resulting skip.
+  pointer, so its `rhiza-test` sets the variable in `scripts/gates.py`; drop it
+  and the gate fails on the resulting skip.
 
 - `_process` gives every child process an explicit timeout. `pytest-timeout` cannot do this
   job: it takes its bound from the **consumer's** ini setting, and nothing here sets a

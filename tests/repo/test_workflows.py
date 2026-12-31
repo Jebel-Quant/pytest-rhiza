@@ -2,8 +2,8 @@
 
 ``actionlint`` proves they are valid. It has no opinion on an action that follows a moving
 branch, a job missing from ``ci-gate``, or a system dropped from the matrix, and each of
-those would leave every check green. Read by hand rather than with a YAML parser, for the
-reason :mod:`test_readme_gates` gives.
+those would leave every check green. Read by hand, because a
+YAML parser would be one more dependency.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+
+from scripts.gates import GATES
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
@@ -82,6 +84,13 @@ def test_the_gate_waits_for_every_job() -> None:
     jobs = _ci()
 
     assert _needs(jobs["ci-gate"]) == set(jobs) - {"ci-gate"}
+
+
+def test_every_gate_is_the_job_of_its_name() -> None:
+    """A gate without a job would only ever run by hand."""
+    ran = {name: re.findall(r"scripts/gates\.py (.+)$", job, re.MULTILINE) for name, job in _ci().items()}
+
+    assert ran == {**{name: [name] for name in GATES}, "ci-gate": []}
 
 
 def test_the_suite_runs_on_every_supported_system_and_python() -> None:
