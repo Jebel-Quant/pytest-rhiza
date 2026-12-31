@@ -90,7 +90,7 @@ class TestTheCheck:
         result = subject(files).run("test_workflows")
 
         assert "4 failed" in result.stdout, result.stdout
-        found = re.findall(r"^E +AssertionError: (\S+:\d+): ", result.stdout, re.MULTILINE)
+        found = re.findall(r"test_workflows\.py:\d+: AssertionError: (\S+:\d+): ", result.stdout)
         assert found == [f"{name}:{line}" for name, (*_, line) in zip(names, BROKEN, strict=True)], result.stdout
 
     def test_files_from_the_template_are_left_out_and_counted(self, subject: Callable[..., Subject]) -> None:
