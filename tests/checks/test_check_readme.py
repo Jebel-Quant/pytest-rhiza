@@ -7,9 +7,9 @@ one doctest, the convention, and legacy ``python`` fences diffed against the fol
 visible: a bash fence is documentation that must parse, a Python example is documentation
 that must be true.
 
-``tests/checks/test_checks.py`` already covers the sound and broken bash cases end to end. What
-is here is everything a fence can be *besides* code — skipped, a directory tree, all
-comments — plus the whole of the Python half, in both its shapes.
+Which spellings make a shell fence is tested in ``tests/package/test_fences.py``, on the
+helper. What is here is what the check does with one, plus the whole of the Python half, in
+both its shapes.
 
 ``test_readme_validation`` holds four tests — pycon run, pycon parse, legacy run, legacy
 compile — and every one of them passes on a README with nothing for it to do. So a count
@@ -159,49 +159,8 @@ class TestBashFenceExclusions:
         assert "saying nothing" not in result.stdout, "bash gave a reason, and it was left out"
 
 
-class TestShellFenceLabels:
-    """``sh`` and ``shell`` fences are held to what ``bash`` fences are (#175)."""
-
-    @pytest.mark.parametrize("label", ["bash", "sh", "shell"])
-    def test_a_syntax_error_is_reported_under_every_label(self, subject: Callable[..., Subject], label: str) -> None:
-        """Only ``bash`` was collected, so the other two passed without being parsed."""
-        if not bash_usable():
-            pytest.skip("no working `bash -n` on this platform")
-        repo = subject({"README.md": f"# Demo\n\n```{label}\nif then (\n```\n"}, tag="v1.2.3")
-
-        result = repo.run("test_readme")
-
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
-
-    @pytest.mark.parametrize("label", ["sh +RHIZA_SKIP", "shell +RHIZA_SKIP", "shell-session", "shellsession"])
-    def test_a_skipped_fence_and_a_transcript_are_left_alone(self, subject: Callable[..., Subject], label: str) -> None:
-        """The flag works on the new labels, and a session's output is not shell."""
-        repo = subject({"README.md": f"# Demo\n\n```{label}\nif then (\n```\n"}, tag="v1.2.3")
-
-        result = repo.run("test_readme")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-
-
 class TestFenceSpellings:
     """However a fence is written, a broken example in it is reported (#194)."""
-
-    @pytest.mark.parametrize(
-        "fence",
-        ["``` bash\nif then (\n```\n", "```Bash\nif then (\n```\n", "```bash\nif then (\n"],
-        ids=["space", "capital", "unclosed"],
-    )
-    def test_a_shell_syntax_error_is_reported(self, subject: Callable[..., Subject], fence: str) -> None:
-        """These passed strict mode without being parsed."""
-        if not bash_usable():
-            pytest.skip("no working `bash -n` on this platform")
-        repo = subject({"README.md": f"# Demo\n\n{fence}"}, tag="v1.2.3")
-
-        result = repo.run("test_readme")
-
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
 
     @pytest.mark.parametrize(
         ("fence", "expected"),
@@ -254,33 +213,9 @@ class TestFencesInContext:
             result = repo.run(check)
             assert result.returncode == 0, result.stdout + result.stderr
 
-    @pytest.mark.parametrize("end", ["  ```\n", "\nProse.\n"], ids=["closed", "left-open"])
-    def test_a_broken_fence_in_a_list_is_reported(self, subject: Callable[..., Subject], end: str) -> None:
-        """Ending the fence with its list item must not end the check with it."""
-        if not bash_usable():
-            pytest.skip("no working `bash -n` on this platform")
-        repo = subject({"README.md": f"# Demo\n\n- ```bash\n  if then (\n{end}"}, tag="v1.2.3")
-
-        result = repo.run("test_readme")
-
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
-
 
 class TestTildeFences:
     """A fence written with ``~~~`` is held to what its backtick form is (#182)."""
-
-    @pytest.mark.parametrize("label", ["bash", "sh", "shell"])
-    def test_a_shell_syntax_error_is_reported(self, subject: Callable[..., Subject], label: str) -> None:
-        """These passed strict mode without being parsed."""
-        if not bash_usable():
-            pytest.skip("no working `bash -n` on this platform")
-        repo = subject({"README.md": f"# Demo\n\n~~~{label}\nif then (\n~~~\n"}, tag="v1.2.3")
-
-        result = repo.run("test_readme")
-
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "Bash block 0 has syntax errors" in result.stdout, result.stdout
 
     @pytest.mark.parametrize(
         ("fences", "expected"),

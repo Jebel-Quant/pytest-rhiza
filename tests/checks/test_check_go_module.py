@@ -50,12 +50,10 @@ VERSION_GO = "internal/version/version.go"
 TOTAL_CHECKS = 13
 
 
-def _module(*, managed: bool = True, **extra: str) -> dict[str, str]:
+def _module(**extra: str) -> dict[str, str]:
     """Return the file map for a sound Go module, with any extra files merged in.
 
     Args:
-        managed: Whether to include the rhiza pointer, which declares the rhiza release
-            workflow (#144). True by default: the sound subject is a rhiza consumer.
         extra: Additional repository-relative files, overriding the sound ones by name.
 
     Returns:
@@ -65,7 +63,7 @@ def _module(*, managed: bool = True, **extra: str) -> dict[str, str]:
         "go.mod": SOUND_GO_MOD,
         VERSION_GO: SOUND_VERSION_GO,
         ".bumpversion.toml": SOUND_BUMPVERSION,
-        **(RHIZA_MANAGED if managed else {}),
+        **RHIZA_MANAGED,
         **extra,
     }
 
@@ -167,7 +165,10 @@ class TestVersionConstant:
 
 
 class TestBumpversionConfig:
-    """The shipped ``.bumpversion.toml`` must stay the config that wins, pointed at the constant."""
+    """What Go declares about the config: the bundle, the file and the anchor.
+
+    The rules themselves are shared with Rust, and tested in ``test_check_cargo_toml.py``.
+    """
 
     def test_no_config_anywhere_is_reported(self, subject: Callable[..., Subject]) -> None:
         """A Go module owns none of the four discoverable filenames, so go-core ships one."""
@@ -178,62 +179,6 @@ class TestBumpversionConfig:
         assert result.returncode != 0
         assert "No bumpversion config was found" in result.stdout, result.stdout
         assert ".bumpversion.toml not found" in result.stdout, result.stdout
-
-    def test_a_leftover_cfg_toml_earns_the_extra_hint(self, subject: Callable[..., Subject]) -> None:
-        """``.rhiza/.cfg.toml`` is never auto-discovered; the failure should say so."""
-        repo = subject(
-            {
-                "go.mod": SOUND_GO_MOD,
-                VERSION_GO: SOUND_VERSION_GO,
-                ".rhiza/.cfg.toml": '[tool.bumpversion]\ncurrent_version = "1.2.3"\n',
-            },
-            tag="v1.2.3",
-        )
-
-        result = repo.run("test_go_module")
-
-        assert result.returncode != 0
-        assert "A leftover .rhiza/.cfg.toml is present" in result.stdout, result.stdout
-
-    def test_an_unparseable_config_counts_as_absent(self, subject: Callable[..., Subject]) -> None:
-        """Malformed TOML cannot be the config that runs, so it is reported as missing."""
-        repo = subject(_module(**{".bumpversion.toml": "not = = toml\n"}), tag="v1.2.3")
-
-        result = repo.run("test_go_module")
-
-        assert result.returncode != 0
-        assert "No bumpversion config was found" in result.stdout, result.stdout
-
-    def test_a_second_config_in_pyproject_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """A pyproject.toml carried for tooling declares an inert table, and inert configs drift."""
-        repo = subject(
-            _module(**{"pyproject.toml": '[project]\nname = "helper"\n\n[tool.bumpversion]\ncommit = false\n'}),
-            tag="v1.2.3",
-        )
-
-        result = repo.run("test_go_module")
-
-        assert result.returncode != 0
-        assert "also declares a bumpversion section" in result.stdout, result.stdout
-
-    def test_an_ini_config_is_detected_by_text(self, subject: Callable[..., Subject]) -> None:
-        """``.bumpversion.cfg`` is INI, so presence is a substring test rather than a TOML lookup."""
-        repo = subject(_module(**{".bumpversion.cfg": "[bumpversion]\ncurrent_version = 1.2.3\n"}), tag="v1.2.3")
-
-        result = repo.run("test_go_module")
-
-        assert result.returncode != 0
-        assert "'.bumpversion.cfg'" in result.stdout, result.stdout
-
-    def test_a_pinned_current_version_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """For Go the tag *is* the version, so pinning it in a synced file is pure drift."""
-        config = SOUND_BUMPVERSION.replace("[tool.bumpversion]", '[tool.bumpversion]\ncurrent_version = "1.2.3"')
-        repo = subject(_module(**{".bumpversion.toml": config}), tag="v1.2.3")
-
-        result = repo.run("test_go_module")
-
-        assert result.returncode != 0
-        assert "current_version is set in a file rhiza syncs" in result.stdout, result.stdout
 
     def test_a_config_targeting_nothing_is_reported(self, subject: Callable[..., Subject]) -> None:
         """With no ``[[files]]`` entry the bump writes the new version nowhere at all."""
@@ -258,38 +203,6 @@ class TestBumpversionConfig:
 
         assert result.returncode != 0
         assert "is not anchored to the declaration" in result.stdout, result.stdout
-
-    def test_committing_and_tagging_from_the_bump_is_reported(self, subject: Callable[..., Subject]) -> None:
-        """``/rhiza:release`` owns both; a config doing them adds a duplicate tag."""
-        config = SOUND_BUMPVERSION.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject(_module(**{".bumpversion.toml": config}), tag="v1.2.3")
-
-        result = repo.run("test_go_module")
-
-        assert result.returncode != 0
-        assert "must be false: the release flow commits and tags" in result.stdout, result.stdout
-
-    def test_committing_and_tagging_is_fine_without_the_rhiza_release_flow(
-        self, subject: Callable[..., Subject]
-    ) -> None:
-        """Outside rhiza, bump-my-version's own default — commit and tag — is legitimate (#144)."""
-        config = SOUND_BUMPVERSION.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject(_module(managed=False, **{".bumpversion.toml": config}), tag="v1.2.3")
-
-        result = repo.run("test_go_module", args=("--rhiza-strict",), env={"RHIZA_RELEASE_FLOW": ""})
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "the rhiza release workflow is not declared" in result.stdout, result.stdout
-
-    def test_the_variable_declares_the_rhiza_release_flow(self, subject: Callable[..., Subject]) -> None:
-        """``RHIZA_RELEASE_FLOW`` switches the rule on for a repo with no rhiza pointer."""
-        config = SOUND_BUMPVERSION.replace("commit = false\ntag = false", "commit = true\ntag = true")
-        repo = subject(_module(managed=False, **{".bumpversion.toml": config}), tag="v1.2.3")
-
-        result = repo.run("test_go_module", env={"RHIZA_RELEASE_FLOW": "1"})
-
-        assert result.returncode != 0
-        assert "must be false: the release flow commits and tags" in result.stdout, result.stdout
 
 
 class TestTagAgreement:

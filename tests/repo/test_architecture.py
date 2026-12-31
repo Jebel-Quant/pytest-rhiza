@@ -11,7 +11,6 @@ import ast
 import re
 import tomllib
 from collections.abc import Callable, Iterator
-from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 import pytest
@@ -132,14 +131,6 @@ def test_imports_point_from_the_checks_to_the_helpers() -> None:
     ]
 
     assert not wrong, wrong
-
-
-def test_there_is_no_import_cycle() -> None:
-    """One would make the order in which a consumer names the checks matter."""
-    try:
-        TopologicalSorter(_graph()).prepare()
-    except CycleError as error:
-        pytest.fail(f"import cycle: {' -> '.join(error.args[1])}")
 
 
 @pytest.mark.parametrize(

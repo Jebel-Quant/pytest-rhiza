@@ -1,9 +1,6 @@
 """Tests for the shared fence parsing.
 
-These are the ``TestSkipFlag`` classes from the template's ``test_readme.py`` and
-``test_readme_validation.py``, moved here. Upstream they shipped into every consumer
-repository, where each ``make rhiza-test`` re-tested template-internal helpers against
-themselves; they belong to whoever owns the helper, which is now this package.
+They call the helpers directly, so a new way to write a fence costs no pytest process.
 """
 
 from __future__ import annotations
@@ -18,7 +15,6 @@ import pytest
 
 from pytest_rhiza import _fences
 from pytest_rhiza._fences import (
-    PYTHON_LABELS,
     SHELL_LABELS,
     PyconFence,
     TranscriptError,
@@ -27,7 +23,6 @@ from pytest_rhiza._fences import (
     classify_pycon_blocks,
     find_fences,
     pycon_doctest,
-    should_skip,
     skip_reason,
     working_bash,
 )
@@ -49,6 +44,8 @@ class TestSkipReason:
     def test_the_skip_flag_excludes(self) -> None:
         """The author's explicit opt-out is honoured and named."""
         assert skip_reason(" +RHIZA_SKIP", "make test") == "+RHIZA_SKIP flag"
+        assert skip_reason(" +RHIZA_SKIP other-flag", "make test") == "+RHIZA_SKIP flag"
+        assert skip_reason(" other-flag", "make test") is None
 
     def test_a_directory_tree_is_excluded(self) -> None:
         """Box-drawing characters mean the fence is prose, not shell."""
@@ -177,6 +174,36 @@ class TestClassifyBashBlocks:
             (2, None),
         ]
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "```bash\nif then (\n```\n",
+            "```sh\nif then (\n```\n",
+            "```shell\nif then (\n```\n",
+            "~~~bash\nif then (\n~~~\n",
+            "~~~sh\nif then (\n~~~\n",
+            "~~~shell\nif then (\n~~~\n",
+            "``` bash\nif then (\n```\n",
+            "```Bash\nif then (\n```\n",
+            "```bash\nif then (\n",
+            "- ```bash\n  if then (\n  ```\n",
+            "- ```bash\n  if then (\n\nProse.\n",
+        ],
+    )
+    def test_a_fence_is_parsed_however_it_is_written(self, text: str) -> None:
+        """Each of these once passed strict mode without being parsed (#175, #182, #194, #202)."""
+        [(_index, code, reason)] = classify_bash_blocks(f"# Demo\n\n{text}")
+
+        assert code.strip() == "if then ("
+        assert reason is None
+
+    @pytest.mark.parametrize("label", ["sh +RHIZA_SKIP", "shell +RHIZA_SKIP", "shell-session", "shellsession"])
+    def test_a_skipped_fence_and_a_transcript_are_left_alone(self, label: str) -> None:
+        """The flag works on every label, and a session's output is not shell (#175)."""
+        blocks = classify_bash_blocks(f"```{label}\nif then (\n```\n")
+
+        assert all(reason for _index, _code, reason in blocks)
+
     def test_a_document_with_no_bash_fences_is_empty(self) -> None:
         """A Rust or Go README may legitimately have none; that is not an error."""
         assert classify_bash_blocks("# Title\n\nProse only.\n") == []
@@ -201,50 +228,6 @@ class TestClassifyBashBlocks:
         """The body is what gets piped to `bash -n`, so it must not be reshaped."""
         [(_index, code, _reason)] = classify_bash_blocks("```bash\nmake test\nmake lint\n```\n")
         assert code == "make test\nmake lint\n"
-
-
-class TestSkipFlag:
-    """Tests for the +RHIZA_SKIP flag that excludes an individual fence."""
-
-    def test_should_skip_returns_true_for_skip_flag(self) -> None:
-        """+RHIZA_SKIP in flags string should cause should_skip to return True."""
-        assert should_skip(" +RHIZA_SKIP") is True
-        assert should_skip("+RHIZA_SKIP") is True
-        assert should_skip(" +RHIZA_SKIP other-flag") is True
-
-    def test_should_skip_returns_false_without_flag(self) -> None:
-        """Absence of +RHIZA_SKIP should cause should_skip to return False."""
-        assert should_skip("") is False
-        assert should_skip(" ") is False
-        assert should_skip("other-flag") is False
-
-    def test_bash_block_with_skip_flag_is_excluded(self, tmp_path: Path) -> None:
-        """A ```bash +RHIZA_SKIP block should not be syntax-checked."""
-        readme = tmp_path / "README.md"
-        readme.write_text(
-            "```bash +RHIZA_SKIP\nnot-valid-bash @@@@\n```\n```bash\necho hello\n```\n",
-            encoding="utf-8",
-        )
-        all_blocks = list(find_fences(readme.read_text(encoding="utf-8"), SHELL_LABELS))
-        assert len(all_blocks) == 2
-        checked = [fence.body for fence in all_blocks if not should_skip(fence.flags)]
-        assert len(checked) == 1
-        assert "not-valid-bash" not in checked[0]
-
-    def test_python_block_with_skip_flag_is_excluded(self, tmp_path: Path) -> None:
-        """A ```python +RHIZA_SKIP block should not appear in the list of blocks to execute."""
-        readme = tmp_path / "README.md"
-        readme.write_text(
-            '```python +RHIZA_SKIP\nraise RuntimeError("should not run")\n```\n'
-            "```python\nprint('hello')\n```\n"
-            "```result\nhello\n```\n",
-            encoding="utf-8",
-        )
-        all_blocks = list(find_fences(readme.read_text(encoding="utf-8"), PYTHON_LABELS))
-        assert len(all_blocks) == 2
-        executed = [fence.body for fence in all_blocks if not should_skip(fence.flags)]
-        assert len(executed) == 1
-        assert "raise RuntimeError" not in executed[0]
 
 
 class TestClassifyPyconBlocks:

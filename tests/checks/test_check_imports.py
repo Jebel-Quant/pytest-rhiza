@@ -1,14 +1,20 @@
-"""Subject-repository tests for ``checks/test_imports.py``."""
+"""Tests for ``checks/test_imports.py``.
+
+How an import can be written is tested on the helpers, what the check says in whole runs.
+"""
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
+from conftest import Subject
 
-if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
-    from conftest import Subject
+from pytest_rhiza._import_graph import cycles, import_graph, module_names
+from pytest_rhiza._imports import private_imports
+from pytest_rhiza._sources import parsed_files
 
 SOUND = {
     "src/demo/__init__.py": "from ._http import get\nfrom . import _http\n",
@@ -17,6 +23,21 @@ SOUND = {
     "src/demo/sub/_deep.py": "from .. import _http\nfrom demo import _http as same\n",
     "tests/test_demo.py": "from demo._http import get\n",
 }
+
+
+def _private(tmp_path: Path, file: str, text: str) -> list[tuple[int, str]]:
+    """Return the private names a file imports, once it is added to the sound project."""
+    Subject(tmp_path).write({**SOUND, file: text})
+    return list(private_imports(ast.parse(text), tmp_path / file, [tmp_path / "src", tmp_path]))
+
+
+def _circles(tmp_path: Path, files: dict[str, str]) -> list[str]:
+    """Return the import cycles of a project, as the check prints them."""
+    Subject(tmp_path).write(files)
+    source = tmp_path / "src"
+    trees = parsed_files(tmp_path, [source, tmp_path / "tests"])
+    names = module_names([file for file in trees if file.is_relative_to(source)], [source])
+    return [" -> ".join(circle) for circle in cycles(import_graph(trees, names, [source]))]
 
 
 def test_private_modules_and_public_names_pass(subject: Callable[..., Subject]) -> None:
@@ -42,12 +63,9 @@ def test_private_modules_and_public_names_pass(subject: Callable[..., Subject]) 
         ("tests/test_a.py", "from test_demo import _help", "_help from test_demo"),
     ],
 )
-def test_a_private_name_is_reported(subject: Callable[..., Subject], file: str, line: str, named: str) -> None:
-    """With its file and line, however the import is spelled."""
-    result = subject({**SOUND, file: f"{line}\n"}).run("test_imports")
-
-    assert "1 failed" in result.stdout, result.stdout
-    assert f"{file}:{line.count(chr(10)) + 1}: {named}. Remove" in result.stdout, result.stdout
+def test_a_private_name_is_found(tmp_path: Path, file: str, line: str, named: str) -> None:
+    """With its line, however the import is spelled."""
+    assert _private(tmp_path, file, f"{line}\n") == [(line.count("\n") + 1, named)]
 
 
 def test_every_name_of_a_long_import_is_listed(subject: Callable[..., Subject]) -> None:
@@ -72,11 +90,9 @@ def test_every_name_of_a_long_import_is_listed(subject: Callable[..., Subject]) 
         "import demo._http",
     ],
 )
-def test_what_is_not_the_projects_private_name_passes(subject: Callable[..., Subject], line: str) -> None:
+def test_what_is_not_the_projects_private_name_passes(tmp_path: Path, line: str) -> None:
     """Other packages, dunder names, text and plain imports."""
-    result = subject({**SOUND, "src/demo/a.py": f"{line}\n"}).run("test_imports")
-
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert _private(tmp_path, "src/demo/a.py", f"{line}\n") == []
 
 
 def test_the_configured_source_folders_are_read(subject: Callable[..., Subject]) -> None:
@@ -150,11 +166,9 @@ def _package(**modules: str) -> dict[str, str]:
         ),
     ],
 )
-def test_a_cycle_is_printed_whole(subject: Callable[..., Subject], files: dict[str, str], circle: str) -> None:
+def test_a_cycle_is_found(tmp_path: Path, files: dict[str, str], circle: str) -> None:
     """However the imports are spelled, and wherever they stand."""
-    result = subject(files).run("test_imports")
-
-    assert f"1 import cycle(s): {circle}. Move" in result.stdout, result.stdout
+    assert _circles(tmp_path, files) == [circle]
 
 
 def test_every_cycle_is_listed(subject: Callable[..., Subject]) -> None:
@@ -180,11 +194,9 @@ def test_every_cycle_is_listed(subject: Callable[..., Subject]) -> None:
     ],
     ids=["annotations", "annotations-in-else", "diamond", "standard-library", "itself", "tests"],
 )
-def test_what_is_no_cycle_passes(subject: Callable[..., Subject], files: dict[str, str]) -> None:
+def test_what_is_no_cycle_passes(tmp_path: Path, files: dict[str, str]) -> None:
     """Annotations, two ways to one module, and names that only look like the project's."""
-    result = subject(files).run("test_imports")
-
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert _circles(tmp_path, files) == []
 
 
 def test_a_source_folder_that_is_a_package_is_read_from_its_parent(subject: Callable[..., Subject]) -> None:
