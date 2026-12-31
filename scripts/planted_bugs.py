@@ -246,7 +246,7 @@ def suite_passes(module: str, source: str | None) -> bool:
         if not module.startswith("checks/"):
             argv.append(str(changed))
         try:
-            finished = subprocess.run(  # noqa: S603 - fixed argument list, no shell  # nosec B603
+            finished = subprocess.run(  # noqa: S603, TID251 - fixed argument list, own time limit  # nosec B603
                 argv, cwd=copy, env=env, check=False, capture_output=True, timeout=TIMEOUT
             )
         except subprocess.TimeoutExpired:

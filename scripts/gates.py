@@ -130,7 +130,7 @@ def _run(command: str, *, capture: bool = False, env: tuple[tuple[str, str], ...
         The exit status, and the output if captured.
     """
     # The commands are constants of this module, and there is no shell to read them differently.
-    done = subprocess.run(  # noqa: S603  # nosec B603
+    done = subprocess.run(  # noqa: S603, TID251 - a gate takes as long as it takes  # nosec B603
         shlex.split(command),
         cwd=ROOT,
         check=False,

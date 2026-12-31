@@ -472,7 +472,7 @@ def _parses(bash: str) -> bool:
         the reason, it cannot parse fences.
     """
     try:
-        result = subprocess.run(  # noqa: S603 - fixed argument list, no shell  # nosec B603
+        result = subprocess.run(  # noqa: S603, TID251 - fixed argument list, own time limit  # nosec B603
             [bash, "-n"],
             input=_PROBE,
             capture_output=True,

@@ -33,8 +33,8 @@ def notice(message: str) -> None:
         ['one file was left out']
     """
     try:
-        warnings.warn(message, RhizaWarning, stacklevel=3)
+        warnings.warn(message, RhizaWarning, stacklevel=3)  # noqa: TID251 - the one place
     except RhizaWarning:
         with warnings.catch_warnings():
             warnings.simplefilter("always", RhizaWarning)
-            warnings.warn(message, RhizaWarning, stacklevel=3)
+            warnings.warn(message, RhizaWarning, stacklevel=3)  # noqa: TID251 - the one place
