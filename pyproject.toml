@@ -59,7 +59,7 @@ Issues = "https://github.com/jebel-quant/pytest-rhiza/issues"
 rhiza = "pytest_rhiza.plugin"
 
 [dependency-groups]
-test = ["pytest>=8.1", "pytest-cov>=6.0"]
+test = ["pytest>=8.1", "pytest-cov>=6.0", "pytest-xdist>=3.6"]
 
 [build-system]
 requires = ["hatchling"]
