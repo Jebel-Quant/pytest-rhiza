@@ -10,10 +10,8 @@
    uvx prek install
    ```
 
-2. **Run the gates.** `scripts/gates.py` runs every CI gate locally. How to call it is in the
-   README under [*Running all of them*](README.md#running-all-of-them), and how it stays in
-   step with CI is [below](#how-the-gates-are-wired). The gate command lines are in the
-   README, so they aren't copied here.
+2. **Run the gates.** `scripts/gates.py` runs every CI gate locally. The README lists them
+   [under *The gates*](README.md#the-gates).
 
 3. **Commit and open a pull request.**
    - Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org/):
@@ -59,43 +57,13 @@ it is tidying rather than a migration step.
 
 ## How the gates are wired
 
-**The README's gate block is a copy, and `ci.yml` is the definition.** Until #58 the block did
-not exist, on the #52 reasoning that a second home for a command line is a second thing to
-keep correct — the same argument that removed the Makefile. What that left was a repository
-where reproducing a red job meant opening a workflow file and reading YAML, which is a real
-cost paid by every contributor, including the ones who never write CI.
+`scripts/gates.py` holds every command line, and each job in `ci.yml` runs one gate through it, so
+a local run and a CI job cannot differ. Until #58 a gate could only be run by hand after reading
+the workflow file. From then on the README carried a copy of the commands and a test kept the two
+equal, which took more code than the gates themselves.
 
-So the copy is allowed and **pinned**: `tests/repo/test_readme_gates.py` asserts that every command
-in the block is the one its job actually runs, and that no CI gate is missing from it. A
-threshold edited in `ci.yml` and not in the README fails the suite, which is what makes one of
-the two homes authoritative rather than merely first.
-
-One thing in CI is deliberately not in the block. The `rhiza-test` job wraps its pytest call in
-a `grep` guard that fails the job if any check *skips* (#34), and the guard is a property of
-the pipeline rather than of the gate.
-
-**`scripts/gates.py` runs that block rather than restating it** (#66): it parses the fence and
-executes what it finds. The runner and `tests/repo/test_readme_gates.py` share the parser
-deliberately — if the runner read the README its own way, that test would pin a parse that
-nothing actually executes. It does three things beyond the block:
-
-- **`lowest-deps` is excluded from a bare run** and needs naming (or `--all`), because
-  rewriting your lockfile should be something you asked for. When the gate finishes, the runner
-  writes the lock's pre-run bytes back and re-syncs with `--frozen`, in a `finally`, so a
-  failing or interrupted run recovers too and even `--all` leaves `git status` clean (#71,
-  #137).
-- **`rhiza-test` carries the `grep` guard** and the environment its CI job sets, so a local pass
-  means what CI's does instead of going green on `32 passed, 2 skipped`.
-- **`lint` gets a second pass over anything git neither tracks nor ignores** (#89). Its
-  documented command line is `prek run --all-files`, which means every file *git knows about* —
-  so an untracked module is invisible to it, while `typecheck`, `docs-coverage` and `test` all
-  walk the tree and see it. A fresh CI checkout has everything tracked, so the gap only ever
-  showed up as a red CI job on a green local run. The extra pass is the same documented command
-  with `--all-files` swapped for `--files <paths>`, not a second `prek` invocation. A file that
-  is genuinely disposable belongs in `.gitignore`.
-
-Every selected gate runs even after one fails — the same reason `ci-gate` aggregates rather
-than the jobs depending on each other.
+`ci.yml` decides where a gate runs: the systems, the Python versions and how much history is
+fetched. Every selected gate runs even after one fails, so one run shows everything.
 
 **The checks run against this repository too.** It is a Python project with a README, a
 `pyproject.toml` and a release config, so it is a valid subject for its own assertions. That is
@@ -135,17 +103,7 @@ pointing at rhiza and no cycle. They earn their place beside `security` because 
 pattern-matches one file at a time and never follows a value across a boundary, and
 because nothing else here scores this repository's own supply-chain posture.
 
-The cost of dropping the Makefile was real and was stated plainly in the README for three releases:
-**no gate had a local entry point at all** (#49, #32). That was the call made in #52 — a
-Makefile in a repo whose ecosystem retired make as an interface is a second thing to keep
-correct — and it meant the only way to run a gate by hand was to read its command line out
-of `ci.yml`, which #58 improved to a copy-paste out of the README.
-
-`scripts/gates.py` closes it (#66) without giving any threshold a second home, because it
-holds no recipes: it executes the README's gate fence, which `tests/repo/test_readme_gates.py` already
-pins to `ci.yml`. That is the distinction #52 was actually protecting — not "no runner", but
-no *second copy* of what to run. There is still no `Makefile`, and nothing here invokes
-`rhiza-task`.
+There is still no `Makefile`: `scripts/gates.py` is the local way in (#66).
 
 ## How consumers used to select the checks
 

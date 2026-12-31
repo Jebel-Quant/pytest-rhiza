@@ -1,6 +1,4 @@
-# Hooks are run by prek, the Rust drop-in for pre-commit: `uvx prek run --all-files`, which
-# is both the `lint` job in .github/workflows/ci.yml and the line documented in README.md
-# under "Running one by hand". There is no `make lint` — the Makefile went at #52. The file
+# Hooks are run by prek, the Rust drop-in for pre-commit: `python scripts/gates.py lint`. The file
 # format is pre-commit's, so `pre-commit run` works against it unchanged.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -33,10 +31,7 @@ repos:
     hooks:
       - id: actionlint
 
-  # The documentation here is load-bearing rather than decorative: README.md's gate fence is
-  # pinned to ci.yml in both directions by tests/repo/test_readme_gates.py, and scripts/gates.py
-  # *executes* that fence. Structural defects in the file the runner parses are worth
-  # catching in a linter and not in the parser. Rules live in .markdownlint.yaml (#74).
+  # Rules live in .markdownlint.yaml (#74).
   #
   # CHANGELOG.md is excluded because git-cliff generates it from the commit log: its
   # MD022/MD032 findings are the shape of the template's output, so a hand-fix would be

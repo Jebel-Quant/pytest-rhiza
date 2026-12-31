@@ -189,7 +189,6 @@ line-ending = "auto"
 ]
 # Project test suite only — allowances the synced .rhiza/tests should not inherit
 "tests/**/*.py" = [
-    "C901",    # the hand-written YAML readers in test_readme_gates.py branch once per line shape
     "RUF002",  # docstrings quote prose with typographic unicode (e.g. en dash)
     "RUF012",  # pytest class attributes are conventionally bare mutables, not ClassVar
 ]

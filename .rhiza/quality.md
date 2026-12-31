@@ -7,10 +7,8 @@ that.** There's no `.rhiza/template.yml`, so a quality run assesses it in degrad
 
 ## Gates
 
-There is no Makefile and no `rhiza-task` (#52). The gates are defined in
-`.github/workflows/ci.yml`, copied into the README fence under *Running one by hand*, and
-pinned together by `tests/repo/test_readme_gates.py`. Run each through the repo's own front door,
-which executes that fence and carries CI's skip guard and environment:
+There is no Makefile and no `rhiza-task` (#52). `scripts/gates.py` holds the gates, and CI runs
+each of them through it:
 
 - `python scripts/gates.py <gate>`, one gate per call. `python scripts/gates.py --list`
   names them. They are `lint`, `typecheck`, `docs-coverage`, `deptry`, `security`,
@@ -28,9 +26,8 @@ which executes that fence and carries CI's skip guard and environment:
 
 ## Accepted deviations
 
-- **`rhiza-test` keeps its `grep "skipped"` guard alongside `--rhiza-strict`** (#133). The
-  flag fails only *unmeasured* skips; the guard fails every skip, which is stricter. Both
-  stay on purpose. Don't file the guard as redundant.
+- **`rhiza-test` fails on every skip, on top of `--rhiza-strict`** (#133). The flag fails only
+  *unmeasured* skips. Both stay on purpose. Don't file one as redundant.
 - **`SyncedBumpversionConfig` holds `test_*` methods inside `_bumpversion.py`** (#14). What
   was duplicated across the Cargo and Go bundles was the assertions themselves, so the
   shared home holds them. `checks/` can't, because its modules are the published interface,
@@ -41,10 +38,7 @@ which executes that fence and carries CI's skip guard and environment:
 - **`tests/` is not type-checked** (#67). `ty` and `mypy --strict` run over `src` and
   `scripts`. Don't file "type-check tests".
 - **No `[tool.mypy]` table, and no coverage floor in `pyproject.toml`.** Every threshold
-  lives once, on its CI command line. A config table would be a second home for each.
-- **A gate's environment is written twice, in `ci.yml` and in `GATE_ENV`** (#81). The
-  README fence is run without a shell, so `KEY=value` can't live there.
-  `tests/repo/test_readme_gates.py` pins the two in both directions.
+  lives once, in `scripts/gates.py`. A config table would be a second home for each.
 - **Nothing here calls `jebel-quant/rhiza`, and the repo won't adopt its template.** rhiza
   depends on this package, so running rhiza's CI here would make this package's gates
   depend on rhiza, which itself depends on this package. Don't suggest `/rhiza:init` or
@@ -62,7 +56,7 @@ defect are still worth looking for.
 
 | Subcategory | Held by |
 | --- | --- |
-| Coverage | the 100% floor in `ci.yml` |
+| Coverage | the 100% floor in `scripts/gates.py` |
 | Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
 | Complexity | `C901` in `ruff.toml` |
 | Architecture, messages, encodings, dependencies | `tests/repo/test_architecture.py` |
