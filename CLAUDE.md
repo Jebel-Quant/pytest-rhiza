@@ -153,6 +153,10 @@ notice, and `# rhiza-allow: <reason>` allows one line. `rhiza-test` doesn't run 
 without a way to allow one place. `rhiza-test` does run it here. `_import_graph` (cycles) and
 `_layers` serve it too (rhiza#2098). They follow imports to files instead of comparing names.
 
+`_test_suite` and `_code_size` serve the opt-in checks of the same names (rhiza#2098). They judge
+source text. A false alarm costs more than a miss, so `_test_suite` accepts a test when in doubt.
+`_sources` finds and parses the files for all three.
+
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
 its `KNOWN`, the README's table and `SETTINGS` in `test_public_interface.py`. This repository's own
 `import-layers` need a new module's name as well.

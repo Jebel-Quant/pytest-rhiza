@@ -107,6 +107,8 @@ CLASSIFIED: tuple[Site, ...] = (
         NOT_APPLICABLE,
         "description inherited from the workspace",
     ),
+    # Code size.
+    Site("checks/test_code_size.py", "source", NOT_APPLICABLE, "not a Python project"),
     # Documentation pages.
     Site("checks/test_docs.py", "test_every_page_is_in_the_menu", NOT_APPLICABLE, "no mkdocs site"),
     Site("checks/test_docs.py", "test_every_page_is_in_the_menu", NOT_APPLICABLE, "mkdocs makes the menu itself"),
@@ -189,6 +191,8 @@ CLASSIFIED: tuple[Site, ...] = (
         UNMEASURED,
         "no branch fetched",
     ),
+    # The project's own tests.
+    Site("checks/test_test_suite.py", "suite", UNMEASURED, "no tests found: nothing was judged"),
     # Workflows.
     Site("checks/test_workflows.py", "workflows", NOT_APPLICABLE, "the repository has no workflows"),
     Site("checks/test_workflows.py", "workflows", NOT_APPLICABLE, "the template owns every one of them"),

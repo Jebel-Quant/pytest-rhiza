@@ -25,12 +25,11 @@ from pathlib import Path
 import pytest
 
 from pytest_rhiza._import_graph import Edge, cycles, import_graph, module_names, package_root
-from pytest_rhiza._imports import private_imports, python_files
+from pytest_rhiza._imports import private_imports
 from pytest_rhiza._layers import place_modules, upward_imports
-from pytest_rhiza._notices import notice
 from pytest_rhiza._settings import TABLE, read_settings
 from pytest_rhiza._source_folder import RHIZA_ENV_PATH, doctest_folders, read_rhiza_env
-from pytest_rhiza._template import own_files
+from pytest_rhiza._sources import parsed_files
 
 
 @pytest.fixture(scope="module")
@@ -41,19 +40,10 @@ def sources(root: Path) -> list[Path]:
 
 @pytest.fixture(scope="module")
 def trees(root: Path, sources: list[Path]) -> dict[Path, ast.Module]:
-    """Return the project's own Python files, parsed, and warn about any that cannot be."""
-    files = own_files(root, python_files(list(dict.fromkeys([*sources, root / "tests"]))))
-    if not files:
+    """Return the project's own Python files, parsed."""
+    parsed = parsed_files(root, [*sources, root / "tests"])
+    if not parsed:
         pytest.skip("no Python files in the source folders or in tests")
-    parsed: dict[Path, ast.Module] = {}
-    unread: list[str] = []
-    for file in files:
-        try:
-            parsed[file] = ast.parse(file.read_bytes())
-        except (SyntaxError, ValueError):
-            unread.append(file.relative_to(root).as_posix())
-    if unread:
-        notice(f"not checked, because they are not valid Python: {', '.join(unread)}")
     return parsed
 
 
@@ -99,7 +89,7 @@ def test_no_import_cycles(graph: dict[str, list[Edge]]) -> None:
 
 def test_imports_point_to_lower_layers(root: Path, modules: dict[str, Path], graph: dict[str, list[Edge]]) -> None:
     """Nothing imports a layer above its own, nor another part of the same one."""
-    layers = read_settings(root).get("import-layers")
+    layers = read_settings(root)["import-layers"]
     if not layers:
         pytest.skip(f"no import-layers in [{TABLE}]")
 

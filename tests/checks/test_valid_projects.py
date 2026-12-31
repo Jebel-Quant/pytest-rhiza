@@ -35,6 +35,8 @@ ALL = (
     "test_workflows",
     "test_docs",
     "test_imports",
+    "test_test_suite",
+    "test_code_size",
 )
 
 EXAMPLE = '"""A package.\n\n>>> 1 + 1\n2\n"""\n'
@@ -47,6 +49,7 @@ SOUND = {
     "README.md": f"# Demo\n\n{SHELL}```pycon\n>>> 1 + 1\n2\n```\n",
     "src/demo/__init__.py": EXAMPLE,
     "src/demo/template.py": "import {{ name }}\n",
+    "tests/test_demo.py": "def test_demo():\n    assert True\n",
     **RHIZA_MANAGED,
 }
 
@@ -81,13 +84,14 @@ SETTINGS = ("tags-in-columns", "signatures-in-the-log", "inside-another-reposito
 BROKEN = {
     **SOUND,
     "pyproject.toml": SOUND_PYPROJECT.replace('license = "MIT"\n', "")
-    + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\n',
+    + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\nmax-module-statements = 1\n',
     "README.md": SOUND["README.md"].replace("2\n", "3\n"),
     "src/demo/__init__.py": EXAMPLE.replace("2\n", "3\n"),
     ".github/workflows/ci.yml": SOUND_WORKFLOW.replace("    timeout-minutes: 10\n", ""),
     "docs/lost.md": "[a](#gone)\n",
     "src/demo/part.py": "from demo import _hidden\n",
-    "src/demo/low.py": "from demo import high\n",
+    "src/demo/low.py": "from demo import high\nx = 1\n",
+    "tests/test_demo.py": "import pytest\n\n\ndef test_demo():\n    pytest.skip()\n",
     "src/demo/high.py": "from demo import low\n",
 }
 
@@ -102,6 +106,9 @@ BROKEN_WAYS = (
     "test_no_private_name_is_imported_from_another_module",
     "test_no_import_cycles",
     "test_imports_point_to_lower_layers",
+    "test_every_test_checks_something",
+    "test_no_test_is_switched_off",
+    "test_modules_stay_small",
 )
 
 
