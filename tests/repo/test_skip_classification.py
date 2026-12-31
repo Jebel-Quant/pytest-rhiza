@@ -191,6 +191,12 @@ CLASSIFIED: tuple[Site, ...] = (
         UNMEASURED,
         "no branch fetched",
     ),
+    # The public API.
+    Site("checks/test_public_api.py", "_current", NOT_APPLICABLE, "not a Python project"),
+    Site(
+        "checks/test_public_api.py", "_current", UNMEASURED, "a module could not be imported, so its names are unknown"
+    ),
+    Site("checks/test_public_api.py", "test_the_public_api_is_as_recorded", UNMEASURED, "nothing to compare with"),
     # The project's own tests.
     Site("checks/test_test_suite.py", "suite", UNMEASURED, "no tests found: nothing was judged"),
     # Workflows.

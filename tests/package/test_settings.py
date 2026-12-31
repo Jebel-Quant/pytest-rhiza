@@ -51,6 +51,7 @@ def test_the_defaults_are_valid_settings() -> None:
         ('[tool.pytest-rhiza]\nimport-layers = ["a"]\n', "'import-layers' has to be a list of layers, lowest first"),
         ("[tool.pytest-rhiza]\nimport-layers = [[1]]\n", "'import-layers' has to be a list of layers, lowest first"),
         ("[tool.pytest-rhiza]\nmax-function-lines = 0\n", "'max-function-lines' has to be a whole number above zero"),
+        ('[tool.pytest-rhiza]\npublic-api = "../a.txt"\n', "'public-api' has to be a file, relative to the repository"),
         ('[tool.pytest-rhiza]\ntests-may-skip = "a"\n', "'tests-may-skip' has to be a list of tests, files or folders"),
         ("[tool.pytest-rhiza]\nx = 1\ny = 2\n", "'x' is not a setting; 'y' is not a setting"),
         ("[tool]\npytest-rhiza = 1\n", "tool.pytest-rhiza in pyproject.toml has to be a table"),

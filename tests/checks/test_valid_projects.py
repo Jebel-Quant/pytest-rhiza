@@ -37,9 +37,11 @@ ALL = (
     "test_imports",
     "test_test_suite",
     "test_code_size",
+    "test_public_api",
 )
 
 EXAMPLE = '"""A package.\n\n>>> 1 + 1\n2\n"""\n'
+FUNCTION = '\n\ndef scale(value: int, by: int = 2) -> int:\n    """Scale a value."""\n    return value * by\n'
 SHELL = "```bash\nls\n```\n\n" if bash_usable() else ""
 
 SOUND = {
@@ -47,9 +49,10 @@ SOUND = {
     ".github/workflows/ci.yml": SOUND_WORKFLOW,
     "pyproject.toml": SOUND_PYPROJECT,
     "README.md": f"# Demo\n\n{SHELL}```pycon\n>>> 1 + 1\n2\n```\n",
-    "src/demo/__init__.py": EXAMPLE,
+    "src/demo/__init__.py": EXAMPLE + FUNCTION,
     "src/demo/template.py": "import {{ name }}\n",
     "tests/test_demo.py": "def test_demo():\n    assert True\n",
+    "tests/public_api.txt": "demo.scale(value, by=2)\n",
     **RHIZA_MANAGED,
 }
 
@@ -109,6 +112,7 @@ BROKEN_WAYS = (
     "test_every_test_checks_something",
     "test_no_test_is_switched_off",
     "test_modules_stay_small",
+    "test_the_public_api_is_as_recorded",
 )
 
 
