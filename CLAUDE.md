@@ -22,16 +22,15 @@ propagates into every consumer.
 There is **no Makefile** (#52), and nothing here invokes `rhiza-task`. `scripts/gates.py` holds
 the command line of every gate, and each job in `.github/workflows/ci.yml` runs the gate of its
 name through it. **Edit a gate there, and nowhere else.** A new gate needs a job as well, which
-`tests/repo/test_workflows.py` checks.
+`tests/test_repository.py` checks.
 
 Day-to-day loop:
 
 ```bash
 uv sync
 uv run pytest                                           # whole suite
-uv run pytest tests/repo                                # one folder
-uv run pytest tests/package/test_fences.py              # one file
-uv run pytest tests/package/test_fences.py::test_name   # one test
+uv run pytest tests/test_check_readme.py                # one check
+uv run pytest tests/test_check_readme.py::test_name     # one test
 uvx prek install                                        # wire the pre-commit hooks
 ```
 
@@ -58,8 +57,8 @@ one place to change each. There is no `[tool.mypy]` table, and adding one would 
 The complexity limit is the exception: it is ruff's, so it lives in `ruff.toml`.
 
 **Some tests hold a rule or a list rather than a behaviour**, so that a quality once reached
-does not slip: `test_architecture.py`, `test_public_interface.py` and `test_workflows.py` in
-`tests/repo/`, and `tests/checks/test_valid_projects.py`. When one fails because of a
+does not slip: those in `tests/test_repository.py`, and the valid projects at the end of
+`tests/test_package.py`. When one fails because of a
 deliberate change, such as a renamed check or a new setting, change its list in the same pull
 request. Don't loosen the rule to get past it.
 
@@ -126,7 +125,7 @@ source text. A false alarm costs more than a miss, so `_test_suite` accepts a te
 
 `_public_api` serves `test_public_api` (rhiza#2098), which imports the project through `_discovery`.
 Its lines have to be the same on every run and every Python version. The gate does not run it here:
-what this package offers is on record in `tests/repo/test_public_interface.py`.
+what this package offers is on record in `tests/test_repository.py`.
 
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
 its `KNOWN`, the README's table and `SETTINGS` in `test_public_interface.py`. This repository's own
@@ -189,15 +188,14 @@ Some of them encode non-obvious decisions:
 
 ## Testing model
 
-`tests/` has one folder per kind of subject. File names are unique across them, because the
-folders are no packages and pytest imports each test file by its bare name:
+Every check has one test file, `tests/test_check_<name>.py`, which also tests the private
+helpers that only this check uses. There are three more:
 
-| folder | what its tests are about |
+| file | what its tests are about |
 | --- | --- |
-| `checks/` | the shipped checks, run against throwaway repositories |
-| `package/` | the plugin and the private helpers, called directly |
-| `scripts/` | `scripts/gates.py` and `scripts/planted_bugs.py` |
-| `repo/` | this repository: versions, workflows, README, source rules |
+| `test_package.py` | what the checks share: the plugin, settings, child processes, and all checks together |
+| `test_repository.py` | this repository: versions, workflows, README, source rules |
+| `test_scripts.py` | `scripts/gates.py` and `scripts/planted_bugs.py` |
 
 Two harnesses, and the distinction matters when adding tests (`tests/conftest.py` documents
 it in full):
@@ -233,7 +231,7 @@ mode (#34) is the one this suite is most careful about.
 - **Source modules under `checks/` are named `test_*.py` on purpose** — they are collected
   out of site-packages by name, so that *is* the published interface. Test-layout mirroring
   is therefore opted out of in `[tool.check_test_layout]` with a recorded reason; tests are
-  organised by behaviour in `tests/` instead.
+  in one `tests/test_check_*.py` for each check instead.
 - **Docstring coverage is 100% over `src` *and* `tests`** — a test whose name is its only
   explanation is what that bar exists to prevent. Docstrings here carry real doctests,
   under `src` and in `scripts/gates.py`; `_resolve_root` documents its ladder by example
@@ -244,15 +242,15 @@ mode (#34) is the one this suite is most careful about.
   it attempts none.
 - **Version numbers live in exactly two places**, kept in step by
   `[[tool.bumpversion.files]]`: `[project].version` (read natively) and
-  `pytest_rhiza.__version__`. `tests/repo/test_version.py` asserts both that they agree and that
+  `pytest_rhiza.__version__`. `tests/test_repository.py` asserts both that they agree and that
   the bumpversion entry still exists. It sat three releases stale when that entry was
   described in a comment but never written (#12).
 - **No version literal in `README.md`.** The documented pin is a `<version>` placeholder;
   nothing bumps a number written there, so it rotted at `0.1.0` for three releases (#17).
-  `tests/repo/test_readme_pin.py` keeps a literal from creeping back.
+  `tests/test_repository.py` keeps a literal from creeping back.
 - **`src/pytest_rhiza/py.typed` is what makes `mypy --strict` worth anything to a consumer.**
   Without the PEP 561 marker a type checker must treat the installed package as untyped, so
-  every annotation stops at this repository's edge (#73). `tests/repo/test_py_typed.py` guards it
+  every annotation stops at this repository's edge (#73). `tests/test_repository.py` guards it
   in two directions, because the failure is silent here: the suite runs against an editable
   install, which finds the marker in `src` whether or not the wheel would ship it.
 - **Nothing here invokes `jebel-quant/rhiza`.** That repo pins pytest-rhiza as a dependency,

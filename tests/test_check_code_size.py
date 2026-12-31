@@ -1,11 +1,9 @@
-"""Subject-repository tests for ``checks/test_code_size.py``."""
+"""Tests for ``checks/test_code_size.py``."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
-
-import pytest
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
@@ -42,32 +40,23 @@ def test_what_is_at_the_limit_passes(subject: Callable[..., Subject]) -> None:
     assert "3 passed" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    ("before", "after", "said"),
-    [
-        (
-            "        x = 1\n",
-            "        # why\n        x = 1\n",
-            "1 above the limit of 3 lines in a function, documentation not counted: src/a.py:10: f has 4.",
-        ),
-        (
-            "        return 2\n",
-            "        return 2\n\n    async def h(self): ...\n",
-            "1 above the limit of 2 methods in a class, documentation not counted: src/a.py:4: A has 3.",
-        ),
-        (
-            "        return 2\n",
-            "        return 2\n\n\nx = 1\n",
-            "1 above the limit of 6 statements in a module, documentation not counted: src/a.py:1: the module has 7.",
-        ),
-    ],
-)
-def test_one_more_is_reported(subject: Callable[..., Subject], before: str, after: str, said: str) -> None:
+def test_one_more_is_reported(subject: Callable[..., Subject]) -> None:
     """With its place and its size."""
-    source = AT_THE_LIMIT.replace(before, after)
-    result = subject({"pyproject.toml": LIMITS, "src/a.py": source}).run("test_code_size")
+    end = "        return 2\n"
+    files = {
+        "src/a.py": AT_THE_LIMIT.replace("        x = 1\n", "        # why\n        x = 1\n"),
+        "src/b.py": AT_THE_LIMIT.replace(end, f"{end}\n    async def h(self): ...\n").replace("        x = 1\n", ""),
+        "src/c.py": AT_THE_LIMIT.replace(end, f"{end}\n\nx = 1\n"),
+    }
+    result = subject({"pyproject.toml": LIMITS, **files}).run("test_code_size")
 
-    assert said in result.stdout, result.stdout
+    for said in (
+        "1 above the limit of 3 lines in a function, documentation not counted: src/a.py:10: f has 4.",
+        "1 above the limit of 2 methods in a class, documentation not counted: src/b.py:4: A has 3.",
+        "of 6 statements in a module, documentation not counted: ",
+        "src/c.py:1: the module has 7",
+    ):
+        assert said in result.stdout, result.stdout
 
 
 def test_a_property_is_one_method(subject: Callable[..., Subject]) -> None:
@@ -79,12 +68,13 @@ def test_a_property_is_one_method(subject: Callable[..., Subject]) -> None:
     assert "3 passed" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(("lines", "outcome"), [(69, "3 passed"), (70, "1 failed, 2 passed")])
-def test_the_default_limit_of_a_function(subject: Callable[..., Subject], lines: int, outcome: str) -> None:
+def test_the_default_limit_of_a_function(subject: Callable[..., Subject]) -> None:
     """Seventy, its ``def`` line included."""
-    result = subject({"src/a.py": "def f():\n" + "    f()\n" * lines}).run("test_code_size")
+    files = {f"src/{name}.py": "def f():\n" + "    f()\n" * lines for name, lines in (("a", 69), ("b", 70))}
+    result = subject(files).run("test_code_size")
 
-    assert outcome in result.stdout, result.stdout
+    assert "1 above the limit of 70 lines in a function" in result.stdout, result.stdout
+    assert "src/b.py:1: f has 71." in result.stdout, result.stdout
 
 
 def test_only_the_projects_own_source_is_measured(subject: Callable[..., Subject]) -> None:

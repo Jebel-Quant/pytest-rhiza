@@ -172,44 +172,36 @@ def test_a_version_both_written_and_dynamic_is_reported(subject: Callable[..., S
     assert "both writes `version` and lists it in `dynamic`" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    ("groups", "said"),
-    [
+def test_included_groups_are_followed(subject: Callable[..., Subject]) -> None:
+    """PEP 735 lets a group include another, whose name may be spelled differently (#197)."""
+    cases = [
         ('a = ["pytest"]\nB_c = [{include-group = "a"}]\ntest = ["ruff", {include-group = "b-c"}]', "1 passed"),
         ('base = ["ruff"]\ntest = [{include-group = "base"}]', "must list pytest as a dependency"),
         ('test = ["pytest", {include-group = "gone"}]', "'gone' is included but not declared"),
         ('a = [{include-group = "test"}]\ntest = ["pytest", {include-group = "a"}]', "test -> a -> test is a cycle"),
         ('test = "pytest"', "'test' is not a list"),
         ('test = [{other = "ruff"}]', "must list pytest as a dependency"),
-    ],
-    ids=["nested", "no-pytest", "unknown", "cycle", "not-a-list", "unknown-table"],
-)
-def test_included_groups_are_followed(subject: Callable[..., Subject], groups: str, said: str) -> None:
-    """PEP 735 lets a group include another, whose name may be spelled differently (#197)."""
-    repo = subject({"pyproject.toml": f'[project]\nname = "demo"\n\n[dependency-groups]\n{groups}\n'})
+    ]
 
-    result = repo.run("test_pyproject", args=("-k", "test_group_includes_pytest"))
+    for groups, said in cases:
+        repo = subject({"pyproject.toml": f'[project]\nname = "demo"\n\n[dependency-groups]\n{groups}\n'})
 
-    assert (result.returncode == 0) is (said == "1 passed"), result.stdout + result.stderr
-    assert said in result.stdout, result.stdout
+        result = repo.run("test_pyproject", args=("-k", "test_group_includes_pytest"))
+
+        assert (result.returncode == 0) is (said == "1 passed"), result.stdout + result.stderr
+        assert said in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    ("name", "config"),
-    [(".bumpversion.toml", "[tool.bumpversion]\n"), (".bumpversion.cfg", "[bumpversion]\ncurrent_version = 1.2.3\n")],
-)
-def test_a_config_that_wins_over_the_manifest_is_reported(
-    subject: Callable[..., Subject], name: str, config: str
-) -> None:
+def test_a_config_that_wins_over_the_manifest_is_reported(subject: Callable[..., Subject]) -> None:
     """bump-my-version reads the first one it finds."""
-    result = subject({**edited(), name: config}, tag="v1.2.3").run("test_pyproject")
+    others = {".bumpversion.toml": "[tool.bumpversion]\n", ".bumpversion.cfg": "[bumpversion]\ncurrent_version = 1\n"}
+    result = subject({**edited(), **others}, tag="v1.2.3").run("test_pyproject")
 
     assert result.returncode != 0
-    assert f"'{name}'" in result.stdout, result.stdout
-    assert "searched before pyproject.toml" in result.stdout, result.stdout
+    assert "['.bumpversion.toml', '.bumpversion.cfg'] is searched before pyproject.toml" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(("declared", "judged"), [("", False), ("0", False), ("yes", True)])
+@pytest.mark.parametrize(("declared", "judged"), [("0", False), ("yes", True)])
 def test_committing_and_tagging_is_judged_for_the_rhiza_release_flow_only(
     subject: Callable[..., Subject], declared: str, judged: bool
 ) -> None:

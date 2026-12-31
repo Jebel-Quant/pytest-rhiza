@@ -49,9 +49,9 @@ def test_private_modules_and_public_names_pass(subject: Callable[..., Subject]) 
     assert "no import-layers in [tool.pytest-rhiza]" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    ("file", "line", "named"),
-    [
+def test_a_private_name_is_found(tmp_path: Path) -> None:
+    """With its line, however the import is spelled."""
+    cases = [
         ("src/demo/a.py", "from ._http import _open", "_open from ._http"),
         ("src/demo/a.py", "from ._http import _open as open_it", "_open from ._http"),
         ("src/demo/a.py", "from demo._http import get, _open", "_open from demo._http"),
@@ -61,11 +61,10 @@ def test_private_modules_and_public_names_pass(subject: Callable[..., Subject]) 
         ("tests/test_a.py", "from demo._http import _open", "_open from demo._http"),
         ("tests/test_a.py", "from tests.test_demo import _help", "_help from tests.test_demo"),
         ("tests/test_a.py", "from test_demo import _help", "_help from test_demo"),
-    ],
-)
-def test_a_private_name_is_found(tmp_path: Path, file: str, line: str, named: str) -> None:
-    """With its line, however the import is spelled."""
-    assert _private(tmp_path, file, f"{line}\n") == [(line.count("\n") + 1, named)]
+    ]
+
+    for file, line, named in cases:
+        assert _private(tmp_path, file, f"{line}\n") == [(line.count("\n") + 1, named)], line
 
 
 def test_every_name_of_a_long_import_is_listed(subject: Callable[..., Subject]) -> None:
@@ -79,20 +78,18 @@ def test_every_name_of_a_long_import_is_listed(subject: Callable[..., Subject]) 
     assert "src/demo/a.py:4: _close" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
+def test_what_is_not_the_projects_private_name_passes(tmp_path: Path) -> None:
+    """Other packages, dunder names, text and plain imports."""
+    lines = [
         "from _pytest.monkeypatch import MonkeyPatch",
         "from hypothesis import _private",
         "from demo_plugin._http import _open",
         "from demo import __version__",
         '"""from ._http import _open"""',
         "import demo._http",
-    ],
-)
-def test_what_is_not_the_projects_private_name_passes(tmp_path: Path, line: str) -> None:
-    """Other packages, dunder names, text and plain imports."""
-    assert _private(tmp_path, "src/demo/a.py", f"{line}\n") == []
+    ]
+
+    assert _private(tmp_path, "src/demo/a.py", "\n".join(lines)) == []
 
 
 def test_the_configured_source_folders_are_read(subject: Callable[..., Subject]) -> None:
@@ -137,9 +134,9 @@ def _package(**modules: str) -> dict[str, str]:
     return {**packages, "src/demo/__init__.py": "", **files}
 
 
-@pytest.mark.parametrize(
-    ("files", "circle"),
-    [
+def test_a_cycle_is_found(tmp_path: Path) -> None:
+    """However the imports are spelled, and wherever they stand."""
+    cases = [
         (_package(a="from demo import b\n", b="from demo import a\n"), "demo.a -> demo.b -> demo.a"),
         (_package(a="import demo.b\n", b="import demo.a as x\n"), "demo.a -> demo.b -> demo.a"),
         (_package(a="from . import b\n", b="from .a import f\n"), "demo.a -> demo.b -> demo.a"),
@@ -164,11 +161,10 @@ def _package(**modules: str) -> dict[str, str]:
             _package(a="if not FAST:\n    pass\nelse:\n    import demo.b\n", b="import demo.a\n"),
             "demo.a -> demo.b -> demo.a",
         ),
-    ],
-)
-def test_a_cycle_is_found(tmp_path: Path, files: dict[str, str], circle: str) -> None:
-    """However the imports are spelled, and wherever they stand."""
-    assert _circles(tmp_path, files) == [circle]
+    ]
+
+    for number, (files, circle) in enumerate(cases):
+        assert _circles(tmp_path / str(number), files) == [circle], files
 
 
 def test_every_cycle_is_listed(subject: Callable[..., Subject]) -> None:
@@ -179,9 +175,9 @@ def test_every_cycle_is_listed(subject: Callable[..., Subject]) -> None:
     assert "2 import cycle(s): demo.a -> demo.b -> demo.a; demo.c -> demo.d -> demo.c." in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    "files",
-    [
+def test_what_is_no_cycle_passes(tmp_path: Path) -> None:
+    """Annotations, two ways to one module, and names that only look like the project's."""
+    projects = [
         _package(a="import typing\nif typing.TYPE_CHECKING:\n    import demo.b\n", b="import demo.a\n"),
         _package(
             a="from t import TYPE_CHECKING\nif not TYPE_CHECKING:\n    pass\nelse:\n    import demo.b\n",
@@ -191,12 +187,10 @@ def test_every_cycle_is_listed(subject: Callable[..., Subject]) -> None:
         _package(logging="from .a import x\n", a="import logging\n"),
         {**_package(a="from demo import *\n"), "src/demo/__init__.py": "from . import __doc__\n"},
         {**_package(a="from tests import b\n"), "tests/b.py": "import demo.a\n"},
-    ],
-    ids=["annotations", "annotations-in-else", "diamond", "standard-library", "itself", "tests"],
-)
-def test_what_is_no_cycle_passes(tmp_path: Path, files: dict[str, str]) -> None:
-    """Annotations, two ways to one module, and names that only look like the project's."""
-    assert _circles(tmp_path, files) == []
+    ]
+
+    for number, files in enumerate(projects):
+        assert _circles(tmp_path / str(number), files) == [], files
 
 
 def test_a_source_folder_that_is_a_package_is_read_from_its_parent(subject: Callable[..., Subject]) -> None:
@@ -212,38 +206,39 @@ def _layered(layers: str, **modules: str) -> dict[str, str]:
     return {**_package(**modules), "pyproject.toml": f"[tool.pytest-rhiza]\nimport-layers = {layers}\n"}
 
 
-@pytest.mark.parametrize(
-    "layers",
-    ['[["low"], ["high", "sub"]]', '[["demo.low"], ["demo.high"], ["demo.sub"]]'],
-)
-def test_imports_of_lower_layers_pass(subject: Callable[..., Subject], layers: str) -> None:
+def test_imports_of_lower_layers_pass(subject: Callable[..., Subject]) -> None:
     """With or without the package in front; within one part everything may be imported."""
-    files = _layered(
-        layers, low="", high="from demo import low\n", sub__a="from . import b\nfrom .. import low\n", sub__b=""
-    )
-    result = subject(files).run("test_imports")
+    for layers in ('[["low"], ["high", "sub"]]', '[["demo.low"], ["demo.high"], ["demo.sub"]]'):
+        files = _layered(
+            layers, low="", high="from demo import low\n", sub__a="from . import b\nfrom .. import low\n", sub__b=""
+        )
+        result = subject(files).run("test_imports")
 
-    assert "3 passed" in result.stdout, result.stdout
+        assert "3 passed" in result.stdout, result.stdout
 
 
 @pytest.mark.parametrize(
     ("layers", "said"),
     [
-        ('[["low"], ["high"]]', "src/demo/low.py:2: demo.low (layer 1) imports demo.high (layer 2)"),
-        ('[["low", "high"]]', "src/demo/low.py:2: demo.low (layer 1) imports demo.high (layer 1)"),
-        ('[["high"]]', "does not match the project: 'demo.low' is not listed."),
-        ('[["high"], ["low"], ["gone"]]', "'gone' is listed but does not exist."),
-        ('[["high"], ["low", "high"]]', "'high' is listed more than once, or inside another part."),
+        ('[["low"], ["high"]]', ["src/demo/low.py:2: demo.low (layer 1) imports demo.high (layer 2)"]),
+        ('[["low", "high"]]', ["src/demo/low.py:2: demo.low (layer 1) imports demo.high (layer 1)"]),
+        (
+            '[["high"], ["gone", "high"]]',
+            [
+                "'demo.low' is not listed",
+                "'gone' is listed but does not exist",
+                "'high' is listed more than once, or inside another part",
+            ],
+        ),
     ],
+    ids=["up", "sideways", "wrong-list"],
 )
-def test_a_wrong_layer_is_reported(subject: Callable[..., Subject], layers: str, said: str) -> None:
+def test_a_wrong_layer_is_reported(subject: Callable[..., Subject], layers: str, said: list[str]) -> None:
     """An import that leads up or sideways, and a list that does not fit the project."""
-    result = subject(_layered(layers, low="\nimport demo.high\n".replace("\n", "'x'\n", 1), high="")).run(
-        "test_imports"
-    )
+    result = subject(_layered(layers, low="'x'\nimport demo.high\n", high="")).run("test_imports")
 
     assert "1 failed" in result.stdout, result.stdout
-    assert said in result.stdout, result.stdout
+    assert all(text in result.stdout for text in said), result.stdout
 
 
 def test_other_packages_are_left_out_of_the_layers(subject: Callable[..., Subject]) -> None:

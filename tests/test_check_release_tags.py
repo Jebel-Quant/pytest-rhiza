@@ -1,4 +1,8 @@
-"""Tests for ``_release_state``: how long a release may stay in flight (#85), asked of real repositories."""
+"""Tests for ``checks/test_release_tags.py``, and for the other rules about versions and tags.
+
+Those are in ``_release_state``, how long a release may stay in flight (#85), and in ``_versions``.
+The checks of Python, Rust and Go projects share them.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pytest_rhiza import _release_state
+from pytest_rhiza._bumpversion import bumpversion_table, has_bumpversion_section
 from pytest_rhiza._release_state import (
     DEFAULT_GRACE_DAYS,
     GRACE_DAYS_ENV,
@@ -22,10 +27,66 @@ from pytest_rhiza._release_state import (
     merged_bump_date,
     stalled_for,
 )
-from pytest_rhiza._versions import toml_version
+from pytest_rhiza._versions import assert_declared_version_not_behind_tag, toml_version
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
     from conftest import Subject
+
+
+def test_a_tag_no_branch_contains_is_reported(subject: Callable[..., Subject]) -> None:
+    """As a squash merge leaves it. Checking the tag out does not make it a branch (#195)."""
+    repo = subject({"README.md": "# Demo\n"})
+    repo.commit("release", tag="v2.0.0")
+    repo.git("reset", "--hard", "HEAD~1")
+
+    for ref in ("HEAD", "v2.0.0"):
+        repo.git("checkout", "--quiet", ref)
+        result = repo.run("test_release_tags")
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "which no branch contains" in result.stdout, result.stdout
+
+
+def test_a_sound_tag_passes_from_a_detached_head(subject: Callable[..., Subject]) -> None:
+    """With a local branch, then with a remote one only. With none nothing says where the tag is."""
+    repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
+    branch = repo.git("branch", "--show-current").stdout.strip()
+    repo.git("checkout", "--quiet", "v1.2.3")
+    local = repo.run("test_release_tags")
+    repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    repo.git("branch", "--quiet", "-D", branch)
+    remote = repo.run("test_release_tags")
+    repo.git("update-ref", "-d", "refs/remotes/origin/main")
+    neither = repo.run("test_release_tags")
+
+    assert "1 passed" in local.stdout, local.stdout
+    assert "1 passed" in remote.stdout, remote.stdout
+    assert "unmeasured: no branch is present locally" in neither.stdout, neither.stdout
+
+
+def test_a_tag_that_does_not_resolve_to_a_commit_skips(subject: Callable[..., Subject]) -> None:
+    """A tag on something else, here a tree, cannot be judged (#45)."""
+    repo = subject({"README.md": "# Demo\n"})
+    tree = repo.git("rev-parse", "HEAD^{tree}").stdout.strip()
+    repo.git("tag", "v3.0.0", tree)
+
+    result = repo.run("test_release_tags")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "tagged commit for v3.0.0 is not present locally" in result.stdout, result.stdout
+
+
+def test_a_shallow_clone_skips_because_the_graph_is_incomplete(subject: Callable[..., Subject]) -> None:
+    """CI clones shallowly by default, and every such run would fail."""
+    origin = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
+    clone = subject(git=False)
+    clone.git("clone", "--quiet", "--depth", "1", "--branch", "v1.2.3", origin.path.as_uri(), ".")
+
+    result = clone.run("test_release_tags")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "shallow clone" in result.stdout, result.stdout
+
 
 PYPROJECT = """
 [project]
@@ -72,18 +133,16 @@ class TestDefaultBranch:
         repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
         assert default_branch(repo.path) == "origin/develop"
 
-    @pytest.mark.parametrize(("status", "printed"), [(1, "origin/stale\n"), (0, "\n")], ids=["failed", "silent"])
-    def test_an_unusable_answer_falls_back(self, monkeypatch: pytest.MonkeyPatch, status: int, printed: str) -> None:
+    def test_an_unusable_answer_falls_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Git has to succeed *and* name a branch (#216). Faked, since no repository makes it do either."""
+        for status, printed in ((1, "origin/stale\n"), (0, "\n")):
+            answers = {"symbolic-ref": subprocess.CompletedProcess([], status, printed, "")}
+            found = subprocess.CompletedProcess([], 0, "", "")
+            monkeypatch.setattr(
+                _release_state, "git", lambda _root, command, *_, known=answers, other=found: known.get(command, other)
+            )
 
-        def _git(_root: object, command: str, *_args: str) -> subprocess.CompletedProcess[str]:
-            """Answer the lookup of origin/HEAD unusably, and find every ref asked for."""
-            asked = command == "symbolic-ref"
-            return subprocess.CompletedProcess([], status if asked else 0, stdout=printed if asked else "", stderr="")
-
-        monkeypatch.setattr(_release_state, "git", _git)
-
-        assert default_branch(Path()) == "origin/main"
+            assert default_branch(Path()) == "origin/main"
 
 
 class TestMergedBumpDate:
@@ -189,14 +248,11 @@ class TestMergeCommits:
     """The clock starts when the bump reaches the default branch, not when it was written (#196)."""
 
     @pytest.mark.parametrize("squash", [False, True], ids=["merge-commit", "squash"])
-    @pytest.mark.parametrize(("merged", "stalled"), [("2026-03-01", False), ("2026-02-01", True)])
     def test_the_merge_starts_the_clock(
         self,
         subject: Callable[..., Subject],
         monkeypatch: pytest.MonkeyPatch,
         squash: bool,
-        merged: str,
-        stalled: bool,
     ) -> None:
         """A bump from January is judged by the day it merged, with work on both sides."""
         monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
@@ -207,26 +263,24 @@ class TestMergeCommits:
         repo.git("checkout", "-q", "-")
         repo.write({"other.txt": "work on the default branch\n"})
         repo.commit("other work")
-        monkeypatch.setenv("GIT_COMMITTER_DATE", f"{merged}T00:00:00+00:00")
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-02-01T00:00:00+00:00")
         if squash:
             repo.git("merge", "-q", "--squash", "release")
             repo.commit("chore: release v0.4.1 (#1)")
         else:
             repo.git("merge", "-q", "--no-ff", "-m", "Merge the release", "release")
         _with_origin(repo)
-        now = datetime(2026, 3, 2, tzinfo=UTC)
 
-        def judge() -> None:
-            """Run the assertion as it would run on the second of March."""
+        def judge(month: int) -> None:
+            """Run the assertion as it would run on the second of that month."""
+            now = datetime(2026, month, 2, tzinfo=UTC)
             assert_release_not_stalled(
                 repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ, now=now
             )
 
-        if stalled:
-            with pytest.raises(AssertionError, match="merged into origin/main for 29 days"):
-                judge()
-        else:
-            judge()
+        judge(2)
+        with pytest.raises(AssertionError, match="merged into origin/main for 29 days"):
+            judge(3)
 
 
 class TestSignedCommits:
@@ -366,52 +420,65 @@ LAYERS = [
 
 
 @pytest.mark.parametrize(("module", "manifest", "template"), LAYERS)
-class TestTheSameNumberElsewhereInTheManifest:
-    """Only the declaration dates a bump, not a pin that happens to match it (#165).
+def test_only_the_declaration_dates_a_bump(
+    subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, module: str, manifest: str, template: str
+) -> None:
+    """Not a pin that happens to match it (#165). Each layer reads its version in its own way."""
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+    # The default branch has long pinned 0.9.0, and only the open release PR declares it.
+    is_open = _with_origin(subject({manifest: template.format(version="0.8.0", other="0.9.0")}, tag="v0.8.0"))
+    is_open.write({manifest: template.format(version="0.9.0", other="0.9.0")})
+    is_open.commit("chore: release v0.9.0")
+    # The bump merged long ago and was never tagged; today's commit only adds the pin.
+    stalled = subject({manifest: template.format(version="0.8.0", other="0.1.0")}, tag="v0.8.0")
+    stalled.write({manifest: template.format(version="0.9.0", other="0.1.0")})
+    stalled.commit("chore: release v0.9.0")
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    stalled.write({manifest: template.format(version="0.9.0", other="0.9.0")})
+    stalled.commit("chore: pin")
+    _with_origin(stalled)
 
-    Run through the installed checks, so each layer's own way of reading its version is
-    what gets exercised.
-    """
+    quiet, reported = (repo.run(module, args=("-k", "was_tagged")) for repo in (is_open, stalled))
 
-    def test_an_old_pin_does_not_fail_an_open_release_pr(
-        self,
-        subject: Callable[..., Subject],
-        monkeypatch: pytest.MonkeyPatch,
-        module: str,
-        manifest: str,
-        template: str,
-    ) -> None:
-        """The default branch has long pinned 0.9.0, and only the PR declares it."""
-        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
-        repo = _with_origin(subject({manifest: template.format(version="0.8.0", other="0.9.0")}, tag="v0.8.0"))
-        repo.write({manifest: template.format(version="0.9.0", other="0.9.0")})
-        repo.commit("chore: release v0.9.0")
+    assert "1 passed" in quiet.stdout, quiet.stdout
+    assert "1 failed" in reported.stdout, reported.stdout
+    assert "has been merged into origin/main" in reported.stdout, reported.stdout
 
-        result = repo.run(module, args=("-k", "was_tagged"))
 
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "1 passed" in result.stdout, result.stdout
+CONTEXT = {"location": "[project].version in pyproject.toml", "consequence": "the next release would misfire."}
 
-    def test_a_new_pin_does_not_restart_the_clock_on_a_stall(
-        self,
-        subject: Callable[..., Subject],
-        monkeypatch: pytest.MonkeyPatch,
-        module: str,
-        manifest: str,
-        template: str,
-    ) -> None:
-        """The bump merged long ago and was never tagged; today's commit only adds a pin."""
-        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
-        repo = subject({manifest: template.format(version="0.8.0", other="0.1.0")}, tag="v0.8.0")
-        repo.write({manifest: template.format(version="0.9.0", other="0.1.0")})
-        repo.commit("chore: release v0.9.0")
-        monkeypatch.delenv("GIT_COMMITTER_DATE")
-        repo.write({manifest: template.format(version="0.9.0", other="0.9.0")})
-        repo.commit("chore: pin")
-        _with_origin(repo)
 
-        result = repo.run(module, args=("-k", "was_tagged"))
+def test_ahead_of_the_tag_or_equal_is_fine() -> None:
+    """A release in flight, and the time between two. ``0.10.0`` is newer than ``0.9.0``."""
+    for tag, declared in (("v0.2.2", "0.3.0"), ("v0.3.0", "0.3.0"), ("v0.9.0", "0.10.0")):
+        assert_declared_version_not_behind_tag(tag, declared, **CONTEXT)
 
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "1 failed" in result.stdout, result.stdout
-        assert "has been merged into origin/main" in result.stdout, result.stdout
+
+def test_behind_the_tag_is_reported() -> None:
+    """With both versions, the place, and what would happen."""
+    with pytest.raises(AssertionError, match="is behind the newest git tag") as failure:
+        assert_declared_version_not_behind_tag("v0.10.0", "0.9.0", **CONTEXT)
+
+    assert all(text in str(failure.value) for text in ("'0.9.0'", "'v0.10.0'", *CONTEXT.values()))
+
+
+def test_unparseable_versions_fail_as_assertions() -> None:
+    """An ``InvalidVersion`` would read as an error in the check."""
+    for tag, declared in (("v-not-a-version", "0.3.0"), ("v0.3.0", "not-a-version")):
+        with pytest.raises(AssertionError, match="not a valid version"):
+            assert_declared_version_not_behind_tag(tag, declared, **CONTEXT)
+
+
+def test_only_a_table_is_a_bumpversion_config(tmp_path: Path) -> None:
+    """The two functions agree on that."""
+    path = tmp_path / "pyproject.toml"
+    cases: dict[str, dict[str, object]] = {
+        "[tool.bumpversion]\ncommit = false\n": {"commit": False},
+        '[project]\nname = "x"\n': {},
+        '[tool]\nbumpversion = "yes"\n': {},
+    }
+
+    for body, table in cases.items():
+        path.write_text(body, encoding="utf-8")
+        assert bumpversion_table(path) == table
+        assert has_bumpversion_section(path) is bool(table)

@@ -41,42 +41,57 @@ TIMEOUT = 180
 #: What the tests need from the checkout.
 COPIED = ("src", "tests", "scripts", "pyproject.toml", "pytest.ini", "README.md")
 
-#: The tests meant to notice a bug in each module. ``tests/scripts/test_planted_bugs.py`` fails when
+#: Every check, by the name after ``test_``.
+CHECKS = (
+    "cargo_toml",
+    "code_size",
+    "docs",
+    "docstrings",
+    "go_module",
+    "imports",
+    "public_api",
+    "pyproject",
+    "readme",
+    "readme_validation",
+    "release_tags",
+    "test_suite",
+    "workflows",
+)
+
+#: The tests meant to notice a bug in each module. ``tests/test_scripts.py`` fails when
 #: a module is missing here, so a new one cannot go unmeasured.
 TESTS: dict[str, tuple[str, ...]] = {
-    "_bumpversion.py": ("package/test_bumpversion.py", "checks/test_check_cargo_toml.py"),
-    "_code_size.py": ("checks/test_check_code_size.py",),
-    "_discovery.py": ("package/test_discovery.py", "checks/test_check_docstrings.py"),
-    "_docs.py": ("checks/test_check_docs.py",),
-    "_fences.py": ("package/test_fences.py", "checks/test_check_readme.py"),
-    "_import_graph.py": ("checks/test_check_imports.py",),
-    "_imports.py": ("checks/test_check_imports.py",),
-    "_layers.py": ("checks/test_check_imports.py",),
-    "_process.py": ("package/test_process.py",),
-    "_release_state.py": ("package/test_release_state.py",),
-    "_public_api.py": ("checks/test_check_public_api.py",),
-    "_settings.py": ("package/test_settings.py",),
-    "_skips.py": ("checks/test_strict.py",),
-    "_source_folder.py": ("checks/test_check_docstrings.py",),
-    "_sources.py": ("checks/test_check_imports.py", "checks/test_check_test_suite.py"),
-    "_template.py": ("checks/test_check_workflows.py", "checks/test_check_docs.py"),
-    "_test_suite.py": ("checks/test_check_test_suite.py",),
-    "_versions.py": ("package/test_versions.py", "checks/test_check_pyproject.py", "checks/test_check_cargo_toml.py"),
-    "_workflows.py": ("checks/test_check_workflows.py",),
-    "plugin.py": ("package/test_plugin.py", "checks/test_strict.py"),
-    "checks/test_cargo_toml.py": ("checks/test_check_cargo_toml.py",),
-    "checks/test_code_size.py": ("checks/test_check_code_size.py",),
-    "checks/test_docs.py": ("checks/test_check_docs.py",),
-    "checks/test_docstrings.py": ("checks/test_check_docstrings.py",),
-    "checks/test_go_module.py": ("checks/test_check_go_module.py",),
-    "checks/test_imports.py": ("checks/test_check_imports.py",),
-    "checks/test_pyproject.py": ("checks/test_check_pyproject.py",),
-    "checks/test_readme.py": ("checks/test_check_readme.py",),
-    "checks/test_readme_validation.py": ("checks/test_check_readme.py",),
-    "checks/test_release_tags.py": ("checks/test_check_release_tags.py",),
-    "checks/test_public_api.py": ("checks/test_check_public_api.py",),
-    "checks/test_test_suite.py": ("checks/test_check_test_suite.py",),
-    "checks/test_workflows.py": ("checks/test_check_workflows.py",),
+    "_bumpversion.py": (
+        "test_check_release_tags.py",
+        "test_check_cargo_toml.py",
+        "test_check_go_module.py",
+    ),
+    "_code_size.py": ("test_check_code_size.py",),
+    "_discovery.py": ("test_check_docstrings.py",),
+    "_docs.py": ("test_check_docs.py",),
+    "_fences.py": ("test_check_readme.py", "test_check_readme_validation.py"),
+    "_import_graph.py": ("test_check_imports.py",),
+    "_imports.py": ("test_check_imports.py",),
+    "_layers.py": ("test_check_imports.py",),
+    "_process.py": ("test_package.py",),
+    "_release_state.py": ("test_check_release_tags.py",),
+    "_public_api.py": ("test_check_public_api.py",),
+    "_settings.py": ("test_package.py",),
+    "_skips.py": ("test_package.py",),
+    "_source_folder.py": ("test_check_docstrings.py",),
+    "_sources.py": ("test_check_imports.py", "test_check_test_suite.py"),
+    "_template.py": ("test_check_workflows.py", "test_check_docs.py"),
+    "_test_suite.py": ("test_check_test_suite.py",),
+    "_versions.py": (
+        "test_check_release_tags.py",
+        "test_check_pyproject.py",
+        "test_check_cargo_toml.py",
+        "test_check_go_module.py",
+    ),
+    "_workflows.py": ("test_check_workflows.py",),
+    "plugin.py": ("test_package.py",),
+    # Every check has a test file of its own.
+    **{f"checks/test_{name}.py": (f"test_check_{name}.py",) for name in CHECKS},
 }
 
 _OPPOSITE: dict[type[ast.cmpop], str] = {

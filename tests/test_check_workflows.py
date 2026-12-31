@@ -1,0 +1,220 @@
+"""Subject-repository tests for ``checks/test_workflows.py`` (#236).
+
+Each rule is tried on a workflow that breaks it in one place, beside the sound one, so a
+failure can only come from that place and has to name its line.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from pytest_rhiza._workflows import (
+    pasted_values,
+    read_lines,
+    tolerated_failures,
+    unbounded_jobs,
+    unpinned_actions,
+    violations,
+    workflow_files,
+)
+
+if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
+    from pathlib import Path
+
+    from conftest import Subject
+
+COMMIT = "a" * 40
+
+SOUND = f"""\
+name: CI
+on: push
+defaults:
+  run:
+    working-directory: ${{{{ inputs.folder }}}}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@{COMMIT} # v7.0.1
+      - name: Test
+        run: |
+          echo "$TAG"
+          make test
+        env:
+          TAG: ${{{{ github.ref_name }}}}
+  other:
+    uses: ./.github/workflows/other.yml
+"""
+
+ACTION = """\
+name: Set up
+runs:
+  using: composite
+  steps:
+    - run: echo hello
+      shell: bash
+"""
+
+BROKEN = [
+    (f"checkout@{COMMIT} # v7.0.1", "checkout@v7", 11),
+    ("    timeout-minutes: 10\n", "", 7),
+    ("      - name: Test\n", "      - continue-on-error: true\n", 12),
+    ('"$TAG"', '"${{ github.ref_name }}"', 14),
+]
+"""What to replace in the sound workflow, with what, and the line reported: once for each check."""
+
+PATH = ".github/workflows/ci.yml"
+
+
+class TestTheCheck:
+    """The four rules, run the way a project runs them."""
+
+    def test_sound_workflows_pass(self, subject: Callable[..., Subject]) -> None:
+        """A workflow and a composite action, which has steps and no jobs."""
+        repo = subject({PATH: SOUND, ".github/actions/setup/action.yml": ACTION})
+
+        result = repo.run("test_workflows", args=("--rhiza-strict",))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "4 passed" in result.stdout, result.stdout
+        assert "not checked" not in result.stdout, result.stdout
+
+    def test_a_broken_rule_names_the_line(self, subject: Callable[..., Subject]) -> None:
+        """Each is broken in a file of its own, and only one check reports that."""
+        names = [f".github/workflows/{number}.yml" for number in range(len(BROKEN))]
+        files = {name: SOUND.replace(before, after) for name, (before, after, _) in zip(names, BROKEN, strict=True)}
+
+        result = subject(files).run("test_workflows")
+
+        assert "4 failed" in result.stdout, result.stdout
+        found = re.findall(r"test_workflows\.py:\d+: AssertionError: (\S+:\d+): ", result.stdout)
+        assert found == [f"{name}:{line}" for name, (*_, line) in zip(names, BROKEN, strict=True)], result.stdout
+
+    def test_files_from_the_template_are_left_out_and_counted(self, subject: Callable[..., Subject]) -> None:
+        """The project cannot fix those, and has to see that they were not checked."""
+        lock = f"files:\n- {PATH}\nstrategy: merge\n"
+        files = {PATH: SOUND.replace("    timeout-minutes: 10\n", ""), ".rhiza/template.lock": lock}
+
+        some = subject({**files, ".github/workflows/own.yaml": SOUND}).run("test_workflows")
+        every = subject(files).run("test_workflows", args=("--rhiza-strict",))
+
+        assert some.returncode == 0, some.stdout
+        assert "4 passed" in some.stdout, some.stdout
+        assert "1 of 2 files not checked" in some.stdout, some.stdout
+        assert "4 skipped" in every.stdout, every.stdout
+        assert "every workflow comes from the rhiza template" in every.stdout
+
+    def test_a_project_without_workflows_skips(self, subject: Callable[..., Subject]) -> None:
+        """Not applicable, so strict mode leaves it alone."""
+        result = subject({"README.md": "# Demo\n"}).run("test_workflows", args=("--rhiza-strict",))
+
+        assert result.returncode == 0, result.stdout
+        assert "4 skipped" in result.stdout
+        assert "no GitHub workflows" in result.stdout
+
+
+def test_which_actions_are_pinned() -> None:
+    """A script that mentions ``uses:`` uses nothing."""
+    unpinned = [
+        "- uses: a/b@v1",
+        "- uses: a/b@main # v1.0.0",
+        f"- uses: a/b@{'a' * 39}",
+        "- uses: docker://alpine:3",
+        "- with: {a: b}\n  uses: a/b@v1",
+    ]
+    fine = [
+        f"- uses: 'a/b@{COMMIT}'",
+        f"- uses: docker://alpine@sha256:{'b' * 64}",
+        "- uses: ./.github/actions/setup",
+        "- uses:",
+        "# - uses: a/b@v1",
+        "- run: |\n    uses: a/b@v1",
+    ]
+
+    assert [step for step in [*unpinned, *fine] if unpinned_actions(step)] == unpinned
+
+
+def test_which_failures_are_tolerated() -> None:
+    """Only a step that may always fail."""
+    always = ["true", "'True'", "true # for now"]
+    values = [*always, "false", "${{ matrix.new }}"]
+
+    assert [value for value in values if tolerated_failures(f"- run: a\n  continue-on-error: {value}\n")] == always
+
+
+def test_which_values_come_from_outside() -> None:
+    """However the script is written, and only in a script."""
+    outside = [
+        "- run: echo ${{ github.event.release.tag_name }}",
+        "- run: |\n\n    # ${{ github.event.issue.title }}\n",
+        "- run: >-\n    echo\n    ${{ inputs.name }}",
+        "- run: echo a\n    ${{ github.ref }}",
+        "- run: echo ${{ secrets.TOKEN }}",
+        "- run: echo ${{ GITHUB.HEAD_REF }}",
+        "- run: echo ${{ format('{0}', github.head_ref) }}",
+        "- run: echo ${{ github.event.number }} ${{ inputs.name }}",
+    ]
+    safe = [
+        "- run: echo ${{ github.event.number }}-${{ github.event.pull_request.head.sha }}",
+        "- run: echo ${{ github.event_name }} ${{ github.ref_type }} ${{ github.sha }}",
+        "- run: echo ${{ matrix.python }} ${{ needs.inputs.result }}",
+        "- run: echo a\n  env:\n    B: ${{ inputs.name }}",
+        "- name: ${{ inputs.name }}\n  run: echo a",
+        "- if: |\n    ${{ inputs.name }}\n  run: echo a",
+    ]
+
+    assert [script for script in [*outside, *safe] if pasted_values(script)] == outside
+
+
+def test_which_jobs_have_a_time_limit() -> None:
+    """A second job, whose line is the one reported, and a setting after the jobs."""
+    first = "jobs:\n  first:\n    timeout-minutes: 5\n    steps:\n      - run: a\n  second:\n"
+    unbounded = [
+        "    steps:\n      - run: a",
+        "    steps:\n      - run: a\n        timeout-minutes: 5",
+        "    # timeout-minutes: 5\n    steps:\n      - run: a",
+    ]
+    fine = [
+        "    timeout-minutes: 5\n    steps:\n      - run: a",
+        "    steps:\n    - run: a\n    timeout-minutes: ${{ matrix.limit }}",
+        "    uses: ./.github/workflows/other.yml",
+        "    runs-on: a",
+    ]
+
+    for job in [*unbounded, *fine]:
+        assert unbounded_jobs(f"{first}{job}\nenv:\n  steps: a\n") == ([6] if job in unbounded else []), job
+    assert not any(unbounded_jobs(text) for text in ("", "jobs:\n", "jobs:\n  a:\n", ACTION))
+
+
+def test_an_exception_needs_a_reason_and_the_right_place() -> None:
+    """On the line or directly above it."""
+    cases = [
+        ("", "  # rhiza-allow: the service is often down", True),
+        ("  # rhiza-allow: the service is often down\n", "", True),
+        ("  # rhiza-allow: the service\n  # is often down\n", "", True),
+        ("  # rhiza-allow: the shell\n  shell: bash\n", "", False),
+        ("", "  # rhiza-allow:", False),
+        ("  # the service is often down\n", "", False),
+    ]
+
+    for before, after, allowed in cases:
+        text = f"- run: a\n{before}  continue-on-error: true{after}\n"
+        assert bool(violations(tolerated_failures, text)) is not allowed, text
+
+
+def test_a_line_that_is_no_key_is_still_read() -> None:
+    """A list of plain values, and a quoted key."""
+    assert [(line.key, line.value) for line in read_lines("'on':\n  - push\n")] == [("on", ""), ("", "")]
+
+
+def test_every_place_for_a_workflow_is_searched(tmp_path: Path) -> None:
+    """Both endings, nested actions, and an action the repository itself publishes."""
+    names = [".github/workflows/a.yml", ".github/workflows/b.yaml", ".github/actions/c/d/action.yml", "action.yaml"]
+    for name in [*names, ".github/dependabot.yml", ".github/actions/c/other.yml"]:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).touch()
+
+    assert [path.relative_to(tmp_path).as_posix() for path in workflow_files(tmp_path)] == names

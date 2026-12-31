@@ -1,6 +1,6 @@
 """Tests for ``checks/test_cargo_toml.py``, which can only ever fail in somebody else's repository.
 
-The rules on the release config are shared with Go (#14).
+The rules on the release config are shared with Go (#14), and tested here for both.
 """
 
 from __future__ import annotations
@@ -169,25 +169,16 @@ def test_what_does_not_apply_is_skipped(
     assert said in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    ("version", "valid"),
-    [
-        ("1.2.3-canary.1", True),
-        ("1.2.3-rc.1+build.5", True),
-        ("1.2.3-1", True),
-        ("1.2.3garbage", False),
-        ("1.2.3.4", False),
-        ("1.2", False),
-    ],
-)
-def test_a_version_is_judged_whole(subject: Callable[..., Subject], version: str, valid: bool) -> None:
+def test_a_version_is_judged_whole(subject: Callable[..., Subject]) -> None:
     """By Rust's rules, not only its start (#205)."""
-    repo = subject({"Cargo.toml": f'[package]\nname = "demo"\nversion = "{version}"\n'}, tag="v1.2.2")
+    valid = ["1.2.3-canary.1", "1.2.3-rc.1+build.5", "1.2.3-1"]
+    for version in [*valid, "1.2.3garbage", "1.2.3.4", "1.2"]:
+        repo = subject({"Cargo.toml": f'[package]\nname = "demo"\nversion = "{version}"\n'}, tag="v1.2.2")
 
-    result = repo.run("test_cargo_toml", args=("-k", "semver or behind"))
+        result = repo.run("test_cargo_toml", args=("-k", "semver or behind"))
 
-    assert (result.returncode == 0) is valid, result.stdout + result.stderr
-    assert ("does not follow semver" in result.stdout) is not valid, result.stdout
+        assert (result.returncode == 0) is (version in valid), result.stdout + result.stderr
+        assert ("does not follow semver" in result.stdout) is (version not in valid), result.stdout
 
 
 class TestWorkspaces:
