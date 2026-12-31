@@ -208,21 +208,27 @@ class TestPython:
     @pytest.mark.parametrize(
         ("fences", "said"),
         [
-            ("~~~ pycon\n>>> 1 + 1\n3\n~~~\n", "README pycon fences failed as a doctest"),
-            ("```pycon\n1 + 1\n3\n```\n", "pycon fence 0 (README.md line 4): no line starts with `>>>`"),
-            ("```pycon\n>>> def broken(:\n```\n", "README.md line 4 (pycon example) has syntax error"),
-            ("``` python\nraise SystemExit(3)\n```\n", "README code exited with 3"),
-            ("~~~python\nx = (\n~~~\n", "Code block 0 has syntax error"),
-            ("~~~python\nprint(1)\n~~~\n\n~~~result\n2\n~~~\n", "README output does not match"),
+            (
+                "~~~ pycon\n>>> 1 + 1\n3\n~~~\n\n``` python\nraise SystemExit(3)\n```\n",
+                ["README pycon fences failed as a doctest", "README code exited with 3"],
+            ),
+            (
+                "```pycon\n1 + 1\n3\n```\n\n~~~python\nx = (\n~~~\n",
+                ["pycon fence 0 (README.md line 4): no line starts with `>>>`", "Code block 0 has syntax error"],
+            ),
+            (
+                "```pycon\n>>> def broken(:\n```\n\n~~~python\nprint(1)\n~~~\n\n~~~result\n2\n~~~\n",
+                ["README.md line 4 (pycon example) has syntax error", "README output does not match"],
+            ),
         ],
-        ids=["pycon-output", "pycon-no-prompt", "pycon-syntax", "python-exit", "python-syntax", "python-output"],
+        ids=["output-and-exit", "no-prompt-and-syntax", "syntax-and-output"],
     )
-    def test_a_wrong_example_is_reported(self, subject: Callable[..., Subject], fences: str, said: str) -> None:
+    def test_a_wrong_example_is_reported(self, subject: Callable[..., Subject], fences: str, said: list[str]) -> None:
         """However its fence is written (#182, #194)."""
         result = subject({"README.md": f"# Demo\n\n{fences}"}).run("test_readme_validation")
 
         assert result.returncode != 0
-        assert said in result.stdout, result.stdout
+        assert all(text in result.stdout for text in said), result.stdout
 
     @pytest.mark.parametrize(
         ("body", "failed", "said"),
@@ -266,16 +272,14 @@ class TestPython:
         for said in ("2 python fence(s)", "2 ```result``` fence(s)", "-SECOND", "+second"):
             assert said in result.stdout, result.stdout
 
-    @pytest.mark.parametrize(
-        ("label", "body"),
-        [("python", "import time\n\ntime.sleep(60)"), ("pycon", ">>> import time\n>>> time.sleep(60)")],
-    )
-    def test_an_example_that_never_ends_is_killed(self, subject: Callable[..., Subject], label: str, body: str) -> None:
+    def test_an_example_that_never_ends_is_killed(self, subject: Callable[..., Subject]) -> None:
         """And the message says how to leave it out (#44)."""
-        repo = subject({"README.md": f"# Demo\n\n```{label}\n{body}\n```\n"})
+        sleeps = "```python\nimport time\n\ntime.sleep(60)\n```\n\n```pycon\n>>> import time\n>>> time.sleep(60)\n```\n"
 
-        result = repo.run("test_readme_validation", env={"RHIZA_EXECUTE_TIMEOUT": "2"})
+        result = subject({"README.md": f"# Demo\n\n{sleeps}"}).run(
+            "test_readme_validation", env={"RHIZA_EXECUTE_TIMEOUT": "2"}
+        )
 
-        assert result.returncode != 0
+        assert "2 failed" in result.stdout, result.stdout
         assert "Killed after 2s" in result.stdout, result.stdout
-        assert f"```{label} +RHIZA_SKIP```" in result.stdout, result.stdout
+        assert all(f"```{label} +RHIZA_SKIP```" in result.stdout for label in ("python", "pycon")), result.stdout

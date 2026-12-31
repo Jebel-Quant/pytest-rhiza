@@ -72,18 +72,16 @@ class TestDefaultBranch:
         repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
         assert default_branch(repo.path) == "origin/develop"
 
-    @pytest.mark.parametrize(("status", "printed"), [(1, "origin/stale\n"), (0, "\n")], ids=["failed", "silent"])
-    def test_an_unusable_answer_falls_back(self, monkeypatch: pytest.MonkeyPatch, status: int, printed: str) -> None:
+    def test_an_unusable_answer_falls_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Git has to succeed *and* name a branch (#216). Faked, since no repository makes it do either."""
+        for status, printed in ((1, "origin/stale\n"), (0, "\n")):
+            answers = {"symbolic-ref": subprocess.CompletedProcess([], status, printed, "")}
+            found = subprocess.CompletedProcess([], 0, "", "")
+            monkeypatch.setattr(
+                _release_state, "git", lambda _root, command, *_, known=answers, other=found: known.get(command, other)
+            )
 
-        def _git(_root: object, command: str, *_args: str) -> subprocess.CompletedProcess[str]:
-            """Answer the lookup of origin/HEAD unusably, and find every ref asked for."""
-            asked = command == "symbolic-ref"
-            return subprocess.CompletedProcess([], status if asked else 0, stdout=printed if asked else "", stderr="")
-
-        monkeypatch.setattr(_release_state, "git", _git)
-
-        assert default_branch(Path()) == "origin/main"
+            assert default_branch(Path()) == "origin/main"
 
 
 class TestMergedBumpDate:
@@ -189,14 +187,11 @@ class TestMergeCommits:
     """The clock starts when the bump reaches the default branch, not when it was written (#196)."""
 
     @pytest.mark.parametrize("squash", [False, True], ids=["merge-commit", "squash"])
-    @pytest.mark.parametrize(("merged", "stalled"), [("2026-03-01", False), ("2026-02-01", True)])
     def test_the_merge_starts_the_clock(
         self,
         subject: Callable[..., Subject],
         monkeypatch: pytest.MonkeyPatch,
         squash: bool,
-        merged: str,
-        stalled: bool,
     ) -> None:
         """A bump from January is judged by the day it merged, with work on both sides."""
         monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
@@ -207,26 +202,24 @@ class TestMergeCommits:
         repo.git("checkout", "-q", "-")
         repo.write({"other.txt": "work on the default branch\n"})
         repo.commit("other work")
-        monkeypatch.setenv("GIT_COMMITTER_DATE", f"{merged}T00:00:00+00:00")
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-02-01T00:00:00+00:00")
         if squash:
             repo.git("merge", "-q", "--squash", "release")
             repo.commit("chore: release v0.4.1 (#1)")
         else:
             repo.git("merge", "-q", "--no-ff", "-m", "Merge the release", "release")
         _with_origin(repo)
-        now = datetime(2026, 3, 2, tzinfo=UTC)
 
-        def judge() -> None:
-            """Run the assertion as it would run on the second of March."""
+        def judge(month: int) -> None:
+            """Run the assertion as it would run on the second of that month."""
+            now = datetime(2026, month, 2, tzinfo=UTC)
             assert_release_not_stalled(
                 repo.path, "v0.4.0", "0.4.1", manifest="pyproject.toml", read_version=READ, now=now
             )
 
-        if stalled:
-            with pytest.raises(AssertionError, match="merged into origin/main for 29 days"):
-                judge()
-        else:
-            judge()
+        judge(2)
+        with pytest.raises(AssertionError, match="merged into origin/main for 29 days"):
+            judge(3)
 
 
 class TestSignedCommits:
@@ -366,55 +359,29 @@ LAYERS = [
 
 
 @pytest.mark.parametrize(("module", "manifest", "template"), LAYERS)
-class TestTheSameNumberElsewhereInTheManifest:
-    """Only the declaration dates a bump, not a pin that happens to match it (#165).
+def test_only_the_declaration_dates_a_bump(
+    subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, module: str, manifest: str, template: str
+) -> None:
+    """Not a pin that happens to match it (#165). Each layer reads its version in its own way."""
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+    # The default branch has long pinned 0.9.0, and only the open release PR declares it.
+    is_open = _with_origin(subject({manifest: template.format(version="0.8.0", other="0.9.0")}, tag="v0.8.0"))
+    is_open.write({manifest: template.format(version="0.9.0", other="0.9.0")})
+    is_open.commit("chore: release v0.9.0")
+    # The bump merged long ago and was never tagged; today's commit only adds the pin.
+    stalled = subject({manifest: template.format(version="0.8.0", other="0.1.0")}, tag="v0.8.0")
+    stalled.write({manifest: template.format(version="0.9.0", other="0.1.0")})
+    stalled.commit("chore: release v0.9.0")
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    stalled.write({manifest: template.format(version="0.9.0", other="0.9.0")})
+    stalled.commit("chore: pin")
+    _with_origin(stalled)
 
-    Run through the installed checks, so each layer's own way of reading its version is
-    what gets exercised.
-    """
+    quiet, reported = (repo.run(module, args=("-k", "was_tagged")) for repo in (is_open, stalled))
 
-    def test_an_old_pin_does_not_fail_an_open_release_pr(
-        self,
-        subject: Callable[..., Subject],
-        monkeypatch: pytest.MonkeyPatch,
-        module: str,
-        manifest: str,
-        template: str,
-    ) -> None:
-        """The default branch has long pinned 0.9.0, and only the PR declares it."""
-        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
-        repo = _with_origin(subject({manifest: template.format(version="0.8.0", other="0.9.0")}, tag="v0.8.0"))
-        repo.write({manifest: template.format(version="0.9.0", other="0.9.0")})
-        repo.commit("chore: release v0.9.0")
-
-        result = repo.run(module, args=("-k", "was_tagged"))
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "1 passed" in result.stdout, result.stdout
-
-    def test_a_new_pin_does_not_restart_the_clock_on_a_stall(
-        self,
-        subject: Callable[..., Subject],
-        monkeypatch: pytest.MonkeyPatch,
-        module: str,
-        manifest: str,
-        template: str,
-    ) -> None:
-        """The bump merged long ago and was never tagged; today's commit only adds a pin."""
-        monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
-        repo = subject({manifest: template.format(version="0.8.0", other="0.1.0")}, tag="v0.8.0")
-        repo.write({manifest: template.format(version="0.9.0", other="0.1.0")})
-        repo.commit("chore: release v0.9.0")
-        monkeypatch.delenv("GIT_COMMITTER_DATE")
-        repo.write({manifest: template.format(version="0.9.0", other="0.9.0")})
-        repo.commit("chore: pin")
-        _with_origin(repo)
-
-        result = repo.run(module, args=("-k", "was_tagged"))
-
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "1 failed" in result.stdout, result.stdout
-        assert "has been merged into origin/main" in result.stdout, result.stdout
+    assert "1 passed" in quiet.stdout, quiet.stdout
+    assert "1 failed" in reported.stdout, reported.stdout
+    assert "has been merged into origin/main" in reported.stdout, reported.stdout
 
 
 class TestReachability:
@@ -433,32 +400,21 @@ class TestReachability:
             assert result.returncode != 0, result.stdout + result.stderr
             assert "which no branch contains" in result.stdout, result.stdout
 
-    @pytest.mark.parametrize("remote_only", [False, True], ids=["local-branch", "remote-branch"])
-    def test_a_sound_tag_passes_from_a_detached_head(self, subject: Callable[..., Subject], remote_only: bool) -> None:
-        """A CI checkout may have remote-tracking branches and no local one."""
+    def test_a_sound_tag_passes_from_a_detached_head(self, subject: Callable[..., Subject]) -> None:
+        """With a local branch, then with a remote one only. With none nothing says where the tag is."""
         repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
         branch = repo.git("branch", "--show-current").stdout.strip()
         repo.git("checkout", "--quiet", "v1.2.3")
-        if remote_only:
-            repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
-            repo.git("branch", "--quiet", "-D", branch)
-
-        result = repo.run("test_release_tags")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "1 passed" in result.stdout, result.stdout
-
-    def test_a_checkout_without_any_branch_is_unmeasured(self, subject: Callable[..., Subject]) -> None:
-        """Only the tag was fetched, so nothing says which branch it is on."""
-        repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
-        branch = repo.git("branch", "--show-current").stdout.strip()
-        repo.git("checkout", "--quiet", "v1.2.3")
+        local = repo.run("test_release_tags")
+        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
         repo.git("branch", "--quiet", "-D", branch)
+        remote = repo.run("test_release_tags")
+        repo.git("update-ref", "-d", "refs/remotes/origin/main")
+        neither = repo.run("test_release_tags")
 
-        result = repo.run("test_release_tags")
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "unmeasured: no branch is present locally" in result.stdout, result.stdout
+        assert "1 passed" in local.stdout, local.stdout
+        assert "1 passed" in remote.stdout, remote.stdout
+        assert "unmeasured: no branch is present locally" in neither.stdout, neither.stdout
 
     def test_a_tag_that_does_not_resolve_to_a_commit_skips(self, subject: Callable[..., Subject]) -> None:
         """A tag on something else, here a tree, cannot be judged (#45)."""

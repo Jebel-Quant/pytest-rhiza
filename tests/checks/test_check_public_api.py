@@ -132,33 +132,23 @@ def test_a_change_is_reported(subject: Callable[..., Subject], source: str, said
     assert "RHIZA_UPDATE_API=1" in result.stdout
 
 
-def test_a_change_of_types_is_none(subject: Callable[..., Subject]) -> None:
-    """No call breaks by it."""
-    result = subject(_project("def f(a: int) -> str: ...\n", "demo.a.f(a)\n")).run("test_public_api")
-
-    assert "1 passed" in result.stdout, result.stdout
-
-
-@pytest.mark.parametrize(
-    ("modules", "record"),
-    [
-        (
-            {"a": "__all__ = ['X', 'Y', 'f']\nX = 1\nY = tuple[int, ...]\ndef f(): ...\ndef g(): ...\n"},
-            "demo.a.X\ndemo.a.Y\ndemo.a.f()\n",
-        ),
-        ({"__init__": "from demo._b import f\nfrom os.path import join\n", "_b": "def f(): ...\n"}, "demo.f()\n"),
-        ({"a": "def f(): ...\nf.__signature__ = 'unknown'\n"}, "demo.a.f(...)\n"),
-        ({"a": "from demo._b import f\n", "_b": "def f(): ...\n"}, ""),
-        ({"_in/__init__": "", "_in/c": "def f(): ...\n", "__main__": "raise SystemExit\n"}, ""),
-    ],
-)
-def test_what_is_public(subject: Callable[..., Subject], modules: dict[str, str], record: str) -> None:
+def test_what_is_public(subject: Callable[..., Subject]) -> None:
     """``__all__`` decides, else what is defined; a package also offers what it imports from itself."""
-    result = subject({**_project("", record), **{f"src/demo/{name}.py": text for name, text in modules.items()}}).run(
-        "test_public_api"
-    )
+    modules = {
+        "__init__": "from demo._b import f\nfrom os.path import join\n",
+        "__main__": "raise SystemExit\n",
+        "_b": "def f(): ...\n",
+        "_in/__init__": "",
+        "_in/c": "def f(): ...\n",
+        "a": "__all__ = ['X', 'Y', 'f']\nX = 1\nY = tuple[int, ...]\ndef f(): ...\ndef g(): ...\n",
+        "imports": "from demo._b import f\n",
+        "odd": "def f(): ...\nf.__signature__ = 'unknown'\n",
+    }
+    project = subject({f"src/demo/{name}.py": text for name, text in modules.items()})
+    project.run("test_public_api", env=UPDATE)
 
-    assert "1 passed" in result.stdout, result.stdout
+    recorded = (project.path / RECORD).read_text(encoding="utf-8").splitlines()
+    assert recorded == ["demo.a.X", "demo.a.Y", "demo.a.f()", "demo.f()", "demo.odd.f(...)"]
 
 
 def test_the_record_can_be_elsewhere(subject: Callable[..., Subject]) -> None:

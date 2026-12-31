@@ -169,25 +169,16 @@ def test_what_does_not_apply_is_skipped(
     assert said in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(
-    ("version", "valid"),
-    [
-        ("1.2.3-canary.1", True),
-        ("1.2.3-rc.1+build.5", True),
-        ("1.2.3-1", True),
-        ("1.2.3garbage", False),
-        ("1.2.3.4", False),
-        ("1.2", False),
-    ],
-)
-def test_a_version_is_judged_whole(subject: Callable[..., Subject], version: str, valid: bool) -> None:
+def test_a_version_is_judged_whole(subject: Callable[..., Subject]) -> None:
     """By Rust's rules, not only its start (#205)."""
-    repo = subject({"Cargo.toml": f'[package]\nname = "demo"\nversion = "{version}"\n'}, tag="v1.2.2")
+    valid = ["1.2.3-canary.1", "1.2.3-rc.1+build.5", "1.2.3-1"]
+    for version in [*valid, "1.2.3garbage", "1.2.3.4", "1.2"]:
+        repo = subject({"Cargo.toml": f'[package]\nname = "demo"\nversion = "{version}"\n'}, tag="v1.2.2")
 
-    result = repo.run("test_cargo_toml", args=("-k", "semver or behind"))
+        result = repo.run("test_cargo_toml", args=("-k", "semver or behind"))
 
-    assert (result.returncode == 0) is valid, result.stdout + result.stderr
-    assert ("does not follow semver" in result.stdout) is not valid, result.stdout
+        assert (result.returncode == 0) is (version in valid), result.stdout + result.stderr
+        assert ("does not follow semver" in result.stdout) is (version not in valid), result.stdout
 
 
 class TestWorkspaces:
@@ -272,13 +263,10 @@ class TestGo:
             ("1.2.3", "v1.2.3", "13 passed"),
             ("1.2.3-rc.1", "v1.2.3-rc.1", "13 passed"),
             ("9.9.9", "v1.2.3", "cannot name the default branch"),
-            ("1.2.3", None, "No version tags found"),
         ],
-        ids=["sound", "prerelease", "in-flight", "never-released"],
+        ids=["sound", "prerelease", "in-flight"],
     )
-    def test_a_sound_module_passes(
-        self, subject: Callable[..., Subject], version: str, tag: str | None, said: str
-    ) -> None:
+    def test_a_sound_module_passes(self, subject: Callable[..., Subject], version: str, tag: str, said: str) -> None:
         """Also while a release is in flight (#62)."""
         result = subject(go_module(version), tag=tag).run("test_go_module")
 

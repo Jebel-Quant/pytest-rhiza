@@ -109,10 +109,10 @@ class TestWhatIsFound:
 
         assert walk(root / "disc_flat").names == ["disc_flat", "disc_flat.mod"]
 
-    @pytest.mark.parametrize("hidden", [".venv/dep/__init__.py", ".venv/loose.py", "disc_pkg/.cache/mod.py"])
-    def test_hidden_directories_are_never_imported(self, tree: Callable[..., Path], walk: Walk, hidden: str) -> None:
+    def test_hidden_directories_are_never_imported(self, tree: Callable[..., Path], walk: Walk) -> None:
         """A file below one would raise if it were imported (#174, #185)."""
-        root = tree({"disc_pkg/__init__.py": "", hidden: "raise RuntimeError"})
+        hidden = [".venv/dep/__init__.py", ".venv/loose.py", "disc_pkg/.cache/mod.py"]
+        root = tree({"disc_pkg/__init__.py": "", **dict.fromkeys(hidden, "raise RuntimeError")})
 
         found = walk(root)
 
@@ -142,42 +142,39 @@ class TestWhatIsFound:
 class TestImportFailures:
     """Whose fault a failed import is decides which list it lands in."""
 
-    @pytest.mark.parametrize("name", ["disc_pkg/mod.py", "disc_script.py"], ids=["package", "script"])
-    @pytest.mark.parametrize(
-        ("content", "error"),
-        [
-            ("raise ValueError('boom')", "ValueError: boom"),
-            ("raise SystemExit(3)", "SystemExit: 3"),
-            ("import disc_pkg.gone", "ModuleNotFoundError: No module named 'disc_pkg.gone'"),
-            ("from disc_pkg import gone", "ImportError: cannot import name 'gone'"),
-        ],
-        ids=["raises", "exits", "missing-local", "missing-name"],
-    )
-    def test_the_projects_own_failure_is_broken(
-        self, tree: Callable[..., Path], walk: Walk, name: str, content: str, error: str
-    ) -> None:
-        """Its examples went unrun, and the modules beside it are still found."""
-        root = tree({"disc_pkg/__init__.py": "", "disc_pkg/other.py": "", name: content})
+    def test_the_projects_own_failure_is_broken(self, tree: Callable[..., Path], walk: Walk) -> None:
+        """In a package or a script. Its examples went unrun, and the modules beside it are still found."""
+        errors = {
+            "raise ValueError('boom')": "ValueError: boom",
+            "raise SystemExit(3)": "SystemExit: 3",
+            "import disc_pkg.gone": "ModuleNotFoundError: No module named 'disc_pkg.gone'",
+            "from disc_pkg import gone": "ImportError: cannot import name 'gone'",
+        }
+        files = {
+            name: content
+            for number, content in enumerate(errors)
+            for name in (f"disc_pkg/m{number}.py", f"disc_s{number}.py")
+        }
 
-        found = walk(root)
+        found = walk(tree({"disc_pkg/__init__.py": "", "disc_pkg/other.py": "", **files}))
 
         assert found.names == ["disc_pkg", "disc_pkg.other"]
-        assert [message.startswith(error) for message in found.broken.values()] == [True]
+        assert len(found.broken) == len(files)
+        for error in errors.values():
+            assert sum(message.startswith(error) for message in found.broken.values()) == 2, error
         assert found.uninstalled == {}
 
-    @pytest.mark.parametrize("name", ["disc_pkg/mod.py", "disc_script.py"], ids=["package", "script"])
-    def test_an_uninstalled_third_party_module_is_set_aside(
-        self, tree: Callable[..., Path], walk: Walk, name: str
-    ) -> None:
+    def test_an_uninstalled_third_party_module_is_set_aside(self, tree: Callable[..., Path], walk: Walk) -> None:
         """An optional extra the environment lacks is a warning, not a defect."""
-        root = tree({"disc_pkg/__init__.py": "", name: "import disc_not_installed"})
+        lacking = dict.fromkeys(("disc_pkg/mod.py", "disc_script.py"), "import disc_not_installed")
 
-        with pytest.warns(UserWarning, match="disc_not_installed"):
-            found = walk(root)
+        with pytest.warns(UserWarning, match="disc_not_installed") as warned:
+            found = walk(tree({"disc_pkg/__init__.py": "", **lacking}))
 
+        assert len(warned) == 2
         assert found.names == ["disc_pkg"]
         assert found.broken == {}
-        assert list(found.uninstalled.values()) == ["No module named 'disc_not_installed'"]
+        assert list(found.uninstalled.values()) == ["No module named 'disc_not_installed'"] * 2
 
     def test_a_module_missing_from_another_tested_folder_is_broken(self, tree: Callable[..., Path], walk: Walk) -> None:
         """It has another top-level name, but it is this project's all the same (#176)."""

@@ -149,10 +149,11 @@ def test_every_spelling_of_an_anchor_is_found() -> None:
     assert {anchor for names in headings.values() for anchor in names} <= found
 
 
-@pytest.mark.parametrize("page", ["```\n# a\n```\n\n<!--\n# a\n-->", "#a", "text a\n\n---", "text\na"])
-def test_what_is_no_heading_has_no_anchor(page: str) -> None:
+def test_what_is_no_heading_has_no_anchor() -> None:
     """Code, comments, and ordinary text."""
-    assert anchors(page) == set()
+    pages = ["```\n# a\n```\n\n<!--\n# a\n-->", "#a", "text a\n\n---", "text\na"]
+
+    assert [page for page in pages if anchors(page)] == []
 
 
 def test_which_links_are_followed() -> None:

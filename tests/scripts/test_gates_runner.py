@@ -82,19 +82,15 @@ def test_the_list_shows_every_command(capsys: pytest.CaptureFixture[str]) -> Non
     assert "lowest-deps [only when named, or with --all]" in out
 
 
-@pytest.mark.parametrize(("arguments", "runs"), [([], False), (["--all"], True), (["low"], True)])
 def test_a_gate_that_rewrites_the_lock_has_to_be_asked_for(
-    gate: Callable[..., None],
-    lockfile: Path,
-    capfd: pytest.CaptureFixture[str],
-    arguments: list[str],
-    runs: bool,
+    gate: Callable[..., None], lockfile: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """By its name or with ``--all``."""
     gate(low=Gate((PASS,), rewrites_lock=True))
 
-    assert main(arguments) == 0
-    assert ("\nit ran" in capfd.readouterr().out) is runs
+    for arguments, runs in (([], False), (["--all"], True), (["low"], True)):
+        assert main(arguments) == 0
+        assert ("\nit ran" in capfd.readouterr().out) is runs, arguments
 
 
 def test_the_lock_is_put_back_after_a_failure(
@@ -133,12 +129,12 @@ def test_the_restore_cannot_change_the_lock() -> None:
     assert gates.RESTORE_COMMAND == "uv sync --frozen"
 
 
-@pytest.mark.parametrize(("no_skips", "status"), [(True, 1), (False, 0)])
-def test_a_skip_fails_the_gate_that_allows_none(gate: Callable[..., None], no_skips: bool, status: int) -> None:
+def test_a_skip_fails_the_gate_that_allows_none(gate: Callable[..., None]) -> None:
     """A skipped check reads as a pass (#34). The suite itself may skip."""
-    gate(checks=Gate((_python("print('32 passed, 2 skipped')"),), no_skips=no_skips))
+    skipping = (_python("print('32 passed, 2 skipped')"),)
+    gate(checks=Gate(skipping, no_skips=True), suite=Gate(skipping))
 
-    assert main([]) == status
+    assert (main(["checks"]), main(["suite"])) == (1, 0)
 
 
 def test_a_gate_without_skips_passes_and_shows_its_output(

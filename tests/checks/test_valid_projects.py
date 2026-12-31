@@ -67,17 +67,18 @@ def _written(line: str, instead: str) -> dict[str, str]:
 
 
 PROJECTS: dict[str, tuple[dict[str, str], tuple[tuple[str, ...], ...]]] = {
-    "version-from-git": (_written('version = "1.2.3"', 'dynamic = ["version"]'), ()),
-    "description-from-the-module": (
-        _written('description = "A demonstration project"', 'dynamic = ["description"]'),
+    "version-and-description-from-the-backend": (
+        _written('version = "1.2.3"\ndescription = "A demonstration project"', 'dynamic = ["version", "description"]'),
         (),
     ),
     "two-packages": (
         {**SOUND, "src/other/__init__.py": EXAMPLE, "src/other/part.py": "from demo import __doc__\n"},
         (),
     ),
-    "annotated-tag": (SOUND, (("tag", "-d", "v1.2.3"), ("tag", "-a", "v1.2.3", "-m", "release"))),
-    "detached-head": (SOUND, (("checkout", "-q", "--detach"),)),
+    "annotated-tag-and-detached-head": (
+        SOUND,
+        (("tag", "-d", "v1.2.3"), ("tag", "-a", "v1.2.3", "-m", "release"), ("checkout", "-q", "--detach")),
+    ),
     "branch-named-like-the-tag": (SOUND, (("branch", "v1.2.3"),)),
 }
 """Files, and the git commands to run once they are committed and tagged ``v1.2.3``."""

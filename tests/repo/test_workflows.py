@@ -12,8 +12,6 @@ import re
 import tomllib
 from pathlib import Path
 
-import pytest
-
 from scripts.gates import GATES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,23 +58,22 @@ def _ci() -> dict[str, str]:
     return _jobs((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
-def test_every_action_is_pinned_to_a_commit(workflow: Path) -> None:
+def test_every_action_is_pinned_to_a_commit() -> None:
     """A tag or branch can be moved to other code after it was reviewed."""
-    uses = _uses(workflow.read_text(encoding="utf-8"))
+    uses = {path.name: _uses(path.read_text(encoding="utf-8")) for path in WORKFLOWS}
 
-    assert uses, "no action found, so nothing was checked"
-    assert [use for use in uses if not _pinned(use)] == []
+    assert uses
+    assert all(uses.values()), "no action found in a workflow, so nothing was checked there"
+    assert [(name, use) for name, found in uses.items() for use in found if not _pinned(use)] == []
 
 
-@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
-def test_every_job_has_a_time_limit(workflow: Path) -> None:
+def test_every_job_has_a_time_limit() -> None:
     """GitHub's own is six hours."""
-    jobs = _jobs(workflow.read_text(encoding="utf-8"))
-    unbounded = [name for name, job in jobs.items() if not re.search(r"^    timeout-minutes: \d+", job, re.MULTILINE)]
+    jobs = {path.name: _jobs(path.read_text(encoding="utf-8")) for path in WORKFLOWS}
+    limit = re.compile(r"^    timeout-minutes: \d+", re.MULTILINE)
 
-    assert jobs
-    assert bool(unbounded) == (workflow.name in UNBOUNDED), unbounded
+    assert all(jobs.values())
+    assert {name for name, found in jobs.items() if not all(map(limit.search, found.values()))} == UNBOUNDED
 
 
 def test_the_gate_waits_for_every_job() -> None:
@@ -104,17 +101,9 @@ def test_the_suite_runs_on_every_supported_system_and_python() -> None:
     assert _matrix(jobs["wheel"], "os") == SYSTEMS
 
 
-@pytest.mark.parametrize(
-    "use",
-    [
-        "actions/checkout@v7",
-        "actions/checkout@main # v7.0.1",
-        f"actions/checkout@{'a' * 40}",
-        f"actions/checkout@{'a' * 39} # v7.0.1",
-    ],
-)
-def test_an_unpinned_action_is_recognised(use: str) -> None:
+def test_an_unpinned_action_is_recognised() -> None:
     """A tag, a branch, a commit nobody can put a version to, and a shortened one."""
-    text = f"jobs:\n  lint:\n    steps:\n      - uses: {use}\n"
+    refs = ["v7", "main # v7.0.1", "a" * 40, f"{'a' * 39} # v7.0.1"]
+    text = "".join(f"      - uses: actions/checkout@{ref}\n" for ref in refs)
 
-    assert [_pinned(found) for found in _uses(text)] == [False]
+    assert [_pinned(use) for use in _uses(text)] == [False] * len(refs)

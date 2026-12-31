@@ -10,8 +10,6 @@ import ast
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-import pytest
-
 from pytest_rhiza._test_suite import idle_tests, switched_off
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the fixture's type
@@ -67,9 +65,9 @@ def test_a_test_that_checks_something_passes() -> None:
     assert [body for body in bodies if idle_tests(_parsed(body)) or switched_off(_parsed(body))] == []
 
 
-@pytest.mark.parametrize(
-    ("body", "place"),
-    [
+def test_a_test_that_checks_nothing_is_found() -> None:
+    """By the name pytest gives it."""
+    cases = [
         ("def test_a():\n    f()\n", "tests/test_a.py::test_a (line 1)"),
         ("async def test_a():\n    f()\n", "tests/test_a.py::test_a (line 1)"),
         (
@@ -79,16 +77,16 @@ def test_a_test_that_checks_something_passes() -> None:
         ("def test_a():\n    warnings.simplefilter('ignore')\n", "tests/test_a.py::test_a (line 1)"),
         ("def test_a():\n    subprocess.run(['a'], check=False)\n", "tests/test_a.py::test_a (line 1)"),
         ("def helper():\n    f()\n\n\ndef test_a():\n    helper()\n", "tests/test_a.py::test_a (line 5)"),
-    ],
-)
-def test_a_test_that_checks_nothing_is_found(body: str, place: str) -> None:
-    """By the name pytest gives it."""
-    assert [f"{name} (line {line})" for name, line in idle_tests(_parsed(body))] == [place]
+        ("def test_a():\n    raise ValueError\n", "tests/test_a.py::test_a (line 1)"),
+    ]
+
+    for body, place in cases:
+        assert [f"{name} (line {line})" for name, line in idle_tests(_parsed(body))] == [place], body
 
 
-@pytest.mark.parametrize(
-    ("body", "place"),
-    [
+def test_a_test_that_is_switched_off_is_found() -> None:
+    """However it is done, by the innermost name around it."""
+    cases = [
         ("def test_a():\n    assert 1\n    pytest.skip('x')\n", "tests/test_a.py::test_a (line 3)"),
         ("@pytest.mark.skipif(True, reason='x')\ndef test_a():\n    assert 1\n", "tests/test_a.py::test_a (line 1)"),
         ("from pytest import mark\n@mark.xfail\ndef test_a():\n    assert 1\n", "tests/test_a.py::test_a (line 2)"),
@@ -100,11 +98,10 @@ def test_a_test_that_checks_nothing_is_found(body: str, place: str) -> None:
         ),
         ("pytestmark = pytest.mark.skip\n", "tests/test_a.py (line 1)"),
         ("np = pytest.importorskip('numpy')\n", "tests/test_a.py (line 1)"),
-    ],
-)
-def test_a_test_that_is_switched_off_is_found(body: str, place: str) -> None:
-    """However it is done, by the innermost name around it."""
-    assert [f"{name} (line {line})" for name, line in switched_off(_parsed(body))] == [place]
+    ]
+
+    for body, place in cases:
+        assert [f"{name} (line {line})" for name, line in switched_off(_parsed(body))] == [place], body
 
 
 def test_both_are_reported(subject: Callable[..., Subject]) -> None:

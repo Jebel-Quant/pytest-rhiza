@@ -203,12 +203,14 @@ def test_a_wrong_example_is_reported_before_a_gap(subject: Callable[..., Subject
             {"RHIZA_DOCTEST_FOLDERS": "not-here"},
             "No doctest folder found (looked for: not-here)",
         ),
-        ({"src/a.py": '"""Only prose."""\n'}, {}, "No doctests were found in any module"),
-        # Python 3.13 and later count a skipped example as attempted (#211).
-        ({"src/a.py": SKIPPED}, {}, "No doctests were found in any module"),
-        ({"src/a.py": RIGHT}, {"RHIZA_DOCTEST_EXCLUDE": "src"}, "No doctests were found in any module"),
+        (
+            # Python 3.13 and later count a skipped example as attempted (#211).
+            {"src/a.py": '"""Only prose."""\n', "src/b.py": SKIPPED, "src/c.py": RIGHT},
+            {"RHIZA_DOCTEST_EXCLUDE": "src/c.py"},
+            "No doctests were found in any module",
+        ),
     ],
-    ids=["no-folder", "env-file", "variable-first", "no-examples", "skipped-examples", "all-excluded"],
+    ids=["no-folder", "env-file", "variable-first", "no-examples"],
 )
 def test_nothing_to_run_is_unmeasured(
     subject: Callable[..., Subject], files: dict[str, str], env: dict[str, str], said: str
@@ -257,21 +259,20 @@ class TestExcludedFiles:
         assert "1 unimportable module(s): src/scripts/job.py" in result.stdout, result.stdout
         assert "names no Python file in the tested folders: src/typo, /etc" in result.stdout, result.stdout
 
-    @pytest.mark.parametrize("folder", ["src", "./src", "lib/../src", "src/../src"])
     def test_what_is_reported_as_left_out_is_never_tested(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The report and the walk mean the same file, however either is spelled (#231)."""
         (tmp_path / "lib").mkdir()
         (tmp_path / "src" / "pkg").mkdir(parents=True)
         (tmp_path / "src" / "pkg" / "job.py").touch()
-        tested = tmp_path / folder
         files = ["src/pkg/job.py", "./src/pkg/job.py", "src//pkg/job.py", "lib/../src/pkg/job.py"]
         others = ["src/pkg/../pkg/job.py", "src/*/job.py", "src/**/job.py", "src/pkg", "src/pkg/"]
 
-        for entry in [*files, *others]:
-            monkeypatch.setenv("RHIZA_DOCTEST_EXCLUDE", entry)
-            assert excluded_files(tmp_path, [tested]) == (set(tested.rglob("*.py")), []), entry
+        for tested in (tmp_path / folder for folder in ("src", "./src", "lib/../src", "src/../src")):
+            for entry in [*files, *others]:
+                monkeypatch.setenv("RHIZA_DOCTEST_EXCLUDE", entry)
+                assert excluded_files(tmp_path, [tested]) == (set(tested.rglob("*.py")), []), (tested, entry)
 
     def test_only_python_files_in_the_folders_can_be_left_out(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

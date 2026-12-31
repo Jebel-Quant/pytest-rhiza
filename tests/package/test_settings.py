@@ -17,15 +17,11 @@ def _read(root: Path, text: str) -> object:
     return read_settings(root)
 
 
-@pytest.mark.parametrize("text", ["", "[tool.other]\nx = 1\n", "tool = 1\n", "[tool.pytest-rhiza]\n"])
-def test_without_settings_the_defaults_count(tmp_path: Path, text: str) -> None:
-    """However little is there."""
-    assert _read(tmp_path, text) == DEFAULTS
-
-
-def test_a_project_without_a_manifest_has_the_defaults(tmp_path: Path) -> None:
-    """A Rust or Go project, for example."""
+def test_without_settings_the_defaults_count(tmp_path: Path) -> None:
+    """However little is there. A Rust or Go project has no manifest at all."""
     assert read_settings(tmp_path) == DEFAULTS
+    for text in ("", "[tool.other]\nx = 1\n", "tool = 1\n", "[tool.pytest-rhiza]\n"):
+        assert _read(tmp_path, text) == DEFAULTS, text
 
 
 def test_a_setting_is_returned_as_written(tmp_path: Path) -> None:
@@ -44,9 +40,9 @@ def test_the_defaults_are_valid_settings() -> None:
         assert f"| `{name}` | {setting.default or 'nothing'} |" in readme
 
 
-@pytest.mark.parametrize(
-    ("text", "said"),
-    [
+def test_a_wrong_setting_fails_by_name(tmp_path: Path) -> None:
+    """Ignored, a typo would switch the rule off under a green run."""
+    cases = [
         ("[tool.pytest-rhiza]\nimport-layer = []\n", "'import-layer' is not a setting. Known: import-layers"),
         ('[tool.pytest-rhiza]\nimport-layers = ["a"]\n', "'import-layers' has to be a list of layers, lowest first"),
         ("[tool.pytest-rhiza]\nimport-layers = [[1]]\n", "'import-layers' has to be a list of layers, lowest first"),
@@ -56,11 +52,9 @@ def test_the_defaults_are_valid_settings() -> None:
         ("[tool.pytest-rhiza]\nx = 1\ny = 2\n", "'x' is not a setting; 'y' is not a setting"),
         ("[tool]\npytest-rhiza = 1\n", "tool.pytest-rhiza in pyproject.toml has to be a table"),
         ("[tool.pytest-rhiza\n", "pyproject.toml is not valid TOML"),
-    ],
-)
-def test_a_wrong_setting_fails_by_name(tmp_path: Path, text: str, said: str) -> None:
-    """Ignored, a typo would switch the rule off under a green run."""
-    with pytest.raises(pytest.fail.Exception) as failure:
-        _read(tmp_path, text)
+    ]
 
-    assert said in str(failure.value)
+    for text, said in cases:
+        with pytest.raises(pytest.fail.Exception) as failure:
+            _read(tmp_path, text)
+        assert said in str(failure.value)

@@ -37,10 +37,7 @@ def test_why_a_shell_fence_is_not_parsed() -> None:
         assert skip_reason("", code) == "directory tree representation"
     for code in ("# one\n# two\n\n", "\n  \n", ""):
         assert skip_reason("", code) == "only comments"
-
-
-def test_a_fence_with_a_command_is_parsed() -> None:
-    """Also one that prints a tree's character (#167), or has a comment beside the command."""
+    # Printing a tree's character does not make a tree (#167), nor a comment beside a command a comment.
     for code in ('echo "│"\nmake test', 'echo "├── demo"', "make test  # runs the suite", "# explain\nmake test"):
         assert skip_reason("", code) is None
 
@@ -79,14 +76,14 @@ class TestFindFences:
 
         assert found == [f"ls {number}" for number in range(len(spellings))]
 
-    @pytest.mark.parametrize("doc", ["```bash\nls", "> - ```bash\n>   ls\n> ```text\n"])
-    def test_a_fence_left_open_ends_with_what_holds_it(self, doc: str) -> None:
+    def test_a_fence_left_open_ends_with_what_holds_it(self) -> None:
         """The document, or the list item."""
-        assert [fence.body for fence in find_fences(doc, SHELL_LABELS)] == ["ls\n"]
+        for doc in ("```bash\nls", "> - ```bash\n>   ls\n> ```text\n"):
+            assert [fence.body for fence in find_fences(doc, SHELL_LABELS)] == ["ls\n"], doc
 
-    @pytest.mark.parametrize(
-        "doc",
-        [
+    def test_what_is_not_a_shell_fence_is_left_alone(self) -> None:
+        """A mention, another label, or a fence shown inside another one."""
+        docs = [
             "Write ```bash in prose, or ` ```sh `.\n",
             "```bash` is inline code\nls\n```\n",
             "``bash\nls\n``\n",
@@ -96,11 +93,9 @@ class TestFindFences:
             "-     ```bash\n",
             "<!--\n```bash\nls\n```\n-->\n",
             "- <!-- a\n  ```bash\n  ls\n  ```\n",
-        ],
-    )
-    def test_what_is_not_a_shell_fence_is_left_alone(self, doc: str) -> None:
-        """A mention, another label, or a fence shown inside another one."""
-        assert list(find_fences(doc, SHELL_LABELS)) == []
+        ]
+
+        assert [doc for doc in docs if list(find_fences(doc, SHELL_LABELS))] == []
 
     def test_only_a_line_of_the_marker_alone_closes_a_fence(self) -> None:
         """Fewer characters, the other character, or text after them are all body (#182)."""
@@ -199,13 +194,8 @@ class TestBashUsable:
 
         assert bash_usable() is expected
 
-    @pytest.mark.parametrize(
-        "outcome",
-        [subprocess.CompletedProcess([], 1, "", ""), subprocess.TimeoutExpired("bash", 1), OSError("no such file")],
-        ids=["silent", "hangs", "missing"],
-    )
-    def test_a_bash_that_does_not_work_is_not_usable(self, monkeypatch: pytest.MonkeyPatch, outcome: object) -> None:
-        """Nor one that never comes back (#44). Faked, since no machine has all three."""
+    def test_a_bash_that_does_not_work_is_not_usable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """It fails in silence, never comes back (#44), or is missing. Faked, since no machine has all three."""
 
         def _run(*_args: object, **_kwargs: object) -> object:
             """Stand in for the probe's child process."""
@@ -214,8 +204,10 @@ class TestBashUsable:
             return outcome
 
         monkeypatch.setattr(_fences.subprocess, "run", _run)
-
-        assert bash_usable() is False
+        outcomes = (subprocess.CompletedProcess([], 1, "", ""), subprocess.TimeoutExpired("bash", 1), OSError())
+        for outcome in outcomes:
+            working_bash.cache_clear()
+            assert bash_usable() is False, outcome
 
     def test_the_answer_is_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Every fence would ask again otherwise."""
@@ -257,16 +249,17 @@ class TestGitBash:
 
         monkeypatch.setattr(_fences.subprocess, "run", _run)
 
-    @pytest.mark.parametrize("git", ["cmd/git.exe", "mingw64/bin/git.exe"])
     def test_it_is_used_when_the_one_on_the_path_does_not_work(
-        self, installed: Path, monkeypatch: pytest.MonkeyPatch, git: str
+        self, installed: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """From either place Git may be started from."""
         bash = str(installed / "bin" / "bash.exe")
-        monkeypatch.setattr(_fences, "GIT", str(installed / git))
         self._only_works(monkeypatch, bash)
+        for git in ("cmd/git.exe", "mingw64/bin/git.exe"):
+            monkeypatch.setattr(_fences, "GIT", str(installed / git))
+            working_bash.cache_clear()
 
-        assert working_bash() == bash
+            assert working_bash() == bash, git
 
     def test_a_working_one_on_the_path_is_preferred(self, installed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """The PATH is the user's choice (#143)."""

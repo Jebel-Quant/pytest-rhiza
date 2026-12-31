@@ -165,9 +165,9 @@ def test_the_runtime_dependencies_are_the_three_allowed() -> None:
     assert not project.get("optional-dependencies"), "an extra is a dependency consumers can pull in too"
 
 
-@pytest.mark.parametrize(
-    ("rule", "source"),
-    [
+def test_each_rule_finds_a_planted_violation() -> None:
+    """The rules pass on the real source because it is clean, not because they are blind."""
+    cases: list[tuple[Callable[[ast.AST], list[int]], str]] = [
         (_local_imports, "def f():\n    from pytest_rhiza._skips import unmeasured\n"),
         (_local_imports, "def f():\n    import pytest_rhiza._skips\n"),
         (_silent_asserts, "assert value\n"),
@@ -178,11 +178,9 @@ def test_the_runtime_dependencies_are_the_three_allowed() -> None:
         (_unnamed_encodings, "subprocess.run(argv, text=True)\n"),
         (_raisable_warnings, "warnings.warn('x')\n"),
         (_raisable_warnings, "from warnings import warn\nwarn('x')\n"),
-    ],
-)
-def test_each_rule_finds_a_planted_violation(rule: Callable[[ast.AST], list[int]], source: str) -> None:
-    """The rules pass on the real source because it is clean, not because they are blind."""
-    assert rule(ast.parse(source))
+    ]
+
+    assert [source for rule, source in cases if not rule(ast.parse(source))] == []
 
 
 def test_what_is_allowed_is_not_reported() -> None:

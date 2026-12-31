@@ -45,16 +45,15 @@ def test_the_committed_uv_lock_matches_the_committed_pyproject() -> None:
     assert locked == [tomllib.loads(_committed("pyproject.toml"))["project"]["version"]]
 
 
-@pytest.mark.parametrize(
-    ("filename", "anchor"), [("src/pytest_rhiza/__init__.py", "__version__"), ("uv.lock", "pytest-rhiza")]
-)
-def test_a_release_rewrites_the_other_places(filename: str, anchor: str) -> None:
+def test_a_release_rewrites_the_other_places() -> None:
     """And only there: a bare number would change any other package in the lockfile that has the same one."""
     manifest = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    entries = [entry for entry in manifest["tool"]["bumpversion"]["files"] if entry["filename"] == filename]
+    files = manifest["tool"]["bumpversion"]["files"]
 
-    assert entries
-    assert all(anchor in entry["search"] for entry in entries)
+    for filename, anchor in (("src/pytest_rhiza/__init__.py", "__version__"), ("uv.lock", "pytest-rhiza")):
+        searches = [entry["search"] for entry in files if entry["filename"] == filename]
+        assert searches, filename
+        assert all(anchor in search for search in searches), filename
 
 
 def test_the_type_marker_is_in_a_folder_that_the_wheel_ships() -> None:

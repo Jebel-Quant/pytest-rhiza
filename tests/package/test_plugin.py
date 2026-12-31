@@ -147,20 +147,12 @@ class TestLatestTag:
         result.stdout.no_fnmatch_line("*No version tags found*")
 
     def test_reports_the_newest_tag_by_version_order(self, pytester: pytest.Pytester) -> None:
-        """v0.10.0 beats v0.9.0 — version order, not the lexicographic order git defaults to."""
-        _assert_latest_tag(pytester, ("v0.9.0", "v0.10.0", "v0.2.0"), "v0.10.0")
+        """Not a pre-release of it, nor ``vendor-sync``: git sorts both above it (#157).
 
-    def test_tags_printed_in_columns_are_told_apart(self, pytester: pytest.Pytester) -> None:
-        """``column.ui = always`` applies without a terminal, and made one tag of them all (#228)."""
-        _assert_latest_tag(pytester, ("v0.9.0", "v1.0.0", "v0.1.0"), "v1.0.0", config=("column.ui", "always"))
-
-    def test_a_final_release_beats_its_own_pre_release(self, pytester: pytest.Pytester) -> None:
-        """Git sorts v1.0.0-rc1 above v1.0.0, which reported a completed release as stalled (#157)."""
-        _assert_latest_tag(pytester, ("v1.0.0-rc1", "v1.0.0"), "v1.0.0")
-
-    def test_a_tag_that_is_not_a_version_is_ignored_beside_one_that_is(self, pytester: pytest.Pytester) -> None:
-        """``v*`` also matches ``vendor-sync``, which git sorts above every version (#157)."""
-        _assert_latest_tag(pytester, ("v1.0.0", "vendor-sync"), "v1.0.0")
+        ``column.ui = always`` applies without a terminal, and made one tag of them all (#228).
+        """
+        tags = ("v0.9.0", "v0.10.0-rc1", "v0.10.0", "v0.2.0", "vendor-sync")
+        _assert_latest_tag(pytester, tags, "v0.10.0", config=("column.ui", "always"))
 
     def test_a_malformed_tag_is_still_reported_when_it_is_the_only_one(self, pytester: pytest.Pytester) -> None:
         """Returned rather than skipped, so the version checks can fail on it by name."""

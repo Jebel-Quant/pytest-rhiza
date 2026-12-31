@@ -45,9 +45,9 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
+def test_each_kind_of_bug() -> None:
+    """Exactly one is planted, in exactly the right place."""
+    cases = [
         ("x = a == b", "x = (a != b)"),
         ("x = a < b", "x = (a <= b)"),
         ("x = a not in b", "x = (a in b)"),
@@ -58,17 +58,17 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         ("x = 'é', a > b", "x = 'é', (a >= b)"),
         ("def f():\n    return True", "def f():\n    return False"),
         ("for a in b:\n    continue", "for a in b:\n    pass"),
-    ],
-)
-def test_each_kind_of_bug(before: str, after: str) -> None:
-    """Exactly one is planted, in exactly the right place."""
-    assert [bug.source for bug in bugs_in("m.py", before)] == [after]
+    ]
+
+    for before, after in cases:
+        assert [bug.source for bug in bugs_in("m.py", before)] == [after]
 
 
-@pytest.mark.parametrize("source", ["x = a < b < c", "x = f'{a == b}'", "def f():\n    return 1", "x = a + b", "pass"])
-def test_what_is_left_alone(source: str) -> None:
+def test_what_is_left_alone() -> None:
     """A chain has no single opposite, and Python 3.11 misplaces what is in an f-string."""
-    assert bugs_in("m.py", source) == []
+    sources = ["x = a < b < c", "x = f'{a == b}'", "def f():\n    return 1", "x = a + b", "pass"]
+
+    assert [source for source in sources if bugs_in("m.py", source)] == []
 
 
 def test_every_bug_in_the_package_is_a_change_that_still_parses() -> None:

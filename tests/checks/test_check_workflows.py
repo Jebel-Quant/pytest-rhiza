@@ -6,10 +6,9 @@ failure can only come from that place and has to name its line.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING
-
-import pytest
 
 from pytest_rhiza._workflows import (
     pasted_values,
@@ -59,13 +58,13 @@ runs:
       shell: bash
 """
 
-BROKEN = {
-    "test_every_action_is_pinned_to_a_commit": (f"checkout@{COMMIT} # v7.0.1", "checkout@v7", 11),
-    "test_every_job_has_a_time_limit": ("    timeout-minutes: 10\n", "", 7),
-    "test_no_step_may_fail_unnoticed": ("      - name: Test\n", "      - continue-on-error: true\n", 12),
-    "test_no_script_contains_text_from_outside": ('"$TAG"', '"${{ github.ref_name }}"', 14),
-}
-"""For each check: what to replace in the sound workflow, with what, and the line reported."""
+BROKEN = [
+    (f"checkout@{COMMIT} # v7.0.1", "checkout@v7", 11),
+    ("    timeout-minutes: 10\n", "", 7),
+    ("      - name: Test\n", "      - continue-on-error: true\n", 12),
+    ('"$TAG"', '"${{ github.ref_name }}"', 14),
+]
+"""What to replace in the sound workflow, with what, and the line reported: once for each check."""
 
 PATH = ".github/workflows/ci.yml"
 
@@ -83,17 +82,16 @@ class TestTheCheck:
         assert "4 passed" in result.stdout, result.stdout
         assert "not checked" not in result.stdout, result.stdout
 
-    @pytest.mark.parametrize("name", BROKEN)
-    def test_a_broken_rule_names_the_line(self, subject: Callable[..., Subject], name: str) -> None:
-        """Only that check fails."""
-        before, after, line = BROKEN[name]
-        repo = subject({PATH: SOUND.replace(before, after)})
+    def test_a_broken_rule_names_the_line(self, subject: Callable[..., Subject]) -> None:
+        """Each is broken in a file of its own, and only one check reports that."""
+        names = [f".github/workflows/{number}.yml" for number in range(len(BROKEN))]
+        files = {name: SOUND.replace(before, after) for name, (before, after, _) in zip(names, BROKEN, strict=True)}
 
-        result = repo.run("test_workflows", args=("-rf",))
+        result = subject(files).run("test_workflows")
 
-        assert "1 failed, 3 passed" in result.stdout, result.stdout
-        assert name in result.stdout
-        assert f"{PATH}:{line}: " in result.stdout, result.stdout
+        assert "4 failed" in result.stdout, result.stdout
+        found = re.findall(r"AssertionError: .*?(\.github/\S+:\d+): ", result.stdout)
+        assert found == [f"{name}:{line}" for name, (*_, line) in zip(names, BROKEN, strict=True)], result.stdout
 
     def test_files_from_the_template_are_left_out_and_counted(self, subject: Callable[..., Subject]) -> None:
         """The project cannot fix those, and has to see that they were not checked."""
@@ -147,47 +145,47 @@ def test_which_failures_are_tolerated() -> None:
     assert [value for value in values if tolerated_failures(f"- run: a\n  continue-on-error: {value}\n")] == always
 
 
-@pytest.mark.parametrize(
-    ("script", "found"),
-    [
-        ("- run: echo ${{ github.event.release.tag_name }}", True),
-        ("- run: |\n\n    # ${{ github.event.issue.title }}\n", True),
-        ("- run: >-\n    echo\n    ${{ inputs.name }}", True),
-        ("- run: echo a\n    ${{ github.ref }}", True),
-        ("- run: echo ${{ secrets.TOKEN }}", True),
-        ("- run: echo ${{ GITHUB.HEAD_REF }}", True),
-        ("- run: echo ${{ format('{0}', github.head_ref) }}", True),
-        ("- run: echo ${{ github.event.number }}-${{ github.event.pull_request.head.sha }}", False),
-        ("- run: echo ${{ github.event.number }} ${{ inputs.name }}", True),
-        ("- run: echo ${{ github.event_name }} ${{ github.ref_type }} ${{ github.sha }}", False),
-        ("- run: echo ${{ matrix.python }} ${{ needs.inputs.result }}", False),
-        ("- run: echo a\n  env:\n    B: ${{ inputs.name }}", False),
-        ("- name: ${{ inputs.name }}\n  run: echo a", False),
-        ("- if: |\n    ${{ inputs.name }}\n  run: echo a", False),
-    ],
-)
-def test_which_values_come_from_outside(script: str, found: bool) -> None:
+def test_which_values_come_from_outside() -> None:
     """However the script is written, and only in a script."""
-    assert bool(pasted_values(script)) is found
+    outside = [
+        "- run: echo ${{ github.event.release.tag_name }}",
+        "- run: |\n\n    # ${{ github.event.issue.title }}\n",
+        "- run: >-\n    echo\n    ${{ inputs.name }}",
+        "- run: echo a\n    ${{ github.ref }}",
+        "- run: echo ${{ secrets.TOKEN }}",
+        "- run: echo ${{ GITHUB.HEAD_REF }}",
+        "- run: echo ${{ format('{0}', github.head_ref) }}",
+        "- run: echo ${{ github.event.number }} ${{ inputs.name }}",
+    ]
+    safe = [
+        "- run: echo ${{ github.event.number }}-${{ github.event.pull_request.head.sha }}",
+        "- run: echo ${{ github.event_name }} ${{ github.ref_type }} ${{ github.sha }}",
+        "- run: echo ${{ matrix.python }} ${{ needs.inputs.result }}",
+        "- run: echo a\n  env:\n    B: ${{ inputs.name }}",
+        "- name: ${{ inputs.name }}\n  run: echo a",
+        "- if: |\n    ${{ inputs.name }}\n  run: echo a",
+    ]
+
+    assert [script for script in [*outside, *safe] if pasted_values(script)] == outside
 
 
-@pytest.mark.parametrize(
-    ("job", "found"),
-    [
-        ("    steps:\n      - run: a", True),
-        ("    steps:\n      - run: a\n        timeout-minutes: 5", True),
-        ("    # timeout-minutes: 5\n    steps:\n      - run: a", True),
-        ("    timeout-minutes: 5\n    steps:\n      - run: a", False),
-        ("    steps:\n    - run: a\n    timeout-minutes: ${{ matrix.limit }}", False),
-        ("    uses: ./.github/workflows/other.yml", False),
-        ("    runs-on: a", False),
-    ],
-)
-def test_which_jobs_have_a_time_limit(job: str, found: bool) -> None:
+def test_which_jobs_have_a_time_limit() -> None:
     """A second job, whose line is the one reported, and a setting after the jobs."""
-    text = f"jobs:\n  first:\n    timeout-minutes: 5\n    steps:\n      - run: a\n  second:\n{job}\nenv:\n  steps: a\n"
+    first = "jobs:\n  first:\n    timeout-minutes: 5\n    steps:\n      - run: a\n  second:\n"
+    unbounded = [
+        "    steps:\n      - run: a",
+        "    steps:\n      - run: a\n        timeout-minutes: 5",
+        "    # timeout-minutes: 5\n    steps:\n      - run: a",
+    ]
+    fine = [
+        "    timeout-minutes: 5\n    steps:\n      - run: a",
+        "    steps:\n    - run: a\n    timeout-minutes: ${{ matrix.limit }}",
+        "    uses: ./.github/workflows/other.yml",
+        "    runs-on: a",
+    ]
 
-    assert unbounded_jobs(text) == ([6] if found else [])
+    for job in [*unbounded, *fine]:
+        assert unbounded_jobs(f"{first}{job}\nenv:\n  steps: a\n") == ([6] if job in unbounded else []), job
 
 
 def test_a_file_without_jobs_has_none_unbounded() -> None:
@@ -195,22 +193,20 @@ def test_a_file_without_jobs_has_none_unbounded() -> None:
     assert not any(unbounded_jobs(text) for text in ("", "jobs:\n", "jobs:\n  a:\n", ACTION))
 
 
-@pytest.mark.parametrize(
-    ("before", "after", "allowed"),
-    [
+def test_an_exception_needs_a_reason_and_the_right_place() -> None:
+    """On the line or directly above it."""
+    cases = [
         ("", "  # rhiza-allow: the service is often down", True),
         ("  # rhiza-allow: the service is often down\n", "", True),
         ("  # rhiza-allow: the service\n  # is often down\n", "", True),
         ("  # rhiza-allow: the shell\n  shell: bash\n", "", False),
         ("", "  # rhiza-allow:", False),
         ("  # the service is often down\n", "", False),
-    ],
-)
-def test_an_exception_needs_a_reason_and_the_right_place(before: str, after: str, allowed: bool) -> None:
-    """On the line or directly above it."""
-    text = f"- run: a\n{before}  continue-on-error: true{after}\n"
+    ]
 
-    assert bool(violations(tolerated_failures, text)) is not allowed
+    for before, after, allowed in cases:
+        text = f"- run: a\n{before}  continue-on-error: true{after}\n"
+        assert bool(violations(tolerated_failures, text)) is not allowed, text
 
 
 def test_a_line_that_is_no_key_is_still_read() -> None:
