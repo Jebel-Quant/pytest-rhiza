@@ -51,7 +51,7 @@ removal step.
 That was wrong, and for a reason worth knowing: the gate names **modules**, not paths. It
 resolves `pytest_rhiza.checks.*` out of site-packages, so it never looks at the folder —
 and `pythonpath = .rhiza/tests`, the one thing that used to make the folder importable, is
-itself one of the five costs the README's *Why* section lists that the move removed. A leftover copy is unreachable
+itself one of the costs that the move removed. A leftover copy is unreachable
 rather than duplicated. `rhiza-test` warns while the folder is still present, and deleting
 it is tidying rather than a migration step.
 

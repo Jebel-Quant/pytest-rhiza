@@ -184,3 +184,10 @@ def test_the_table_keeps_its_settings_and_documents_them() -> None:
 
     assert set(KNOWN) == SETTINGS
     assert set(re.findall(r"^\| `([a-z-]+)`", section, re.MULTILINE)) == SETTINGS
+
+
+def test_the_readme_lists_every_check() -> None:
+    """One missing from the table is never found."""
+    section = (ROOT / "README.md").read_text(encoding="utf-8").split("\n## The checks\n", 1)[1].split("\n## ", 1)[0]
+
+    assert set(re.findall(r"^\| `(test_\w+)`", section, re.MULTILINE)) == set(CHECKS)
