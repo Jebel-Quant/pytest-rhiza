@@ -94,6 +94,7 @@ permissions:
   contents: read
 
 jobs:
+  # rhiza-allow: a release must not be stopped halfway through
   tag:
     name: Validate Tag
     runs-on: ubuntu-latest
@@ -109,9 +110,11 @@ jobs:
 
       - name: Set Tag Variable
         id: set_tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [[ -n "${{ inputs.tag }}" ]]; then
-            TAG="${{ inputs.tag }}"
+          if [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
@@ -220,6 +223,7 @@ jobs:
                 else f"v{new_v} is the first release")
           ' "$TAG"
 
+  # rhiza-allow: a release must not be stopped halfway through
   build:
     name: Build
     runs-on: ubuntu-latest
@@ -285,8 +289,9 @@ jobs:
 
       - name: Sync environment for SBOM generation
         if: hashFiles('pyproject.toml') != ''
+        env:
+          UV_EXTRA_INDEX_URL: ${{ secrets.UV_EXTRA_INDEX_URL }}
         run: |
-          export UV_EXTRA_INDEX_URL="${{ secrets.UV_EXTRA_INDEX_URL }}"
           uv sync --all-extras --all-groups --frozen
 
       - name: Generate SBOM (CycloneDX)
@@ -351,6 +356,7 @@ jobs:
           path: dist
 
   # Don't try to upload artifacts to GitHub Release at all
+  # rhiza-allow: a release must not be stopped halfway through
   draft-release:
     name: Draft GitHub Release
     runs-on: ubuntu-latest
@@ -376,6 +382,7 @@ jobs:
         with:
           name: sbom
           path: sbom
+        # rhiza-allow: a release without an SBOM is still released
         continue-on-error: true
 
       - name: Download dist artifact
@@ -385,6 +392,7 @@ jobs:
         with:
           name: dist
           path: dist
+        # rhiza-allow: a project without a package has no dist
         continue-on-error: true
 
       - name: Create GitHub Release with artifacts
@@ -398,6 +406,7 @@ jobs:
           artifacts: "sbom/*,dist/provenance.intoto.jsonl"
 
   # Decide at step-level whether to publish
+  # rhiza-allow: a release must not be stopped halfway through
   pypi:
     name: Publish to PyPI
     runs-on: ubuntu-latest
@@ -420,7 +429,7 @@ jobs:
         with:
           name: dist
           path: dist
-        # Continue if dist folder is not found. Don't fail the job.
+        # rhiza-allow: a project without a package has no dist, and the next step looks for it
         continue-on-error: true
 
       - name: Check if dist contains artifacts and not marked as private
@@ -457,6 +466,7 @@ jobs:
           password: ${{ secrets.PYPI_TOKEN }}
 
 
+  # rhiza-allow: a release must not be stopped halfway through
   finalise-release:
     name: Finalise Release
     runs-on: ubuntu-latest
@@ -477,8 +487,9 @@ jobs:
 
       - name: "Sync the virtual environment for ${{ github.repository }}"
         shell: bash
+        env:
+          UV_EXTRA_INDEX_URL: ${{ secrets.UV_EXTRA_INDEX_URL }}
         run: |
-          export UV_EXTRA_INDEX_URL="${{ secrets.uv_extra_index_url }}"
           # will just use .python-version?
           uv sync --all-extras --all-groups --frozen
 

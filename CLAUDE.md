@@ -112,8 +112,8 @@ so the reason TOML values are `Any` is written once instead of implied at forty 
 `_workflows`, `_docs` and `_template` serve `test_workflows` and `test_docs` (#236), which came
 from `rhiza-task` and are opt-in: no layer names them. They read YAML as text, for want of a
 parser among the three dependencies. Files in `.rhiza/template.lock` are left out with a
-notice, and `# rhiza-allow: <reason>` allows one line. `rhiza-test` doesn't run them here:
-`rhiza_release.yml` breaks three of the workflow rules, and there is no mkdocs site.
+notice, and `# rhiza-allow: <reason>` allows one line. `rhiza-test` runs
+them here, except for the check of the mkdocs menu, since there is no mkdocs site.
 
 `_imports` serves `test_imports`, also opt-in and from `rhiza-task`, but for Python only and
 without a way to allow one place. `rhiza-test` does run it here. `_import_graph` (cycles) and
@@ -124,8 +124,13 @@ source text. A false alarm costs more than a miss, so `_test_suite` accepts a te
 `_sources` finds and parses the files for all three.
 
 `_public_api` serves `test_public_api` (rhiza#2098), which imports the project through `_discovery`.
-Its lines have to be the same on every run and every Python version. The gate does not run it here:
-what this package offers is on record in `tests/test_repository.py` and `tests/checks.txt`.
+Its lines have to be the same on every run and every Python version. The gate runs it here too.
+The record, `tests/public_api.txt`, holds every check, fixture and parameter name, and those of
+`scripts/`, which the gate reads as well. After a change on purpose, write it again:
+
+```bash
+RHIZA_UPDATE_API=1 RHIZA_DOCTEST_FOLDERS="src scripts" uv run pytest --pyargs pytest_rhiza.checks.test_public_api
+```
 
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
 its `KNOWN`, the README's table and `SETTINGS` in `test_public_interface.py`. This repository's own
