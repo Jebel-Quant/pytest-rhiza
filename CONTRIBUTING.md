@@ -41,7 +41,7 @@ releases and pinning `~=` — was not taken.
 What *did* need deciding was where the number is written, and the answer is nowhere in
 the README. Nothing there bumps it and, until #17, nothing read it either, so the
 documented pin sat at `0.1.0` for three releases. The example uses a placeholder, and
-`tests/repo/test_packaging.py` is what keeps a literal from creeping back.
+`tests/test_repository.py` is what keeps a literal from creeping back.
 
 **Removing the old folder: not required, because a leftover is inert.** The concern was
 that a consumer keeps `.rhiza/tests/` on disk (a sync ceasing to deliver a file does not

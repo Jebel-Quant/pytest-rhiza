@@ -59,11 +59,11 @@ defect are still worth looking for.
 | Coverage | the 100% floor in `scripts/gates.py` |
 | Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
 | Complexity | `C901` in `ruff.toml` |
-| Architecture, messages, encodings, dependencies | `tests/repo/test_architecture.py` |
-| Public interface, documented settings | `tests/repo/test_public_interface.py` |
-| CI wiring, pinned actions, systems and versions tested | `tests/repo/test_workflows.py` |
-| Checks that fail a correct project | `tests/checks/test_valid_projects.py` |
-| Skips that read as passes | `tests/repo/test_architecture.py` |
+| Architecture, messages, encodings, dependencies | `tests/test_repository.py` |
+| Public interface, documented settings | `tests/test_repository.py` |
+| CI wiring, pinned actions, systems and versions tested | `tests/test_repository.py` |
+| Checks that fail a correct project | `tests/test_package.py` |
+| Skips that read as passes | `tests/test_repository.py` |
 
 ## Emphasis
 

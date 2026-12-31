@@ -93,7 +93,7 @@ tag = false
 # One [[files]] entry per *additional* place the version is written — never for
 # [project].version itself, which is read natively. `pytest_rhiza.__version__` is the
 # only other place, and it sat three releases stale because this entry was described in
-# a comment but never written (#12). tests/repo/test_packaging.py asserts both halves: that the
+# a comment but never written (#12). tests/test_repository.py asserts both halves: that the
 # two numbers agree, and that this entry still exists to keep them agreeing.
 [[tool.bumpversion.files]]
 filename = "src/pytest_rhiza/__init__.py"
@@ -109,11 +109,11 @@ replace = 'name = "pytest-rhiza"\nversion = "{new_version}"'
 # Source modules in src/pytest_rhiza/checks/ are deliberately named test_*.py because
 # they are pytest check modules collected out of site-packages via `--pyargs`. Mirroring
 # them with tests/pytest_rhiza/checks/test_test_*.py would produce nonsensical file names
-# and break the published interface. Tests are instead organised by behaviour in the
-# top-level tests/ directory, with one folder per kind of subject.
+# and break the published interface. Instead tests/ has one file for each check,
+# test_check_*.py, and three more for the rest.
 [tool.check_test_layout]
 enforce = false
-reason = "Source modules are deliberately named test_*.py — they are pytest check modules collected via --pyargs from site-packages. Mirroring them would require test_test_*.py filenames and break the published interface. Tests are organised by behaviour in the folders of tests/ instead."
+reason = "Source modules are deliberately named test_*.py — they are pytest check modules collected via --pyargs from site-packages. Mirroring them would require test_test_*.py filenames and break the published interface. Instead tests/ has one test_check_*.py for each check, and three files for the rest."
 
 # This package's own order, lowest layer first. `scripts` is another package, and not listed.
 [tool.pytest-rhiza]
@@ -125,10 +125,10 @@ import-layers = [
 ]
 # Each needs a program that not every machine has: a working `bash -n`, `ssh-keygen` or git.
 tests-may-skip = [
-    "tests/checks/test_check_readme.py::TestShell::test_the_bash_beside_git_is_used_when_only_git_is_on_the_path",
-    "tests/checks/test_check_readme.py::TestShell::test_a_syntax_error_beside_a_printed_marker_is_reported",
-    "tests/package/test_release_state.py::TestSignedCommits::test_a_stall_is_found_whether_or_not_signatures_are_shown",
-    "tests/repo/test_packaging.py::_committed",
+    "tests/test_check_readme.py::TestShell::test_the_bash_beside_git_is_used_when_only_git_is_on_the_path",
+    "tests/test_check_readme.py::TestShell::test_a_syntax_error_beside_a_printed_marker_is_reported",
+    "tests/test_check_release_tags.py::TestSignedCommits::test_a_stall_is_found_whether_or_not_signatures_are_shown",
+    "tests/test_repository.py::_committed",
 ]
 
 # Without this the coverage number for this package is meaningless. The checks are
@@ -145,7 +145,7 @@ patch = ["subprocess"]
 # previously built wheel. The `wheel` gate then ran the checks from a *stale* build while
 # reporting on the checkout: on #147 it imported a pytest-rhiza without the function that
 # PR added. `--refresh-package` does not help, because it revalidates against these same
-# keys. Every file the wheel ships has to be covered, which `tests/repo/test_packaging.py`
+# keys. Every file the wheel ships has to be covered, which `tests/test_repository.py`
 # pins. The cost is that an editable `uv run` also rebuilds after a source edit, which
 # takes about a second with hatchling.
 [tool.uv]
