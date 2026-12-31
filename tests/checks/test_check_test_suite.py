@@ -137,13 +137,17 @@ def test_an_exception_covers_all_it_holds(subject: Callable[..., Subject]) -> No
     assert "2 passed" in result.stdout, result.stdout
 
 
-def test_an_exception_nothing_needs_has_to_go(subject: Callable[..., Subject]) -> None:
-    """Otherwise it would cover the next test of that name."""
+def test_an_exception_covers_no_other_test(subject: Callable[..., Subject]) -> None:
+    """And one that nothing needs has to go, or it would cover the next test of that name."""
     settings = '[tool.pytest-rhiza]\ntests-without-assertion = ["tests/test_a.py::test_b"]\n'
-    result = subject({**_suite("def test_a():\n    assert 1\n"), "pyproject.toml": settings}).run("test_test_suite")
+    idle, sound = ("def test_a():\n    f()\n", "def test_a():\n    assert 1\n")
 
-    assert "remove from tests-without-assertion" in result.stdout, result.stdout
-    assert "tests/test_a.py::test_b." in result.stdout, result.stdout
+    reported = subject({**_suite(idle), "pyproject.toml": settings}).run("test_test_suite")
+    unused = subject({**_suite(sound), "pyproject.toml": settings}).run("test_test_suite")
+
+    assert "add an assertion: tests/test_a.py::test_a (line 1)" in reported.stdout, reported.stdout
+    assert "remove from tests-without-assertion" in unused.stdout, unused.stdout
+    assert "tests/test_a.py::test_b." in unused.stdout, unused.stdout
 
 
 def test_template_files_are_left_out(subject: Callable[..., Subject]) -> None:
