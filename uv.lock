@@ -207,7 +207,7 @@ wheels = [
 
 [[package]]
 name = "pytest-rhiza"
-version = "0.12.0"
+version = "0.12.1"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
