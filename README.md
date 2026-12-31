@@ -82,6 +82,11 @@ that reads the table, so a typo cannot switch a rule off.
 | setting | default | what it does |
 | --- | --- | --- |
 | `import-layers` | nothing | [the order of the modules](#imports-lead-one-way), lowest layer first |
+| `max-function-lines` | 70 | [lines in a function](#code-stays-small-enough-to-read) |
+| `max-class-methods` | 35 | [methods in a class](#code-stays-small-enough-to-read) |
+| `max-module-statements` | 350 | [statements in a module](#code-stays-small-enough-to-read) |
+| `tests-without-assertion` | nothing | [tests that may check nothing](#tests-that-test-something) |
+| `tests-may-skip` | nothing | [tests that may be switched off](#tests-that-test-something) |
 
 ## How it is put together
 
@@ -98,7 +103,7 @@ in the session without a `conftest.py`:
 
 **The checks** are tests, which an entry point cannot contribute, so they are named
 explicitly with `--pyargs`. One module per file the template used to sync, names unchanged,
-and three newer ones that a project opts into:
+and five newer ones that a project opts into:
 
 | module | layer | what it checks |
 | --- | --- | --- |
@@ -112,6 +117,8 @@ and three newer ones that a project opts into:
 | `test_workflows` | opt-in | [GitHub workflows and actions](#workflow-mistakes-that-leave-a-run-green) are pinned, limited in time and safe |
 | `test_docs` | opt-in | [documentation pages](#pages-a-reader-can-find) are in the menu, and links find their heading |
 | `test_imports` | opt-in | no module [imports a private name](#private-names-stay-in-their-module) of another, and [imports lead one way](#imports-lead-one-way) |
+| `test_test_suite` | opt-in | every test [checks something](#tests-that-test-something), and none is switched off |
+| `test_code_size` | opt-in | functions, classes and modules [stay small](#code-stays-small-enough-to-read) |
 
 The layer is the rhiza template bundle that selects the module; no bundle selects the opt-in
 ones, so name them yourself. `test_workflows` and `test_docs` work for any language. The three manifest checks
@@ -130,6 +137,7 @@ red:
 >>> for module in sorted(m.name for m in pkgutil.iter_modules(checks.__path__)):
 ...     print(module)
 test_cargo_toml
+test_code_size
 test_docs
 test_docstrings
 test_go_module
@@ -138,6 +146,7 @@ test_pyproject
 test_readme
 test_readme_validation
 test_release_tags
+test_test_suite
 test_workflows
 ```
 
@@ -251,6 +260,33 @@ import each other either. A name stands for a module or for a subpackage with ev
 needs the package in front only where two packages have a part of that name. Every module of the
 package has to be listed, so a new one gets its place when it is added. Without `import-layers` this
 rule is skipped, also in strict mode.
+
+### Tests that test something
+
+`test_test_suite` reads the files in `tests`, without running them, and reports:
+
+- **A test that checks nothing.** Coverage counts the lines it runs, but a wrong result goes
+  unnoticed as long as nothing crashes. These count as a check: `assert`, `pytest.raises` and
+  `pytest.warns`, the `assert_...` functions of a library, `warnings.simplefilter("error")`, and
+  `check=True` for a child process. So does a helper or a fixture that checks something.
+- **A test that is switched off,** with `skip`, `skipif`, `importorskip` or `xfail`. It looks green
+  and does not run.
+
+A test that only shows that nothing is raised, or one that needs a certain system, is listed as an
+exception, by its name, its file or its folder. An entry that nothing needs any more fails too:
+
+```toml
+[tool.pytest-rhiza]
+tests-without-assertion = ["tests/test_solver.py::test_accepts_a_singular_matrix"]
+tests-may-skip = ["tests/windows"]
+```
+
+### Code stays small enough to read
+
+`test_code_size` limits the lines of a function, the methods of a class and the statements of a
+module, in the source folders. Docstrings do not count, and neither do comments in a module. The
+defaults are generous. Set a lower limit to keep what the project has, or a higher one where it can
+be defended.
 
 ### Which repository is "root"
 
@@ -460,7 +496,7 @@ uv run --group test pytest -ra --cov=src --cov=scripts --cov-report=term-missing
 uv sync --all-extras --all-groups --resolution lowest-direct
 uv run --all-extras --all-groups --resolution lowest-direct pytest -ra
 # rhiza-test
-uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_imports --rhiza-strict
+uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_imports pytest_rhiza.checks.test_test_suite pytest_rhiza.checks.test_code_size --rhiza-strict
 # wheel
 uv run --isolated --no-project --refresh-package pytest-rhiza --with . pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict
 ```

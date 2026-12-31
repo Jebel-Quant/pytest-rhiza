@@ -118,10 +118,23 @@ reason = "Source modules are deliberately named test_*.py — they are pytest ch
 # This package's own order, lowest layer first. `scripts` is another package, and not listed.
 [tool.pytest-rhiza]
 import-layers = [
-    ["_imports", "_notices", "_process", "_skips", "_toml", "_versions", "_workflows"],
+    ["_code_size", "_imports", "_notices", "_process", "_skips", "_test_suite", "_toml", "_versions", "_workflows"],
     ["_bumpversion", "_discovery", "_fences", "_import_graph", "_release_state", "_settings", "_source_folder", "_template"],
-    ["_docs", "_layers"],
+    ["_docs", "_layers", "_sources"],
     ["checks", "plugin"],
+]
+# Each needs a program that not every machine has: a working `bash -n`, `ssh-keygen` or git.
+tests-may-skip = [
+    "tests/checks/test_check_readme.py::TestBashFenceExclusions::test_skipped_trees_and_comment_only_fences_are_all_excluded",
+    "tests/checks/test_check_readme.py::TestBashFenceExclusions::test_the_bash_beside_git_is_used_when_only_git_is_on_the_path",
+    "tests/checks/test_check_readme.py::TestShellFenceLabels::test_a_syntax_error_is_reported_under_every_label",
+    "tests/checks/test_check_readme.py::TestFenceSpellings::test_a_shell_syntax_error_is_reported",
+    "tests/checks/test_check_readme.py::TestFencesInContext::test_a_broken_fence_in_a_list_is_reported",
+    "tests/checks/test_check_readme.py::TestTildeFences::test_a_shell_syntax_error_is_reported",
+    "tests/checks/test_check_readme.py::TestBoxDrawingInCommands::test_a_syntax_error_beside_a_printed_marker_is_reported",
+    "tests/checks/test_checks.py::test_a_broken_bash_fence_fails_the_check",
+    "tests/package/test_release_state.py::TestSignedCommits::test_a_stall_is_found_whether_or_not_signatures_are_shown",
+    "tests/repo/test_version.py::test_the_committed_uv_lock_matches_the_committed_pyproject",
 ]
 
 # Without this the coverage number for this package is meaningless. The checks are

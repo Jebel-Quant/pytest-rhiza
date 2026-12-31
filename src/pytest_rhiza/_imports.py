@@ -73,20 +73,3 @@ def private_imports(tree: ast.Module, file: Path, roots: list[Path]) -> Iterator
         for alias in node.names:
             if found and _is_private(alias.name) and not any(_is_module(path / alias.name) for path in found):
                 yield alias.lineno, f"{alias.name} from {'.' * node.level}{node.module or ''}"
-
-
-def python_files(folders: list[Path]) -> list[Path]:
-    """Return the Python files in some folders, without those below a hidden one.
-
-    Args:
-        folders: The folders to search.
-
-    Returns:
-        The files, each folder's in order.
-    """
-    return [
-        path
-        for folder in folders
-        for path in sorted(folder.rglob("*.py"))
-        if not any(part.startswith(".") for part in path.relative_to(folder).parts)
-    ]

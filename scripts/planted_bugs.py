@@ -45,6 +45,7 @@ COPIED = ("src", "tests", "scripts", "pyproject.toml", "pytest.ini", "README.md"
 #: a module is missing here, so a new one cannot go unmeasured.
 TESTS: dict[str, tuple[str, ...]] = {
     "_bumpversion.py": ("package/test_bumpversion.py", "checks/test_check_cargo_toml.py"),
+    "_code_size.py": ("checks/test_check_code_size.py",),
     "_discovery.py": ("package/test_discovery.py", "checks/test_check_docstrings.py"),
     "_docs.py": ("checks/test_check_docs.py",),
     "_fences.py": ("package/test_fences.py", "checks/test_check_readme.py"),
@@ -56,11 +57,14 @@ TESTS: dict[str, tuple[str, ...]] = {
     "_settings.py": ("package/test_settings.py",),
     "_skips.py": ("checks/test_strict.py",),
     "_source_folder.py": ("checks/test_check_docstrings.py",),
+    "_sources.py": ("checks/test_check_imports.py", "checks/test_check_test_suite.py"),
     "_template.py": ("checks/test_check_workflows.py", "checks/test_check_docs.py"),
+    "_test_suite.py": ("checks/test_check_test_suite.py",),
     "_versions.py": ("package/test_versions.py", "checks/test_check_pyproject.py", "checks/test_check_cargo_toml.py"),
     "_workflows.py": ("checks/test_check_workflows.py",),
     "plugin.py": ("package/test_plugin.py", "checks/test_strict.py"),
     "checks/test_cargo_toml.py": ("checks/test_check_cargo_toml.py",),
+    "checks/test_code_size.py": ("checks/test_check_code_size.py",),
     "checks/test_docs.py": ("checks/test_check_docs.py",),
     "checks/test_docstrings.py": ("checks/test_check_docstrings.py",),
     "checks/test_go_module.py": ("checks/test_check_go_module.py",),
@@ -69,6 +73,7 @@ TESTS: dict[str, tuple[str, ...]] = {
     "checks/test_readme.py": ("checks/test_check_readme.py",),
     "checks/test_readme_validation.py": ("checks/test_check_readme.py",),
     "checks/test_release_tags.py": ("checks/test_check_release_tags.py",),
+    "checks/test_test_suite.py": ("checks/test_check_test_suite.py",),
     "checks/test_workflows.py": ("checks/test_check_workflows.py",),
 }
 

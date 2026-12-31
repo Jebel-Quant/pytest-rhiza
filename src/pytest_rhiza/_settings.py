@@ -22,10 +22,11 @@ TABLE = "tool.pytest-rhiza"
 
 
 class Setting(NamedTuple):
-    """What a setting may hold."""
+    """What a setting may hold, and what counts without it."""
 
     accepts: Callable[[object], bool]
     expected: str
+    default: object
 
 
 def _is_layers(value: object) -> bool:
@@ -42,8 +43,36 @@ def _is_layers(value: object) -> bool:
     )
 
 
+def _is_names(value: object) -> bool:
+    """Return whether a value is a list of names.
+
+    Examples:
+        >>> _is_names(["tests/a.py"]), _is_names([]), _is_names("tests/a.py"), _is_names([1])
+        (True, True, False, False)
+    """
+    return isinstance(value, list) and all(isinstance(name, str) for name in value)
+
+
+def _is_limit(value: object) -> bool:
+    """Return whether a value is a whole number above zero. TOML's ``true`` is none.
+
+    Examples:
+        >>> _is_limit(70), _is_limit(0), _is_limit(True), _is_limit("70")
+        (True, False, False, False)
+    """
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+_LIMIT = "a whole number above zero"
+_NAMES = "a list of tests, files or folders, such as 'tests/test_a.py::test_b'"
+
 KNOWN = {
-    "import-layers": Setting(_is_layers, "a list of layers, lowest first, each a list of module names"),
+    "import-layers": Setting(_is_layers, "a list of layers, lowest first, each a list of module names", []),
+    "max-class-methods": Setting(_is_limit, _LIMIT, 35),
+    "max-function-lines": Setting(_is_limit, _LIMIT, 70),
+    "max-module-statements": Setting(_is_limit, _LIMIT, 350),
+    "tests-may-skip": Setting(_is_names, _NAMES, []),
+    "tests-without-assertion": Setting(_is_names, _NAMES, []),
 }
 """Every setting, by its name in the table."""
 
@@ -68,7 +97,7 @@ def read_settings(root: Path) -> TomlTable:
         root: Repository root.
 
     Returns:
-        The settings the project wrote, by name.
+        Every setting by name, with its default where the project wrote none.
     """
     table = _table(root)
     if not isinstance(table, dict):
@@ -80,4 +109,4 @@ def read_settings(root: Path) -> TomlTable:
     ]
     if wrong:
         pytest.fail(f"[{TABLE}] in pyproject.toml: {'; '.join(wrong)}. Known: {', '.join(KNOWN)}", pytrace=False)
-    return table
+    return {name: setting.default for name, setting in KNOWN.items()} | table
