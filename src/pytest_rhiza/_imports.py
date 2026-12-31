@@ -27,13 +27,13 @@ def _is_module(path: Path) -> bool:
     return path.is_dir() or path.with_name(f"{path.name}.py").is_file()
 
 
-def _origins(node: ast.ImportFrom, file: Path, roots: list[Path]) -> list[Path]:
+def origins(node: ast.ImportFrom, file: Path, roots: list[Path]) -> list[Path]:
     """Return where the project keeps the module an import reads from.
 
     Args:
         node: The ``from ... import ...`` statement.
         file: The file it is in.
-        roots: The folders absolute imports start from.
+        roots: The folders absolute imports start from, in order.
 
     Returns:
         Its paths without the suffix; none if it is not the project's own.
@@ -41,7 +41,7 @@ def _origins(node: ast.ImportFrom, file: Path, roots: list[Path]) -> list[Path]:
     parts = node.module.split(".") if node.module else []
     if node.level:
         return [file.parents[node.level - 1].joinpath(*parts)]
-    starts = (root.joinpath(*parts) for root in [*roots, file.parent])
+    starts = (root.joinpath(*parts) for root in roots)
     return [path for path in starts if _is_module(path)]
 
 
@@ -61,7 +61,7 @@ def private_imports(tree: ast.Module, file: Path, roots: list[Path]) -> Iterator
     Args:
         tree: The parsed file.
         file: Its path.
-        roots: The folders absolute imports start from.
+        roots: The folders absolute imports start from, besides the file's own.
 
     Yields:
         The line, and the name with the module it comes from.
@@ -69,9 +69,9 @@ def private_imports(tree: ast.Module, file: Path, roots: list[Path]) -> Iterator
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom):
             continue
-        origins = _origins(node, file, roots)
+        found = origins(node, file, [*roots, file.parent])
         for alias in node.names:
-            if origins and _is_private(alias.name) and not any(_is_module(path / alias.name) for path in origins):
+            if found and _is_private(alias.name) and not any(_is_module(path / alias.name) for path in found):
                 yield alias.lineno, f"{alias.name} from {'.' * node.level}{node.module or ''}"
 
 

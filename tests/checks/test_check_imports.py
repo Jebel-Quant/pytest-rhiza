@@ -24,7 +24,8 @@ def test_private_modules_and_public_names_pass(subject: Callable[..., Subject]) 
     result = subject(SOUND).run("test_imports", args=("--rhiza-strict",))
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "1 passed" in result.stdout, result.stdout
+    assert "2 passed, 1 skipped" in result.stdout, result.stdout
+    assert "no import-layers in [tool.pytest-rhiza]" in result.stdout, result.stdout
 
 
 @pytest.mark.parametrize(
@@ -110,4 +111,142 @@ def test_a_project_without_python_skips(subject: Callable[..., Subject]) -> None
     """There is nothing to judge, also in strict mode."""
     result = subject({"README.md": "# Demo\n"}).run("test_imports", args=("--rhiza-strict",))
 
-    assert "1 skipped" in result.stdout, result.stdout
+    assert "3 skipped" in result.stdout, result.stdout
+
+
+def _package(**modules: str) -> dict[str, str]:
+    """Return a package ``demo`` with these modules; ``sub__a`` is ``demo/sub/a.py``."""
+    files = {f"src/demo/{name.replace('__', '/')}.py": text for name, text in modules.items()}
+    packages = {f"{file.rpartition('/')[0]}/__init__.py": "" for file in files}
+    return {**packages, "src/demo/__init__.py": "", **files}
+
+
+@pytest.mark.parametrize(
+    ("files", "circle"),
+    [
+        (_package(a="from demo import b\n", b="from demo import a\n"), "demo.a -> demo.b -> demo.a"),
+        (_package(a="import demo.b\n", b="import demo.a as x\n"), "demo.a -> demo.b -> demo.a"),
+        (_package(a="from . import b\n", b="from .a import f\n"), "demo.a -> demo.b -> demo.a"),
+        (_package(a="def f():\n    from demo import b\n", b="import demo.a\n"), "demo.a -> demo.b -> demo.a"),
+        (
+            _package(a="from .c import x\n", b="from .a import x\n", c="from .b import x\n"),
+            "demo.a -> demo.c -> demo.b -> demo.a",
+        ),
+        (_package(sub__a="from .. import b\n", b="from .sub import a\n"), "demo.b -> demo.sub.a -> demo.b"),
+        (
+            {**_package(a="from demo import version\n"), "src/demo/__init__.py": "from .a import x\nversion = 1\n"},
+            "demo -> demo.a -> demo",
+        ),
+        (
+            _package(
+                a="from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    pass\nelse:\n    import demo.b\n",
+                b="import demo.a\n",
+            ),
+            "demo.a -> demo.b -> demo.a",
+        ),
+        (
+            _package(a="if not FAST:\n    pass\nelse:\n    import demo.b\n", b="import demo.a\n"),
+            "demo.a -> demo.b -> demo.a",
+        ),
+    ],
+)
+def test_a_cycle_is_printed_whole(subject: Callable[..., Subject], files: dict[str, str], circle: str) -> None:
+    """However the imports are spelled, and wherever they stand."""
+    result = subject(files).run("test_imports")
+
+    assert f"1 import cycle(s): {circle}. Move" in result.stdout, result.stdout
+
+
+def test_every_cycle_is_listed(subject: Callable[..., Subject]) -> None:
+    """Two that share no module, in one run."""
+    files = _package(a="import demo.b\n", b="import demo.a\n", c="import demo.d\n", d="import demo.c\n")
+    result = subject(files).run("test_imports")
+
+    assert "2 import cycle(s): demo.a -> demo.b -> demo.a; demo.c -> demo.d -> demo.c." in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        _package(a="import typing\nif typing.TYPE_CHECKING:\n    import demo.b\n", b="import demo.a\n"),
+        _package(
+            a="from t import TYPE_CHECKING\nif not TYPE_CHECKING:\n    pass\nelse:\n    import demo.b\n",
+            b="import demo.a\n",
+        ),
+        _package(a="import demo.b\nimport demo.c\n", b="import demo.c\n", c=""),
+        _package(logging="from .a import x\n", a="import logging\n"),
+        {**_package(a="from demo import *\n"), "src/demo/__init__.py": "from . import __doc__\n"},
+        {**_package(a="from tests import b\n"), "tests/b.py": "import demo.a\n"},
+    ],
+    ids=["annotations", "annotations-in-else", "diamond", "standard-library", "itself", "tests"],
+)
+def test_what_is_no_cycle_passes(subject: Callable[..., Subject], files: dict[str, str]) -> None:
+    """Annotations, two ways to one module, and names that only look like the project's."""
+    result = subject(files).run("test_imports")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_source_folder_that_is_a_package_is_read_from_its_parent(subject: Callable[..., Subject]) -> None:
+    """``demo`` itself as the source folder, with the package name in its imports."""
+    files = {"demo/__init__.py": "", "demo/a.py": "from demo import b\n", "demo/b.py": "from . import a\n"}
+    result = subject(files).run("test_imports", env={"RHIZA_DOCTEST_FOLDERS": "demo"})
+
+    assert "demo.a -> demo.b -> demo.a" in result.stdout, result.stdout
+
+
+def _layered(layers: str, **modules: str) -> dict[str, str]:
+    """Return a package ``demo`` with these layers and modules."""
+    return {**_package(**modules), "pyproject.toml": f"[tool.pytest-rhiza]\nimport-layers = {layers}\n"}
+
+
+@pytest.mark.parametrize(
+    "layers",
+    ['[["low"], ["high", "sub"]]', '[["demo.low"], ["demo.high"], ["demo.sub"]]'],
+)
+def test_imports_of_lower_layers_pass(subject: Callable[..., Subject], layers: str) -> None:
+    """With or without the package in front; within one part everything may be imported."""
+    files = _layered(
+        layers, low="", high="from demo import low\n", sub__a="from . import b\nfrom .. import low\n", sub__b=""
+    )
+    result = subject(files).run("test_imports")
+
+    assert "3 passed" in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("layers", "said"),
+    [
+        ('[["low"], ["high"]]', "src/demo/low.py:2: demo.low (layer 1) imports demo.high (layer 2)"),
+        ('[["low", "high"]]', "src/demo/low.py:2: demo.low (layer 1) imports demo.high (layer 1)"),
+        ('[["high"]]', "does not match the project: 'demo.low' is not listed."),
+        ('[["high"], ["low"], ["gone"]]', "'gone' is listed but does not exist."),
+        ('[["high"], ["low", "high"]]', "'high' is listed more than once, or inside another part."),
+    ],
+)
+def test_a_wrong_layer_is_reported(subject: Callable[..., Subject], layers: str, said: str) -> None:
+    """An import that leads up or sideways, and a list that does not fit the project."""
+    result = subject(_layered(layers, low="\nimport demo.high\n".replace("\n", "'x'\n", 1), high="")).run(
+        "test_imports"
+    )
+
+    assert "1 failed" in result.stdout, result.stdout
+    assert said in result.stdout, result.stdout
+
+
+def test_other_packages_are_left_out_of_the_layers(subject: Callable[..., Subject]) -> None:
+    """The list is about one package, unless it names parts of both."""
+    other = {"src/other/__init__.py": "", "src/other/low.py": "", "src/other/new.py": ""}
+    full = subject({**_layered('[["demo.low"]]', low=""), **other}).run("test_imports")
+    short = subject({**_layered('[["low"]]', low=""), **other}).run("test_imports")
+
+    assert full.returncode == 0, full.stdout + full.stderr
+    assert "'low' is in more than one package: write the package in front" in short.stdout, short.stdout
+
+
+def test_a_misspelt_setting_does_not_switch_the_layers_off(subject: Callable[..., Subject]) -> None:
+    """It fails instead of skipping."""
+    files = {**SOUND, "pyproject.toml": "[tool.pytest-rhiza]\nimport_layers = []\n"}
+    result = subject(files).run("test_imports")
+
+    assert "'import_layers' is not a setting" in result.stdout, result.stdout

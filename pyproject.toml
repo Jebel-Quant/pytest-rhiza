@@ -115,6 +115,15 @@ replace = 'name = "pytest-rhiza"\nversion = "{new_version}"'
 enforce = false
 reason = "Source modules are deliberately named test_*.py — they are pytest check modules collected via --pyargs from site-packages. Mirroring them would require test_test_*.py filenames and break the published interface. Tests are organised by behaviour in the folders of tests/ instead."
 
+# This package's own order, lowest layer first. `scripts` is another package, and not listed.
+[tool.pytest-rhiza]
+import-layers = [
+    ["_imports", "_notices", "_process", "_skips", "_toml", "_versions", "_workflows"],
+    ["_bumpversion", "_discovery", "_fences", "_import_graph", "_release_state", "_settings", "_source_folder", "_template"],
+    ["_docs", "_layers"],
+    ["checks", "plugin"],
+]
+
 # Without this the coverage number for this package is meaningless. The checks are
 # *tests*: they are exercised by naming them on an inner `pytest --pyargs` command line
 # in a subprocess, never by importing them, so a coverage run that only watches the

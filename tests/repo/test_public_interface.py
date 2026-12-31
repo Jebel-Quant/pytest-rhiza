@@ -14,11 +14,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+from pytest_rhiza._settings import KNOWN
+
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "pytest_rhiza"
 
 FIXTURES = {"root", "logger", "latest_tag"}
 OPTIONS = {"--rhiza-root", "--rhiza-strict"}
+SETTINGS = {"import-layers"}
 CHECKS: dict[str, tuple[str, ...]] = {
     "test_cargo_toml": (
         "TestCargoToml::test_cargo_toml_exists",
@@ -54,7 +57,11 @@ CHECKS: dict[str, tuple[str, ...]] = {
         "TestGitTagVersion::test_the_version_constant_is_not_behind_the_latest_tag",
         "TestGitTagVersion::test_the_bump_that_produced_this_version_was_tagged",
     ),
-    "test_imports": ("test_no_private_name_is_imported_from_another_module",),
+    "test_imports": (
+        "test_no_private_name_is_imported_from_another_module",
+        "test_no_import_cycles",
+        "test_imports_point_to_lower_layers",
+    ),
     "test_pyproject": (
         "TestPyprojectToml::test_pyproject_toml_exists",
         "TestPyprojectToml::test_pyproject_toml_is_valid_toml",
@@ -157,3 +164,12 @@ def test_the_options_keep_their_names() -> None:
 def test_every_setting_is_documented_and_every_documented_one_exists() -> None:
     """One missing from the table is never found, and one only in the table does nothing (#142)."""
     assert _documented_settings() == _source_constants() | OPTIONS
+
+
+def test_the_table_keeps_its_settings_and_documents_them() -> None:
+    """``[tool.pytest-rhiza]``: a renamed setting fails every project that uses it."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme.split("\n### In `pyproject.toml`\n", 1)[1].split("\n## ", 1)[0]
+
+    assert set(KNOWN) == SETTINGS
+    assert set(re.findall(r"^\| `([a-z-]+)`", section, re.MULTILINE)) == SETTINGS

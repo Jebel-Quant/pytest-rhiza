@@ -126,9 +126,15 @@ CLASSIFIED: tuple[Site, ...] = (
     # Imports.
     Site(
         "checks/test_imports.py",
-        "test_no_private_name_is_imported_from_another_module",
+        "trees",
         NOT_APPLICABLE,
         "not a Python project",
+    ),
+    Site(
+        "checks/test_imports.py",
+        "test_imports_point_to_lower_layers",
+        NOT_APPLICABLE,
+        "layers are optional: the project lists none",
     ),
     # pyproject.toml.
     Site("checks/test_pyproject.py", "pyproject", NOT_APPLICABLE, "not a Python repo"),
