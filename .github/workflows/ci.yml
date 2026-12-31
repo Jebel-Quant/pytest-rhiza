@@ -111,7 +111,10 @@ jobs:
       # the tests build), and it is `git` on PATH that is used — `shutil.which` resolves
       # it, so the Windows runner's git works the same as the others.
       #
-      # The 90 is the threshold, and this line is now its only home. Measuring it at all
+      # `-n auto` runs one test process per core. Most tests start a pytest of their own, and
+      # one after another they took ten minutes on Windows.
+      #
+      # The 100 is the threshold, and this line is its home. Measuring it at all
       # depends on `[tool.coverage.run] patch = ["subprocess"]` in pyproject.toml: the
       # checks are exercised by inner `pytest --pyargs` runs in subprocesses, which a
       # parent-only coverage run does not see.
@@ -123,7 +126,7 @@ jobs:
       - name: Run tests
         run: >-
           uv run --group test --python ${{ matrix.python-version }}
-          pytest -ra --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=100
+          pytest -ra -n auto --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=100
 
   typecheck:
     name: Type checking (ty + mypy --strict)
@@ -280,7 +283,7 @@ jobs:
         run: uv sync --all-extras --all-groups --resolution lowest-direct
 
       - name: Run tests against the floors
-        run: uv run --all-extras --all-groups --resolution lowest-direct pytest -ra
+        run: uv run --all-extras --all-groups --resolution lowest-direct pytest -ra -n auto
 
   license:
     name: License compliance

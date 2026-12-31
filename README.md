@@ -517,10 +517,10 @@ uv run --with pip-audit pip-audit
 # license
 uv run --with pip-licenses pip-licenses --allow-only "MIT;MIT License;BSD-2-Clause;BSD-3-Clause;Apache-2.0;Apache-2.0 OR BSD-2-Clause;DFSG approved"
 # test
-uv run --group test pytest -ra --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=100
+uv run --group test pytest -ra -n auto --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=100
 # lowest-deps
 uv sync --all-extras --all-groups --resolution lowest-direct
-uv run --all-extras --all-groups --resolution lowest-direct pytest -ra
+uv run --all-extras --all-groups --resolution lowest-direct pytest -ra -n auto
 # rhiza-test
 uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_imports pytest_rhiza.checks.test_test_suite pytest_rhiza.checks.test_code_size --rhiza-strict
 # wheel
