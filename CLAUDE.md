@@ -145,7 +145,8 @@ project. A new check goes into its `EVERYTHING`, unless it runs code, and into `
 it is right about projects that never heard of rhiza. `_report` prints its result, and writes its
 colours by hand, because a library for them would be a fourth dependency. A check that lists places
 passes them as `_findings.Places`, which is the message pytest prints and keeps them apart for the
-report.
+report. `_issues` offers to file the findings, through `gh` or by link. Issues are public and the
+project is often a stranger's, so nothing may be selected by default, or filed without a terminal.
 
 `_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
 consumer's `filterwarnings = error` the latter is raised and fails the check.

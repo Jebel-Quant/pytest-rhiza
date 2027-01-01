@@ -37,6 +37,24 @@ packages; `RHIZA_DOCTEST_FOLDERS` names others. A URL is cloned into a temporary
 deleted afterwards. A clone of your own needs all tags, or the version is not checked.
 The exit status is 0 without findings, 1 with findings, and 2 if the checks could not run.
 
+If the project is on GitHub, the command then offers to file the findings as issues, one for each
+failed check:
+
+```text
+File issues in owner/project?
+
+  [x] 1  no import cycles
+  [ ] 2  every job has a time limit
+
+number = select, a = all, p = preview, Enter = file 1 issue(s), q = quit
+>
+```
+
+Nothing is selected at first, so Enter alone files nothing. A finding whose issue is still open is
+not offered again. [`gh`](https://cli.github.com) files the issues under your login; without it, you
+get a link for each that opens GitHub's form, filled in. For a folder, the issues go to the
+repository of its `origin`. It asks only at a terminal, so never in CI, in a pipe or with `--json`.
+
 ## Install
 
 ```bash

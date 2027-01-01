@@ -7,6 +7,8 @@ its pytest settings are not read. Given a URL, it does the same to a clone it de
 
 By default it reports what is a mistake in any project. Most projects also break rules that are
 only rhiza's conventions, such as a ``test`` dependency group; ``--all`` adds those.
+
+At a terminal it then offers to file the findings as issues, if the project is on GitHub.
 """
 
 from __future__ import annotations
@@ -27,9 +29,10 @@ from pathlib import Path
 import pytest
 
 from pytest_rhiza._findings import Places
+from pytest_rhiza._issues import offer
 from pytest_rhiza._notices import RhizaWarning
-from pytest_rhiza._process import GIT, GIT_LOCATION_ENV, run
-from pytest_rhiza._report import WIDEST, Outcome, Report, Result, Style, as_json, as_text, has_colour, printable
+from pytest_rhiza._process import GIT, GIT_LOCATION_ENV, git, run
+from pytest_rhiza._report import WIDEST, Outcome, Report, Result, Style, as_json, as_text, has_colour, printable, say
 from pytest_rhiza._skips import PREFIX, STRICT_ENV, is_unmeasured
 from pytest_rhiza._source_folder import DOCTEST_FOLDERS_ENV
 
@@ -269,7 +272,8 @@ def _build_parser() -> argparse.ArgumentParser:
     """Return the command line's parser."""
     parser = argparse.ArgumentParser(
         prog="pytest-rhiza",
-        description="Report mistakes in a Python project, without running its code or changing it.",
+        description="Report mistakes in a Python project, without running its code or changing it. "
+        "At a terminal, it then asks which findings to file as GitHub issues.",
         epilog="Exit status: 0 without findings, 1 with findings, 2 if the checks could not run.",
     )
     parser.add_argument(
@@ -278,6 +282,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--all", action="store_true", help="also report size limits and rhiza's conventions")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     return parser
+
+
+def _address(root: Path, project: str) -> str:
+    """Return the URL of a project: the one it was given by, or else that of its ``origin``, if any."""
+    if _URL.match(project):
+        return project
+    with contextlib.suppress(OSError, pytest.fail.Exception):
+        return git(root, "remote", "get-url", "origin").stdout.strip()
+    return ""
 
 
 def _report(root: Path, name: str, options: argparse.Namespace) -> int:
@@ -299,14 +312,15 @@ def _report(root: Path, name: str, options: argparse.Namespace) -> int:
         sys.stderr.write(f"the checks could not run:\n{printed}")
         return 2
     report = Report(name, root, folders.split(), list(collector.results.values()), collector.warned)
+    found = bool(report.of(Outcome.FOUND))
     if options.json:
-        text = as_json(report)
+        say(as_json(report))
     else:
-        width = min(shutil.get_terminal_size().columns, WIDEST)
-        text = as_text(report, Style(has_colour(os.environ, sys.stdout.isatty()), sys.stdout.encoding), width)
-    # Bytes, because a Windows console may not have every character of a README.
-    sys.stdout.buffer.write(f"{text}\n".encode(sys.stdout.encoding, errors="replace"))
-    return 1 if report.of(Outcome.FOUND) else 0
+        style = Style(has_colour(os.environ, sys.stdout.isatty()), sys.stdout.encoding)
+        say(as_text(report, style, min(shutil.get_terminal_size().columns, WIDEST)))
+        if found and sys.stdin.isatty() and sys.stdout.isatty():
+            offer(report, _address(root, options.project), style)
+    return 1 if found else 0
 
 
 def main(argv: list[str] | None = None) -> int:
