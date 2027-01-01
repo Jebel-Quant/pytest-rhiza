@@ -12,7 +12,11 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
+from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
+
+# The checkout can contain extension modules built for a different platform.
+MODULE_SUFFIXES = tuple(dict.fromkeys((".py", ".pyi", *EXTENSION_SUFFIXES, ".abi3.so", ".so", ".pyd")))
 
 
 def _is_module(path: Path) -> bool:
@@ -24,7 +28,7 @@ def _is_module(path: Path) -> bool:
         >>> _is_module(here / "_imports"), _is_module(here / "checks"), _is_module(here / "nothing")
         (True, True, False)
     """
-    return path.is_dir() or path.with_name(f"{path.name}.py").is_file()
+    return path.is_dir() or any(path.with_name(f"{path.name}{suffix}").is_file() for suffix in MODULE_SUFFIXES)
 
 
 def origins(node: ast.ImportFrom, file: Path, roots: list[Path]) -> list[Path]:
@@ -46,13 +50,13 @@ def origins(node: ast.ImportFrom, file: Path, roots: list[Path]) -> list[Path]:
 
 
 def _is_private(name: str) -> bool:
-    """Return whether a name is private. One such as ``__version__`` is not.
+    """Exclude dunder names and the conventional gettext name ``_``.
 
     Examples:
-        >>> [_is_private(name) for name in ("_get", "get", "__version__")]
-        [True, False, False]
+        >>> [_is_private(name) for name in ("_get", "get", "__version__", "_")]
+        [True, False, False, False]
     """
-    return name.startswith("_") and not name.startswith("__")
+    return name != "_" and name.startswith("_") and not name.startswith("__")
 
 
 def private_imports(tree: ast.Module, file: Path, roots: list[Path]) -> Iterator[tuple[int, str]]:

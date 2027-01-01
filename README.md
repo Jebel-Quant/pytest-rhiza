@@ -156,7 +156,8 @@ mkdocstrings for example, cannot be judged and is only warned about.
 `test_imports` reads the source folders and `tests`, and reports:
 
 - **A private name imported from another module of the project,** such as `from ._http import _get`.
-  A name used in two places is not private. Importing a private *module* is fine.
+  The conventional gettext name `_` is allowed. Importing a private *module* is fine,
+  including one represented by a type stub or a compiled extension.
 - **An import cycle,** as the whole circle: `demo.a -> demo.b -> demo.a`. An import inside a
   function counts, one under `if TYPE_CHECKING:` does not.
 - **An import against the layers,** if the project lists them, lowest first:

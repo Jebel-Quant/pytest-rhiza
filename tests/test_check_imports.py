@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable
+from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 
 import pytest
@@ -102,6 +103,20 @@ def test_what_is_not_the_projects_private_name_passes(tmp_path: Path) -> None:
     ]
 
     assert _private(tmp_path, "src/demo/a.py", "\n".join(lines)) == []
+
+
+def test_the_gettext_name_passes(tmp_path: Path) -> None:
+    """The conventional spelling of gettext is a single underscore."""
+    Subject(tmp_path).write({"src/demo/i18n.py": "from gettext import gettext as _\n"})
+    assert _private(tmp_path, "src/demo/use.py", "from demo.i18n import _\n") == []
+
+
+@pytest.mark.parametrize("suffix", [".pyi", ".so", ".abi3.so", ".pyd", EXTENSION_SUFFIXES[0]])
+def test_a_private_module_can_be_a_stub_or_extension(tmp_path: Path, suffix: str) -> None:
+    """Only the import of a private name from inside the module should fail."""
+    Subject(tmp_path).write({f"src/demo/_core{suffix}": ""})
+    text = "from . import _core\nfrom demo import _core as core\nfrom demo._core import _get\n"
+    assert _private(tmp_path, "src/demo/use.py", text) == [(3, "_get from demo._core")]
 
 
 def _package(**modules: str) -> dict[str, str]:
