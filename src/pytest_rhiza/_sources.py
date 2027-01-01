@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 
 from pytest_rhiza._notices import notice
 from pytest_rhiza._skips import unmeasured
-from pytest_rhiza._source_folder import RHIZA_ENV_PATH, doctest_folders, missing_folders, read_rhiza_env
+from pytest_rhiza._source_folder import (
+    DOCTEST_EXCLUDE_ENV,
+    RHIZA_ENV_PATH,
+    doctest_folders,
+    excluded_files,
+    missing_folders,
+    read_rhiza_env,
+)
 from pytest_rhiza._template import own_files
 
 
@@ -51,25 +59,40 @@ def python_files(folders: list[Path]) -> list[Path]:
     ]
 
 
-def parsed_files(root: Path, folders: list[Path]) -> dict[Path, ast.Module]:
+def parsed_files(root: Path, folders: list[Path], *, strict: bool) -> dict[Path, ast.Module]:
     """Return the project's own Python files in some folders, parsed, and warn about the others.
 
-    Left out are files the rhiza template owns, and those that are not valid Python.
+    Left out are files the rhiza template owns, and those that are not valid Python. Code for a
+    newer Python than this one is not valid either, and would go unread under a passing check.
+    So strict mode accepts only the files the project itself calls data (#287).
 
     Args:
         root: Repository root.
         folders: Folders below it. One named twice is read once.
+        strict: Whether strict mode is on.
 
     Returns:
         The syntax tree of each file, in order.
     """
     parsed: dict[Path, ast.Module] = {}
-    unread: list[str] = []
+    unread: list[Path] = []
     for file in own_files(root, dict.fromkeys(python_files(folders))):
         try:
             parsed[file] = ast.parse(file.read_bytes())
         except (SyntaxError, ValueError):
-            unread.append(file.relative_to(root).as_posix())
+            unread.append(file)
+    data = excluded_files(root, folders)[0]
+    if strict and not data.issuperset(unread):
+        unmeasured(
+            f"not valid for Python {sys.version_info.major}.{sys.version_info.minor}: "
+            f"{_names(root, [file for file in unread if file not in data])}. "
+            f"Name files that are data, such as templates, in {DOCTEST_EXCLUDE_ENV}"
+        )
     if unread:
-        notice(f"not checked, because they are not valid Python: {', '.join(unread)}")
+        notice(f"not checked, because they are not valid Python: {_names(root, unread)}")
     return parsed
+
+
+def _names(root: Path, files: list[Path]) -> str:
+    """Return the files as a list to print, relative to the root."""
+    return ", ".join(file.relative_to(root).as_posix() for file in files)

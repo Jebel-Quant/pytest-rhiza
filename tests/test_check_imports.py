@@ -36,7 +36,7 @@ def _circles(tmp_path: Path, files: dict[str, str]) -> list[str]:
     """Return the import cycles of a project, as the check prints them."""
     Subject(tmp_path).write(files)
     source = tmp_path / "src"
-    trees = parsed_files(tmp_path, [source, tmp_path / "tests"])
+    trees = parsed_files(tmp_path, [source, tmp_path / "tests"], strict=True)
     names = module_names([file for file in trees if file.is_relative_to(source)], [source])
     return [" -> ".join(circle) for circle in cycles(import_graph(trees, names, [source]))]
 
