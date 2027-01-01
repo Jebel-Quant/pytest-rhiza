@@ -22,10 +22,9 @@ doctest runner.
 module, public names, as in :mod:`pytest_rhiza._process` and :mod:`pytest_rhiza._fences`.
 
 **The precedence, in one place.** ``RHIZA_DOCTEST_FOLDERS``, then ``SOURCE_FOLDER`` from
-``.rhiza/.env``, then ``src``. Nothing sets the variable for you: ``rhiza-task``
-deliberately does not export it, so a consumer whose Python lives outside its source root
-wraps the gate to pass its own ``source_folder``. That indirection exists because the gate
-once resolved ``src`` and nothing else, so a project keeping Python elsewhere had its
+``.rhiza/.env``, then ``src``. ``rhiza-task`` sets the variable to the project's
+``source_folder``, so it is unset only when pytest is called directly. It exists because the
+gate once resolved ``src`` and nothing else, so a project keeping Python elsewhere had its
 examples silently skipped — rhiza's own repo being the extreme case, with no ``src/`` at all
 and 23 unchecked examples in ``utils/`` (#1517).
 """
@@ -40,8 +39,8 @@ from pytest_rhiza._toml import TomlTable
 # Read .rhiza/.env at collection time (no environment side-effects).
 RHIZA_ENV_PATH = Path(".rhiza/.env")
 
-# Whitespace-separated. Exported by whatever wraps the gate — `rhiza-task` does not set
-# it, so an unset variable means "fall back", not "misconfigured".
+# Whitespace-separated. `rhiza-task` sets it, so it is unset only when pytest is called
+# directly. That means "fall back", not "misconfigured".
 DOCTEST_FOLDERS_ENV = "RHIZA_DOCTEST_FOLDERS"
 
 # Whitespace-separated paths or patterns below the repository root (#212).
