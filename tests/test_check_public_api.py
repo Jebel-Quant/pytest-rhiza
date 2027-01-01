@@ -139,6 +139,31 @@ def test_what_is_public(subject: Callable[..., Subject]) -> None:
     assert recorded == ["demo.a.X", "demo.a.Y", "demo.a.f()", "demo.f()", "demo.odd.f(...)"]
 
 
+def test_a_path_is_recorded_alike_on_every_system(subject: Callable[..., Subject]) -> None:
+    """Windows prints its own class, which only exists there: one of that name stands in for it."""
+    project = subject(
+        _project(
+            """\
+            from pathlib import Path, PurePosixPath
+            class WindowsPath(PurePosixPath): ...
+            __all__ = ["real", "windows", "inside"]
+            def real(a=Path("x/y")): ...
+            def windows(a=WindowsPath("x/y")): ...
+            x = WindowsPath("x")
+            def inside(a=(x,), b=[x], c={"k": x}, d={x}): ...
+            """
+        )
+    )
+    project.run("test_public_api", env=UPDATE)
+
+    path = "PosixPath('x')"
+    assert (project.path / RECORD).read_text(encoding="utf-8").splitlines() == [
+        f"demo.a.inside(a=({path},), b=[{path}], c={{'k': {path}}}, d={{{path}}})",
+        "demo.a.real(a=PosixPath('x/y'))",
+        "demo.a.windows(a=PosixPath('x/y'))",
+    ]
+
+
 def test_the_record_can_be_elsewhere(subject: Callable[..., Subject]) -> None:
     """In a folder that does not exist yet. Until it is written, the check says how."""
     project = subject({**_project("def f(): ...\n"), "pyproject.toml": '[tool.pytest-rhiza]\npublic-api = "x/y.txt"\n'})
