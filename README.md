@@ -133,7 +133,8 @@ request is fine.
 - a job without `timeout-minutes`, which can hang for six hours
 - `continue-on-error: true`
 - a tag, a branch, an input, event text or a secret pasted into a `run:` script, where the shell
-  runs it as code; pass it through `env:` instead
+  runs it as code; pass it through `env:` instead. An expression that only compares it, such as
+  `${{ github.ref == 'refs/heads/main' }}`, is fine
 
 To keep one on purpose, give the reason in a comment on that line or directly above it:
 
