@@ -15,6 +15,24 @@ The checks of the [rhiza](https://github.com/jebel-quant/rhiza) template, as a p
 look at a repository itself, not at its code's behaviour: its metadata, version and tags, its
 README, docs, workflows and tests. They work [without rhiza](#using-it-without-rhiza) as well.
 
+## Try it on a project
+
+```bash
+uvx pytest-rhiza path/to/project
+```
+
+reports the mistakes in a Python project that does not have this package. It changes nothing there
+and never runs the project's code, so it is safe on one you do not know: examples are not run, the
+public API is not compared, and the project's pytest settings and `conftest.py` are not used.
+
+It reports only what is wrong in any project, such as an action that is not pinned, an import cycle
+or a link to a heading that is gone. `--all` adds size limits, private imports, rules about tests,
+and rhiza's conventions for `pyproject.toml`. `--json` prints the report for another program.
+
+What could not be checked is listed at the end. Without a `src` folder, it reads the top-level
+packages; `RHIZA_DOCTEST_FOLDERS` names others. Clone with all tags, or the version is not checked.
+The exit status is 0 without findings, 1 with findings, and 2 if the checks could not run.
+
 ## Install
 
 ```bash
