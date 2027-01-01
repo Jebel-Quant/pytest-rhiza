@@ -184,8 +184,9 @@ mkdocstrings for example, cannot be judged and is only warned about.
 - **A private name imported from another module of the project,** such as `from ._http import _get`.
   The conventional gettext name `_` is allowed. Importing a private *module* is fine,
   including one represented by a type stub or a compiled extension.
-- **An import cycle,** as the whole circle: `demo.a -> demo.b -> demo.a`. An import inside a
-  function counts, one under `if TYPE_CHECKING:` does not.
+- **An import cycle,** as the whole circle: `demo.a -> demo.b -> demo.a`. One that needs an import
+  inside a function is reported by a test of its own, `test_no_import_cycles_through_functions`.
+  An import under `if TYPE_CHECKING:` does not count.
 - **An import against the layers,** if the project lists them, lowest first:
 
 ```toml

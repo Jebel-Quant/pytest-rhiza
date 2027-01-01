@@ -32,13 +32,14 @@ def _private(tmp_path: Path, file: str, text: str) -> list[tuple[int, str]]:
     return list(private_imports(ast.parse(text), tmp_path / file, [tmp_path / "src", tmp_path]))
 
 
-def _circles(tmp_path: Path, files: dict[str, str]) -> list[str]:
-    """Return the import cycles of a project, as the check prints them."""
+def _circles(tmp_path: Path, files: dict[str, str]) -> tuple[list[str], list[str]]:
+    """Return the import cycles of a project, as the checks print them: on loading, and through functions."""
     Subject(tmp_path).write(files)
     source = tmp_path / "src"
     trees = parsed_files(tmp_path, [source, tmp_path / "tests"], strict=True)
     names = module_names([file for file in trees if file.is_relative_to(source)], [source])
-    return [" -> ".join(circle) for circle in cycles(import_graph(trees, names, [source]))]
+    found = cycles(import_graph(trees, names, [source]))
+    return [" -> ".join(circle) for circle in found.on_loading], [" -> ".join(circle) for circle in found.in_functions]
 
 
 def test_private_modules_and_public_names_pass(subject: Callable[..., Subject]) -> None:
@@ -50,7 +51,7 @@ def test_private_modules_and_public_names_pass(subject: Callable[..., Subject]) 
     lock = {".rhiza/template.lock": "files:\n- tests/test_synced.py\n"}
     subject({**SOUND, "tests/test_synced.py": bad, "tests/.cache/a.py": bad, **lock}).passes(
         "test_imports",
-        *("2 passed, 1 skipped", "no import-layers in [tool.pytest-rhiza]", "1 of 6 files not checked"),
+        *("3 passed, 1 skipped", "no import-layers in [tool.pytest-rhiza]", "1 of 6 files not checked"),
         args=("--rhiza-strict",),
     )
 
@@ -75,10 +76,11 @@ def test_a_private_name_is_found(tmp_path: Path) -> None:
 
 
 def test_everything_is_listed_in_one_run(subject: Callable[..., Subject]) -> None:
-    """Each name of a long import on its own line, two cycles, and a template that is no valid Python."""
+    """Each name of a long import on its own line, both kinds of cycle, and a template that is no valid Python."""
     files = {
         **SOUND,
         **_package(a="import demo.b\n", b="import demo.a\n", c="import demo.d\n", d="import demo.c\n"),
+        **_package(e="import demo.f\n", f="def f():\n    import demo.e\n"),
         "src/demo/job.py": "import {{ name }}\n",
         "src/demo/z.py": "from ._http import (\n    _open,\n    get,\n    _close,\n)\n",
     }
@@ -89,6 +91,7 @@ def test_everything_is_listed_in_one_run(subject: Callable[..., Subject]) -> Non
         "src/demo/z.py:4: _close",
         "not valid Python: src/demo/job.py",
         "2 import cycle(s): demo.a -> demo.b -> demo.a; demo.c -> demo.d -> demo.c.",
+        "1 import cycle(s) through an import inside a function: demo.e -> demo.f -> demo.e.",
     )
 
 
@@ -133,7 +136,7 @@ def test_a_cycle_is_found(tmp_path: Path) -> None:
         ("from demo import b", "from demo import a"),
         ("import demo.b", "import demo.a as x"),
         ("from . import b", "from .a import f"),
-        ("def f():\n    from demo import b", "import demo.a"),
+        ("class A:\n    try:\n        import demo.b\n    finally:\n        pass", "import demo.a"),
         ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    pass\nelse:\n    import demo.b", "import demo.a"),
         ("if not FAST:\n    pass\nelse:\n    import demo.b", "import demo.a"),
     ]
@@ -147,7 +150,26 @@ def test_a_cycle_is_found(tmp_path: Path) -> None:
     ]
 
     for number, (files, circle) in enumerate(cases):
-        assert _circles(tmp_path / str(number), files) == [circle], files
+        assert _circles(tmp_path / str(number), files) == ([circle], []), files
+
+
+def test_a_cycle_through_a_function_is_told_apart(tmp_path: Path) -> None:
+    """Every circle is reported once, as the worse kind if it is both."""
+    inside = "def f():\n    import demo.{}\n"
+    method = "class A:\n    async def f(self):\n        if self:\n            import demo.b\n"
+    pair = "demo.a -> demo.b -> demo.a"
+    cases: list[tuple[dict[str, str], tuple[list[str], list[str]]]] = [
+        (_package(a=inside.format("b"), b="import demo.a\n"), ([], [pair])),
+        (_package(a=method, b=inside.format("a")), ([], [pair])),
+        (_package(a="import demo.b\n" + inside.format("b"), b="import demo.a\n"), ([pair], [])),
+        (
+            _package(a="import demo.b\n" + inside.format("c"), b="import demo.a\n", c="import demo.a\n"),
+            ([pair], ["demo.a -> demo.c -> demo.a"]),
+        ),
+    ]
+
+    for number, (files, found) in enumerate(cases):
+        assert _circles(tmp_path / str(number), files) == found, files
 
 
 def test_what_is_no_cycle_passes(tmp_path: Path) -> None:
@@ -165,7 +187,7 @@ def test_what_is_no_cycle_passes(tmp_path: Path) -> None:
     ]
 
     for number, files in enumerate(projects):
-        assert _circles(tmp_path / str(number), files) == [], files
+        assert _circles(tmp_path / str(number), files) == ([], []), files
 
 
 def test_the_configured_source_folders_are_read(subject: Callable[..., Subject]) -> None:
@@ -196,7 +218,7 @@ def test_imports_of_lower_layers_pass(subject: Callable[..., Subject]) -> None:
         files = _layered(
             layers, low="", high="from demo import low\n", sub__a="from . import b\nfrom .. import low\n", sub__b=""
         )
-        subject(files).passes("test_imports", "3 passed")
+        subject(files).passes("test_imports", "4 passed")
 
 
 @pytest.mark.parametrize(
