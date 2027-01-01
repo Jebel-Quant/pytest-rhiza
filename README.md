@@ -30,7 +30,9 @@ It reports only what is wrong in any project, such as an action that is not pinn
 or a link to a heading that is gone. `--all` adds size limits, private imports, rules about tests,
 and rhiza's conventions for `pyproject.toml`. `--json` prints the report for another program.
 
-What could not be checked is listed at the end. Without a `src` folder, it reads the top-level
+Every check is listed with its outcome, and each finding with the reason for the rule, the code it is
+about and the way out. On a terminal the report is in colour; `NO_COLOR=1` switches that off, and
+`FORCE_COLOR=1` on, for a CI log. What could not be checked is listed at the end. Without a `src` folder, it reads the top-level
 packages; `RHIZA_DOCTEST_FOLDERS` names others. A URL is cloned into a temporary folder, which is
 deleted afterwards. A clone of your own needs all tags, or the version is not checked.
 The exit status is 0 without findings, 1 with findings, and 2 if the checks could not run.

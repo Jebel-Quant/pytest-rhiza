@@ -14,7 +14,8 @@ from typing import Any
 import pytest
 
 from pytest_rhiza import _cli
-from pytest_rhiza._cli import EVERYTHING, LONGEST, MISTAKES
+from pytest_rhiza._cli import EVERYTHING, MISTAKES
+from pytest_rhiza._report import LEFT_OUT, MOST_LINES, MOST_PLACES, code_at
 from tests.conftest import Subject
 
 CHECK_FILES = Path(__file__).resolve().parents[1] / "src" / "pytest_rhiza" / "checks"
@@ -43,11 +44,14 @@ COMMAND = [sys.executable, "-P", "-c", "import sys; from pytest_rhiza._cli impor
 def _run(project: Subject, *args: str, status: int, env: Mapping[str, str] | None = None) -> str:
     """Run the command inside a project, where its files are most likely to get in the way.
 
+    In UTF-8, since a pipe on Windows is not, and the report then does without some characters.
+
     Returns:
         What it printed, after comparing its exit status.
     """
+    settings = {**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})}
     done = subprocess.run(  # nosec B603
-        [*COMMAND, *args], cwd=project.path, capture_output=True, encoding="utf-8", env={**os.environ, **(env or {})}
+        [*COMMAND, *args], cwd=project.path, capture_output=True, encoding="utf-8", env=settings
     )
     assert done.returncode == status, done.stdout + done.stderr
     return done.stderr if status == 2 else done.stdout
@@ -63,15 +67,25 @@ def _checks(entries: list[dict[str, str]]) -> set[str]:
     return {entry["check"].partition("::")[2] for entry in entries}
 
 
+def _words(printed: str) -> str:
+    """Return printed text on one line, since where it breaks depends on the terminal."""
+    return " ".join(printed.split())
+
+
 def test_a_clean_project_has_no_findings(subject: Callable[..., Subject]) -> None:
-    """And nothing is left unsaid: what was not checked is at the end."""
+    """Every check is listed all the same, and what is never done is said."""
     project = subject(CLEAN, tag="v1.0.0")
 
     printed = _run(project, status=0)
-    assert "0 finding(s)" in printed
-    assert "source in src" in printed
-    assert printed.rstrip().endswith("that runs the project's code")
-    assert _report(project, status=0) == {
+    assert "\nsource in src\n" in printed
+    assert "\ntest_workflows\n  ✓  every action is pinned to a commit\n  ✓  every job has a time limit\n" in printed
+    assert "\n  ·  every page is in the menu  no mkdocs.yml\n" in printed
+    assert LEFT_OUT in _words(printed)
+    assert printed.endswith("\n0 finding(s), 10 passed, 0 not checked, 3 not applicable\n")
+    report = _report(project, status=0)
+    passed = report.pop("passed")
+    assert len(passed) == 10
+    assert report == {
         "root": str(project.path.resolve()),
         "source_folders": ["src"],
         "findings": [],
@@ -80,15 +94,39 @@ def test_a_clean_project_has_no_findings(subject: Callable[..., Subject]) -> Non
 
 
 def test_a_mistake_is_reported(subject: Callable[..., Subject]) -> None:
-    """With its place and the advice, from outside the project too."""
+    """With the reason for the rule, the place and the code there, and the way out. From outside the project too."""
     project = subject({**CLEAN, **HANGS}, tag="v1.0.0")
 
     printed = _run(subject({}), str(project.path), status=1)
-    assert "1 finding(s)\n\ntest_workflows::test_every_job_has_a_time_limit\n  .github/workflows/ci.yml:3: " in printed
+    assert "\n  ✗  every job has a time limit (1)\n" in printed
+    assert "\n✗  every job has a time limit\n   test_workflows::test_every_job_has_a_time_limit\n" in printed
+    assert "\n  Why    A job that hangs is otherwise stopped only after GitHub's six hours.\n" in printed
+    assert (
+        "\n  Where  1 place(s)\n    .github/workflows/ci.yml:3 │ test:\n  Fix    This job has no time limit." in printed
+    )
+    assert printed.endswith("\n1 finding(s), 9 passed, 0 not checked, 3 not applicable\n")
+
     [finding] = _report(project, status=1)["findings"]
     assert finding["check"] == "test_workflows::test_every_job_has_a_time_limit"
+    assert finding["about"].startswith("A job that hangs")
+    assert finding["places"] == [".github/workflows/ci.yml:3"]
+    assert finding["advice"].startswith("this job has no time limit.")
     # The check's own words, without the values pytest adds to a failed assertion.
-    assert finding["message"].endswith("directly above it.")
+    assert finding["message"] == f"{finding['places'][0]}: {finding['advice']}"
+
+
+def test_the_colours_follow_the_terminal(subject: Callable[..., Subject]) -> None:
+    """None in a file, unless asked for. They change nothing but the colour."""
+    project = subject({**CLEAN, **HANGS})
+    plain = _run(project, status=1)
+    colourful = _run(project, status=1, env={"FORCE_COLOR": "1"})
+
+    assert "\x1b" not in plain
+    for code, mark in (("32", "✓ "), ("31", "✗ "), ("33", "? "), ("2", "· ")):
+        assert f"\x1b[1;{code}m{mark}\x1b[0m" in colourful
+    assert re.sub(r"\x1b\[[\d;]+m", "", colourful) == plain
+    assert _run(project, status=1, env={"FORCE_COLOR": "1", "NO_COLOR": "1"}) == plain
+    assert "\x1b" not in _run(project, "--json", status=1, env={"FORCE_COLOR": "1"})
 
 
 def test_conventions_are_reported_on_request(subject: Callable[..., Subject]) -> None:
@@ -134,8 +172,12 @@ def test_what_could_not_be_checked_is_no_finding(subject: Callable[..., Subject]
         "not checked, because they are not valid Python: src/demo/old.py"
     ]
 
-    [untagged] = _report(subject(CLEAN), status=0)["not_checked"]
-    assert untagged["message"] == "No version tags found in repository"
+    untagged = subject(CLEAN)
+    gaps = _report(untagged, status=0)["not_checked"]
+    assert [entry["message"] for entry in gaps] == ["No version tags found in repository"] * 2
+    # In the text, the checks with one reason share a line.
+    said_once = "pyproject version is not behind the latest tag, latest tag is reachable from a branch: No version tags"
+    assert said_once in _words(_run(untagged, status=0))
 
 
 def test_an_invalid_manifest_is_a_finding(subject: Callable[..., Subject]) -> None:
@@ -158,20 +200,61 @@ def test_the_source_is_found_without_a_src_folder(subject: Callable[..., Subject
     assert _report(project, status=0, env={"RHIZA_DOCTEST_FOLDERS": "tests"})["source_folders"] == ["tests"]
 
 
-def test_a_long_message_is_cut_only_in_the_text(subject: Callable[..., Subject]) -> None:
-    """And says so. Nothing in it can control the terminal."""
-    fence = "```bash\nif \x1b[2J\n" + "echo → a\n" * LONGEST + "```\n"
-    project = subject({**CLEAN, "README.md": fence}, tag="v1.0.0")
+def test_a_long_report_is_cut_only_in_the_text(subject: Callable[..., Subject]) -> None:
+    """And says so, for a list of places as for a message. Nothing in it can control the terminal."""
+    fence = "```bash\nif \x1b[2J\n" + "echo → a\n" * MOST_LINES + "```\n"
+    jobs = "on: push\njobs:\n" + "".join(
+        f"  job{number}:\n    steps:\n      - run: make\n" for number in range(MOST_PLACES + 2)
+    )
+    project = subject({**CLEAN, "README.md": fence, ".github/workflows/ci.yml": jobs}, tag="v1.0.0")
 
-    printed = _run(project, status=1, env={"PYTHONIOENCODING": "utf-8"})
-    assert "see --json)" in printed
+    printed = _run(project, status=1)
+    assert re.search(r"\n    \.\.\. and \d more, see --json\n", printed)
+    assert "\n    ... and 2 more, see --json\n  Fix " in printed
+    assert f"│ job{MOST_PLACES - 1}:" in printed
+    assert f"job{MOST_PLACES}:" not in printed
     assert "if ?[2J" in printed
     assert "\x1b" not in printed
-    assert "→" in printed
-    [finding] = _report(project, status=1)["findings"]
-    assert finding["message"].count("echo") >= LONGEST
-    # A console that lacks a character still gets the report.
-    assert "echo ? a" in _run(project, status=1, env={"PYTHONIOENCODING": "ascii"})
+    assert "echo → a" in printed
+    messages = {entry["check"].partition("::")[2]: entry for entry in _report(project, status=1)["findings"]}
+    assert messages["test_bash_blocks_basic_syntax"]["message"].count("echo") >= MOST_LINES
+    assert len(messages["test_every_job_has_a_time_limit"]["places"]) == MOST_PLACES + 2
+
+    # A console that lacks the characters still gets the report.
+    poor = _run(project, status=1, env={"PYTHONIOENCODING": "ascii"})
+    assert "\n  ok every action is pinned to a commit\n" in poor
+    assert "ci.yml:3  | job0:" in poor
+    assert "echo ? a" in poor
+
+
+def test_a_place_without_code_stands_alone(subject: Callable[..., Subject], tmp_path: Path) -> None:
+    """A cycle has none, and a file outside the project, which a link may lead to, is not shown."""
+    cycle = {"src/demo/a.py": "import demo.b\n", "src/demo/b.py": "import demo.a\n"}
+    assert "\n    demo.a -> demo.b -> demo.a\n  Fix " in _run(subject({**CLEAN, **cycle}), status=1)
+
+    (tmp_path / "project").mkdir()
+    (tmp_path / "secret.py").write_text("secret\n", encoding="utf-8")
+    assert code_at(tmp_path, "secret.py:1") == "secret"
+    assert code_at(tmp_path / "project", "../secret.py:1") == ""
+
+
+def test_code_is_shown_if_there_is_room(subject: Callable[..., Subject]) -> None:
+    """All of a short line, or enough of a long one to recognize it."""
+    code = "from demo import _hidden"
+    place = "    src/demo/a.py:1: _hidden from demo"
+
+    def line(text: str, width: int) -> str:
+        """Return the line of the report about one line of code."""
+        project = subject({**CLEAN, "src/demo/_part.py": "", "src/demo/a.py": f"{text}\n"}, tag="v1.0.0")
+        printed = _run(project, "--all", status=1, env={"COLUMNS": str(width)})
+        [found] = [line for line in printed.splitlines() if line.startswith(place)]
+        return found
+
+    beside = len(f"{place} │ ")
+    assert line(code, beside + len(code)) == f"{place} │ {code}"
+    assert line(code, beside + len(code) - 1) == place
+    assert line(f"{code}  # {'x' * 99}", beside + 30) == f"{place} │ {code}  #..."
+    assert line(f"{code}  # {'x' * 99}", beside + 29) == place
 
 
 def _served(project: Subject) -> dict[str, str]:

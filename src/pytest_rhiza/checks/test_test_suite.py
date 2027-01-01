@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from pytest_rhiza._findings import Places
 from pytest_rhiza._pytest_options import left_out
 from pytest_rhiza._settings import TABLE, read_settings
 from pytest_rhiza._skips import strict_requested, unmeasured
@@ -48,9 +49,10 @@ def _assert_none(root: Path, found: list[Found], setting: str, advice: str, opti
     """
     left, unused = without_allowed(found, read_settings(root)[setting])
     named = [f"{name} ({f'line {line}' if line else f'addopts in {options}'})" for name, line in left]
-    assert not left, (
-        f"{len(left)} {advice}: {', '.join(named)}. "
-        f"To keep one on purpose, add its name, its file or its folder to {setting} in [{TABLE}]."
+    assert not named, Places(
+        f"{len(left)} {advice}: ",
+        named,
+        f". To keep one on purpose, add its name, its file or its folder to {setting} in [{TABLE}].",
     )
     assert not unused, f"remove from {setting} in [{TABLE}], since nothing there needs it: {', '.join(unused)}."
 

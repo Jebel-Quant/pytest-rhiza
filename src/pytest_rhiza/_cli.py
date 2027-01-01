@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import inspect
 import io
-import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import tomllib
@@ -25,8 +26,10 @@ from pathlib import Path
 
 import pytest
 
+from pytest_rhiza._findings import Places
 from pytest_rhiza._notices import RhizaWarning
 from pytest_rhiza._process import GIT, GIT_LOCATION_ENV, run
+from pytest_rhiza._report import WIDEST, Outcome, Report, Result, Style, as_json, as_text, has_colour, printable
 from pytest_rhiza._skips import PREFIX, STRICT_ENV, is_unmeasured
 from pytest_rhiza._source_folder import DOCTEST_FOLDERS_ENV
 
@@ -73,10 +76,6 @@ LEFT_OUT = (
 NO_SOURCE = frozenset({"benchmarks", "doc", "docs", "example", "examples", "scripts", "test", "tests", "tools"})
 """Top-level packages that are not what a project ships."""
 
-LONGEST = 1500
-"""Characters of one message in the text report. ``--json`` has all of it."""
-
-
 CLONE_TIMEOUT = 600
 """Seconds a clone may take."""
 
@@ -85,24 +84,22 @@ _URL = re.compile(r"(?:https|ssh)://|git@")
 
 
 class _Collector:
-    """A pytest plugin that keeps what the checks say, apart from what they could not judge."""
+    """A pytest plugin that keeps what each check says."""
 
     def __init__(self) -> None:
-        """Start with nothing found."""
-        # Dictionaries, because several tests may fail on the same fixture with the same message.
-        self.findings: dict[str, str] = {}
-        self.gaps: dict[str, str] = {}
-        self.names: dict[str, str] = {}
+        """Start with nothing."""
+        self.results: dict[str, Result] = {}
+        self.warned: dict[str, str] = {}
 
     def pytest_itemcollected(self, item: pytest.Item) -> None:
-        """Remember the name of a test, since a warning brings only pytest's own for it."""
-        self.names[item.nodeid] = _name(item)
+        """Expect a check to pass, until it says otherwise."""
+        self.results[item.nodeid] = Result(_name(item), _about(item), Outcome.PASSED, "")
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_makereport(
         self, item: pytest.Item, call: pytest.CallInfo[None]
     ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
-        """Sort the outcome of one test into a finding, a gap or neither.
+        """Keep the outcome of one test.
 
         A check reports with an assertion or ``pytest.fail``, or trips over invalid TOML. Any other
         error, such as a README that is not there to read, says nothing about the project. Nor does
@@ -119,9 +116,13 @@ class _Collector:
             error = call.excinfo.value
             reported = isinstance(error, (AssertionError, pytest.fail.Exception, tomllib.TOMLDecodeError))
             if reported and call.when == "call":
-                self.findings.setdefault(_said(error), _name(item))
-            elif is_unmeasured(error) or not isinstance(error, pytest.skip.Exception):
-                self.gaps.setdefault(_said(error), _name(item))
+                outcome = Outcome.FOUND
+            elif isinstance(error, pytest.skip.Exception) and not is_unmeasured(error):
+                outcome = Outcome.NOT_APPLICABLE
+            else:
+                outcome = Outcome.UNCHECKED
+            kept = self.results[item.nodeid]
+            self.results[item.nodeid] = kept._replace(outcome=outcome, message=_said(error))
         return (yield)
 
     def pytest_warning_recorded(self, warning_message: object, nodeid: str) -> None:
@@ -133,7 +134,7 @@ class _Collector:
         """
         message = getattr(warning_message, "message", None)
         if isinstance(message, RhizaWarning):
-            self.gaps.setdefault(str(message), self.names[nodeid])
+            self.warned.setdefault(str(message), self.results[nodeid].check)
 
 
 def _said(error: BaseException) -> str:
@@ -143,6 +144,9 @@ def _said(error: BaseException) -> str:
         >>> _said(AssertionError("no time limit")), _said(FileNotFoundError("README.md"))
         ('no time limit', 'FileNotFoundError: README.md')
     """
+    message = error.args[0] if error.args else ""
+    if isinstance(message, Places):
+        return message
     worded = isinstance(error, (AssertionError, pytest.fail.Exception, pytest.skip.Exception))
     return str(error).removeprefix(PREFIX) if worded else f"{type(error).__name__}: {error}"
 
@@ -151,6 +155,12 @@ def _name(item: pytest.Item) -> str:
     """Return a test as ``module::test``, without the path pytest puts in front."""
     module = item.getparent(pytest.Module)
     return f"{module.obj.__name__.removeprefix(CHECKS)}::{item.name}" if module else item.name
+
+
+def _about(item: pytest.Item) -> str:
+    """Return the first line of a test's docstring, which says what the rule is for."""
+    documented = getattr(item, "obj", None)
+    return (inspect.getdoc(documented) or "").partition("\n")[0]
 
 
 def source_folders(root: Path) -> list[str]:
@@ -212,31 +222,6 @@ def _run(root: Path, selected: tuple[str, ...]) -> tuple[_Collector, int, str]:
     return collector, status, printed.getvalue()
 
 
-def _printable(text: str) -> str:
-    r"""Return text from a project so that it cannot control the terminal it is printed on.
-
-    Examples:
-        >>> _printable("a\x1b[2Jb\n\tc")
-        'a?[2Jb\n        c'
-    """
-    return "".join(char if char.isprintable() or char == "\n" else "?" for char in text.expandtabs())
-
-
-def _shortened(message: str) -> str:
-    """Return a message, cut if it is very long.
-
-    Examples:
-        >>> _shortened("short")
-        'short'
-        >>> _shortened("x" * LONGEST) == "x" * LONGEST
-        True
-        >>> _shortened("x" * 2000).removeprefix("x" * LONGEST)
-        ' ... (500 more characters, see --json)'
-    """
-    more = len(message) - LONGEST
-    return message if more <= 0 else f"{message[:LONGEST]} ... ({more} more characters, see --json)"
-
-
 def _without_login(text: str) -> str:
     """Return text without the user names and passwords in its URLs, since a report gets passed on.
 
@@ -279,28 +264,8 @@ def _checkout(project: str, parser: argparse.ArgumentParser) -> Generator[Path, 
         except pytest.fail.Exception as error:
             parser.error(f"cannot clone {shown}: {error}")
         if done.returncode != 0:
-            parser.error(f"cannot clone {shown}: {_printable(_without_login(done.stderr.strip()))}")
+            parser.error(f"cannot clone {shown}: {printable(_without_login(done.stderr.strip()))}")
         yield folder
-
-
-def _as_text(name: str, folders: str, collector: _Collector) -> str:
-    """Return the report to read."""
-    lines = [f"{name}, source in {folders}", "", f"{len(collector.findings)} finding(s)"]
-    for message, check in collector.findings.items():
-        lines += ["", check, *(f"  {line}" for line in _shortened(message).splitlines())]
-    lines += ["", "Not checked"]
-    lines += [f"  {check}: {_shortened(message)}" for message, check in collector.gaps.items()]
-    return _printable("\n".join([*lines, f"  {LEFT_OUT}"]))
-
-
-def _as_json(name: str, folders: str, collector: _Collector) -> str:
-    """Return the report for another program."""
-    findings, gaps = (
-        [{"check": check, "message": message} for message, check in said.items()]
-        for said in (collector.findings, collector.gaps)
-    )
-    report = {"root": name, "source_folders": folders.split(), "findings": findings, "not_checked": gaps}
-    return json.dumps(report, indent=2)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -336,10 +301,15 @@ def _report(root: Path, name: str, options: argparse.Namespace) -> int:
     if status not in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
         sys.stderr.write(f"the checks could not run:\n{printed}")
         return 2
-    report = (_as_json if options.json else _as_text)(name, folders, collector)
+    report = Report(name, root, folders.split(), list(collector.results.values()), collector.warned)
+    if options.json:
+        text = as_json(report)
+    else:
+        width = min(shutil.get_terminal_size().columns, WIDEST)
+        text = as_text(report, Style(has_colour(os.environ, sys.stdout.isatty()), sys.stdout.encoding), width)
     # Bytes, because a Windows console may not have every character of a README.
-    sys.stdout.buffer.write(f"{report}\n".encode(sys.stdout.encoding, errors="replace"))
-    return 1 if collector.findings else 0
+    sys.stdout.buffer.write(f"{text}\n".encode(sys.stdout.encoding, errors="replace"))
+    return 1 if report.of(Outcome.FOUND) else 0
 
 
 def main(argv: list[str] | None = None) -> int:
