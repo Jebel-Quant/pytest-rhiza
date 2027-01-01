@@ -14,20 +14,22 @@ Documentation does not count.
 from __future__ import annotations
 
 import ast
+import os
 from pathlib import Path
 
 import pytest
 
 from pytest_rhiza._code_size import Size, class_methods, function_lines, module_statements
 from pytest_rhiza._settings import TABLE, read_settings
-from pytest_rhiza._source_folder import RHIZA_ENV_PATH, doctest_folders, read_rhiza_env
-from pytest_rhiza._sources import parsed_files
+from pytest_rhiza._skips import strict_requested
+from pytest_rhiza._sources import parsed_files, source_folders
 
 
 @pytest.fixture(scope="module")
-def source(root: Path) -> dict[str, ast.Module]:
+def source(root: Path, pytestconfig: pytest.Config) -> dict[str, ast.Module]:
     """Return the project's own source files, parsed, by their path."""
-    trees = parsed_files(root, doctest_folders(root, read_rhiza_env(root / RHIZA_ENV_PATH)))
+    strict = strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ)
+    trees = parsed_files(root, source_folders(root, strict=strict))
     if not trees:
         pytest.skip("no Python files in the source folders")
     return {file.relative_to(root).as_posix(): tree for file, tree in trees.items()}
