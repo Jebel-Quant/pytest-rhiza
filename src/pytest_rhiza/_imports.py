@@ -50,13 +50,15 @@ def origins(node: ast.ImportFrom, file: Path, roots: list[Path]) -> list[Path]:
 
 
 def _is_private(name: str) -> bool:
-    """Exclude dunder names and the conventional gettext name ``_``.
+    """Return whether a name is private. Those like ``__version__`` are not, nor is gettext's ``_``.
+
+    Two underscores in front alone make it no less private than one (#302).
 
     Examples:
-        >>> [_is_private(name) for name in ("_get", "get", "__version__", "_")]
-        [True, False, False, False]
+        >>> [_is_private(name) for name in ("_get", "__get", "get", "__version__", "_")]
+        [True, True, False, False, False]
     """
-    return name != "_" and name.startswith("_") and not name.startswith("__")
+    return name != "_" and name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
 
 
 def private_imports(tree: ast.Module, file: Path, roots: list[Path]) -> Iterator[tuple[int, str]]:
