@@ -76,6 +76,7 @@ def parsed_files(root: Path, folders: list[Path], *, strict: bool) -> dict[Path,
     """
     parsed: dict[Path, ast.Module] = {}
     unread: list[Path] = []
+    invalid = f"not valid for Python {sys.version_info.major}.{sys.version_info.minor}"
     for file in own_files(root, dict.fromkeys(python_files(folders))):
         try:
             parsed[file] = ast.parse(file.read_bytes())
@@ -84,12 +85,11 @@ def parsed_files(root: Path, folders: list[Path], *, strict: bool) -> dict[Path,
     data = excluded_files(root, folders)[0]
     if strict and not data.issuperset(unread):
         unmeasured(
-            f"not valid for Python {sys.version_info.major}.{sys.version_info.minor}: "
-            f"{_names(root, [file for file in unread if file not in data])}. "
+            f"{invalid}: {_names(root, [file for file in unread if file not in data])}. "
             f"Name files that are data, such as templates, in {DOCTEST_EXCLUDE_ENV}"
         )
     if unread:
-        notice(f"not checked, because they are not valid Python: {_names(root, unread)}")
+        notice(f"not checked, because they are {invalid}: {_names(root, unread)}")
     return parsed
 
 

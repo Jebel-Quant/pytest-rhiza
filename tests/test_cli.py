@@ -169,8 +169,9 @@ def test_what_could_not_be_checked_is_no_finding(subject: Callable[..., Subject]
     said = {entry["check"].partition("::")[2]: entry["message"] for entry in report["not_checked"]}
     assert said["test_bash_blocks_basic_syntax"].startswith("FileNotFoundError: ")
     assert said["test_pyproject_version_is_not_behind_the_latest_tag"].endswith("missing a [project] table")
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
     assert [text for text in said.values() if "old.py" in text] == [
-        "not checked, because they are not valid Python: src/demo/old.py"
+        f"not checked, because they are not valid for Python {version}: src/demo/old.py"
     ]
 
     untagged = subject(CLEAN)
