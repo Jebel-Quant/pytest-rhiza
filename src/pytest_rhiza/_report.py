@@ -30,7 +30,8 @@ MOST_LINES = 40
 """Lines printed of a message that lists no places, such as a README's broken example."""
 
 LEFT_OUT = (
-    "examples in docstrings and the README were not run, nor the public API compared: that runs the project's code"
+    "examples in docstrings and the README, and the comparison of the public API, "
+    "since that would run the project's code"
 )
 
 
@@ -274,13 +275,14 @@ def as_text(report: Report, style: Style, width: int) -> str:
     lines += _overview(report.results, style)
     for result in found:
         lines += _finding(report.root, result, style, width)
-    lines += ["", style("Not checked", "bold", "yellow")]
     reasons: dict[str, list[str]] = {}
     for check, reason in report.unchecked():
         reasons.setdefault(reason, []).append(_title(check))
+    if reasons:
+        lines += ["", style("Not checked", "bold", "yellow")]
     for reason, checks in reasons.items():
         lines += _wrapped("?", f"{', '.join(checks)}: {reason}", style, width)
-    lines += _wrapped("?", LEFT_OUT, style, width)
+    lines += ["", style("Never run", "bold"), *_wrapped("", LEFT_OUT, style, width)]
     counted = [
         style(f"{len(found)} finding(s)", "bold", "red" if found else "green"),
         style(f"{len(report.of(Outcome.PASSED))} passed", "green"),

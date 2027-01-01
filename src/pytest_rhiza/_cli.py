@@ -70,10 +70,6 @@ EVERYTHING = (
 )
 """Every check of a Python project that only reads it."""
 
-LEFT_OUT = (
-    "examples in docstrings and the README were not run, nor the public API compared: that runs the project's code"
-)
-
 NO_SOURCE = frozenset({"benchmarks", "doc", "docs", "example", "examples", "scripts", "test", "tests", "tools"})
 """Top-level packages that are not what a project ships."""
 
