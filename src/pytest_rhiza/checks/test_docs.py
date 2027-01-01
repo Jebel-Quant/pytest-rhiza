@@ -29,6 +29,7 @@ from pytest_rhiza._docs import (
     is_left_out,
     read_site,
 )
+from pytest_rhiza._findings import Places
 from pytest_rhiza._notices import notice
 from pytest_rhiza._skips import strict_requested, unmeasured
 from pytest_rhiza._template import own_files
@@ -62,9 +63,10 @@ def test_every_page_is_in_the_menu(root: Path, site: Site | None) -> None:
 
     names = [PurePosixPath(page.relative_to(site.docs).as_posix()) for page in pages]
     missing = [str(page) for page in names if not is_in_menu(page, site.menu) and not is_left_out(page, site.left_out)]
-    assert not missing, (
-        f"Not in the menu, so no reader finds them: {', '.join(missing)}. Add each to `nav` in mkdocs.yml. "
-        f"One that is meant to be in no menu belongs under `not_in_nav` there."
+    assert not missing, Places(
+        "Not in the menu, so no reader finds them: ",
+        missing,
+        ". Add each to `nav` in mkdocs.yml. One that is meant to be in no menu belongs under `not_in_nav` there.",
     )
 
 
@@ -96,7 +98,9 @@ def test_every_link_to_a_heading_finds_it(root: Path, site: Site | None) -> None
     broken, unknown = _wrong_links(root, links)
     if unknown:
         notice(f"not checked, because building the site adds headings to the linked page: {', '.join(unknown)}")
-    assert not broken, (
-        f"No such heading: {', '.join(broken)}. It was probably reworded: link to the anchor of the new "
-        f'heading, or keep the old one with `<a id="..."></a>` above it.'
+    assert not broken, Places(
+        "No such heading: ",
+        broken,
+        ". It was probably reworded: link to the anchor of the new "
+        'heading, or keep the old one with `<a id="..."></a>` above it.',
     )

@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from pytest_rhiza._findings import Places
 from pytest_rhiza._import_graph import Edge, cycles, import_graph, module_names, package_root
 from pytest_rhiza._imports import private_imports
 from pytest_rhiza._layers import place_modules, upward_imports
@@ -77,20 +78,23 @@ def test_no_private_name_is_imported_from_another_module(
         for file, tree in trees.items()
         for line, what in private_imports(tree, file, [*sources, root])
     ]
-    assert not found, (
-        f"{len(found)} private name(s) imported from another module: {', '.join(found)}. "
-        f"Remove the underscore. In a public module, move the name to a private one first, "
-        f"so that it does not become part of the public API."
+    assert not found, Places(
+        f"{len(found)} private name(s) imported from another module: ",
+        found,
+        ". Remove the underscore. In a public module, move the name to a private one first, "
+        "so that it does not become part of the public API.",
     )
 
 
 def test_no_import_cycles(graph: dict[str, list[Edge]]) -> None:
     """No module imports itself through others, not even from inside a function."""
     found = [" -> ".join(circle) for circle in cycles(graph)]
-    assert not found, (
-        f"{len(found)} import cycle(s): {'; '.join(found)}. "
-        f"Move what both sides need to a module of its own that imports neither. "
-        f"An import needed only for annotations belongs under `if TYPE_CHECKING:`."
+    assert not found, Places(
+        f"{len(found)} import cycle(s): ",
+        found,
+        ". Move what both sides need to a module of its own that imports neither. "
+        "An import needed only for annotations belongs under `if TYPE_CHECKING:`.",
+        separator="; ",
     )
 
 
@@ -108,7 +112,8 @@ def test_imports_point_to_lower_layers(root: Path, modules: dict[str, Path], gra
         f"imports {edge.target} (layer {places[edge.target].layer})"
         for name, edge in upward_imports(graph, places)
     ]
-    assert not found, (
-        f"{len(found)} import(s) that do not lead to a lower layer: {', '.join(found)}. "
-        f"Move the shared code down, or change import-layers in [{TABLE}] if the order itself is wrong."
+    assert not found, Places(
+        f"{len(found)} import(s) that do not lead to a lower layer: ",
+        found,
+        f". Move the shared code down, or change import-layers in [{TABLE}] if the order itself is wrong.",
     )

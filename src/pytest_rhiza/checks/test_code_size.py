@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from pytest_rhiza._code_size import Size, class_methods, function_lines, module_statements
+from pytest_rhiza._findings import Places
 from pytest_rhiza._settings import TABLE, read_settings
 from pytest_rhiza._skips import strict_requested
 from pytest_rhiza._sources import parsed_files, source_folders
@@ -46,9 +47,10 @@ def _assert_within(root: Path, setting: str, sizes: list[tuple[str, Size]], unit
     """
     limit = read_settings(root)[setting]
     found = [f"{file}:{size.line}: {size.name} has {size.size}" for file, size in sizes if size.size > limit]
-    assert not found, (
-        f"{len(found)} above the limit of {limit} {unit}, documentation not counted: {', '.join(found)}. "
-        f"Split it. {setting} in [{TABLE}] sets another limit."
+    assert not found, Places(
+        f"{len(found)} above the limit of {limit} {unit}, documentation not counted: ",
+        found,
+        f". Split it. {setting} in [{TABLE}] sets another limit.",
     )
 
 

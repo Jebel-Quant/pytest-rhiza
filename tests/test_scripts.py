@@ -163,7 +163,7 @@ def test_files_git_does_not_know_get_a_run_of_their_own(
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "pytest_rhiza"
 
-NOTHING_TO_PLANT = {"__init__.py", "checks/__init__.py", "_toml.py", "_notices.py"}
+NOTHING_TO_PLANT = {"__init__.py", "checks/__init__.py", "_toml.py", "_notices.py", "_findings.py"}
 
 MODULE = "def is_big(n):\n    return n > 10\n"
 GOOD_TEST = "from pytest_rhiza._size import is_big\n\n\ndef test_it():\n    assert not is_big(10)\n"

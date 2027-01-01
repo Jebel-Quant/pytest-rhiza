@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from pytest_rhiza._findings import Places
 from pytest_rhiza._template import own_files
 from pytest_rhiza._workflows import (
     pasted_values,
@@ -53,9 +54,10 @@ def _assert_none(rule: Callable[[str], list[int]], workflows: dict[str, str], ad
         advice: What is wrong with those lines, and what to write instead.
     """
     found = [f"{path}:{number}" for path, text in workflows.items() for number in violations(rule, text)]
-    assert not found, (
-        f"{', '.join(found)}: {advice} "
-        f"To keep one on purpose, add `# rhiza-allow: <reason>` on that line or directly above it."
+    assert not found, Places(
+        "",
+        found,
+        f": {advice} To keep one on purpose, add `# rhiza-allow: <reason>` on that line or directly above it.",
     )
 
 
