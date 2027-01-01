@@ -99,7 +99,7 @@ def _circles(kind: str, found: list[list[str]]) -> Places:
 
 
 def test_no_import_cycles(graph: dict[str, list[Edge]]) -> None:
-    """No module imports itself through others while it loads."""
+    """Whether modules that import each other load at all can depend on which of them is imported first."""
     found = cycles(graph).on_loading
     assert not found, _circles("import cycle(s)", found)
 

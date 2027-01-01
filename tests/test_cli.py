@@ -80,7 +80,8 @@ def test_a_clean_project_has_no_findings(subject: Callable[..., Subject]) -> Non
     assert "\nsource in src\n" in printed
     assert "\ntest_workflows\n  ✓  every action is pinned to a commit\n  ✓  every job has a time limit\n" in printed
     assert "\n  ·  every page is in the menu  no mkdocs.yml\n" in printed
-    assert LEFT_OUT in _words(printed)
+    assert f"Never run {LEFT_OUT} 0 finding(s)" in _words(printed)
+    assert "Not checked" not in printed
     assert printed.endswith("\n0 finding(s), 10 passed, 0 not checked, 3 not applicable\n")
     report = _report(project, status=0)
     passed = report.pop("passed")
@@ -176,8 +177,8 @@ def test_what_could_not_be_checked_is_no_finding(subject: Callable[..., Subject]
     gaps = _report(untagged, status=0)["not_checked"]
     assert [entry["message"] for entry in gaps] == ["No version tags found in repository"] * 2
     # In the text, the checks with one reason share a line.
-    said_once = "pyproject version is not behind the latest tag, latest tag is reachable from a branch: No version tags"
-    assert said_once in _words(_run(untagged, status=0))
+    checks = "pyproject version is not behind the latest tag, latest tag is reachable from a branch"
+    assert f"Not checked ? {checks}: No version tags" in _words(_run(untagged, status=0))
 
 
 def test_an_invalid_manifest_is_a_finding(subject: Callable[..., Subject]) -> None:
