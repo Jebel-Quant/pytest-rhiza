@@ -133,7 +133,7 @@ RHIZA_UPDATE_API=1 RHIZA_DOCTEST_FOLDERS="src scripts" uv run pytest --pyargs py
 ```
 
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
-its `KNOWN`, the README's table and `SETTINGS` in `test_public_interface.py`. This repository's own
+its `KNOWN`, the README's table and `SETTINGS` in `test_repository.py`. This repository's own
 `import-layers` need a new module's name as well.
 
 `_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
