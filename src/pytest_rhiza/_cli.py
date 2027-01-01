@@ -3,7 +3,7 @@
 ``uvx pytest-rhiza PATH`` runs the checks that only *read* a project. It never runs the project's
 own code: ``uvx`` has none of the project's dependencies, and the project may be a stranger's. So
 the checks that import it or run its examples are left out, its ``conftest.py`` is not loaded, and
-its pytest settings are not read.
+its pytest settings are not read. Given a URL, it does the same to a clone it deletes afterwards.
 
 By default it reports what is a mistake in any project. Most projects also break rules that are
 only rhiza's conventions, such as a ``test`` dependency group; ``--all`` adds those.
@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import tomllib
@@ -25,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from pytest_rhiza._notices import RhizaWarning
+from pytest_rhiza._process import GIT, GIT_LOCATION_ENV, run
 from pytest_rhiza._skips import PREFIX, STRICT_ENV, is_unmeasured
 from pytest_rhiza._source_folder import DOCTEST_FOLDERS_ENV
 
@@ -73,6 +75,13 @@ NO_SOURCE = frozenset({"benchmarks", "doc", "docs", "example", "examples", "scri
 
 LONGEST = 1500
 """Characters of one message in the text report. ``--json`` has all of it."""
+
+
+CLONE_TIMEOUT = 600
+"""Seconds a clone may take."""
+
+_URL = re.compile(r"(?:https|ssh)://|git@")
+"""What is cloned. Not every address git knows: ``ext::`` for one runs a command."""
 
 
 class _Collector:
@@ -228,23 +237,69 @@ def _shortened(message: str) -> str:
     return message if more <= 0 else f"{message[:LONGEST]} ... ({more} more characters, see --json)"
 
 
-def _as_text(root: Path, folders: str, collector: _Collector) -> str:
+def _without_login(text: str) -> str:
+    """Return text without the user names and passwords in its URLs, since a report gets passed on.
+
+    Examples:
+        >>> _without_login("https://me:secret@example.com/demo")
+        'https://example.com/demo'
+    """
+    return re.sub(r"(?<=://)[^/@\s]+@", "", text)
+
+
+@contextlib.contextmanager
+def _checkout(project: str, parser: argparse.ArgumentParser) -> Generator[Path, None, None]:
+    """Provide the folder of a project, which for a URL is a clone that is deleted afterwards.
+
+    The clone has every commit and tag, for the checks of the version, but of the files only
+    those of the newest commit (``blob:none``). Git fetches an older one if a check asks for it.
+
+    Args:
+        project: A folder or a URL.
+        parser: Ends the command if there is no such folder, or it cannot be cloned.
+
+    Yields:
+        The folder.
+    """
+    if not _URL.match(project):
+        folder = Path(project).resolve()
+        if not folder.is_dir():
+            parser.error(f"{project} is not a folder")
+        yield folder
+        return
+    shown = _without_login(project)
+    sys.stderr.write(f"cloning {shown}\n")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary, pytest.MonkeyPatch.context() as patch:
+        # A project that does not exist looks like a private one, and git would ask for a password.
+        patch.setenv("GIT_TERMINAL_PROMPT", "0")
+        folder = Path(temporary).resolve() / "project"
+        argv = [GIT, "clone", "--quiet", "--filter=blob:none", "--", project, str(folder)]
+        try:
+            done = run(argv, timeout=CLONE_TIMEOUT, on_timeout="the clone did not finish", without=GIT_LOCATION_ENV)
+        except pytest.fail.Exception as error:
+            parser.error(f"cannot clone {shown}: {error}")
+        if done.returncode != 0:
+            parser.error(f"cannot clone {shown}: {_printable(_without_login(done.stderr.strip()))}")
+        yield folder
+
+
+def _as_text(name: str, folders: str, collector: _Collector) -> str:
     """Return the report to read."""
-    lines = [f"{root}, source in {folders}", "", f"{len(collector.findings)} finding(s)"]
-    for message, name in collector.findings.items():
-        lines += ["", name, *(f"  {line}" for line in _shortened(message).splitlines())]
+    lines = [f"{name}, source in {folders}", "", f"{len(collector.findings)} finding(s)"]
+    for message, check in collector.findings.items():
+        lines += ["", check, *(f"  {line}" for line in _shortened(message).splitlines())]
     lines += ["", "Not checked"]
-    lines += [f"  {name}: {_shortened(message)}" for message, name in collector.gaps.items()]
+    lines += [f"  {check}: {_shortened(message)}" for message, check in collector.gaps.items()]
     return _printable("\n".join([*lines, f"  {LEFT_OUT}"]))
 
 
-def _as_json(root: Path, folders: str, collector: _Collector) -> str:
+def _as_json(name: str, folders: str, collector: _Collector) -> str:
     """Return the report for another program."""
     findings, gaps = (
-        [{"check": name, "message": message} for message, name in said.items()]
+        [{"check": check, "message": message} for message, check in said.items()]
         for said in (collector.findings, collector.gaps)
     )
-    report = {"root": str(root), "source_folders": folders.split(), "findings": findings, "not_checked": gaps}
+    report = {"root": name, "source_folders": folders.split(), "findings": findings, "not_checked": gaps}
     return json.dumps(report, indent=2)
 
 
@@ -255,14 +310,40 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Report mistakes in a Python project, without running its code or changing it.",
         epilog="Exit status: 0 without findings, 1 with findings, 2 if the checks could not run.",
     )
-    parser.add_argument("path", nargs="?", default=".", type=Path, help="the project (default: the current folder)")
+    parser.add_argument(
+        "project", nargs="?", default=".", help="a folder, or a URL to clone (default: the current folder)"
+    )
     parser.add_argument("--all", action="store_true", help="also report size limits and rhiza's conventions")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def _report(root: Path, name: str, options: argparse.Namespace) -> int:
     """Check a project and print the report.
+
+    Args:
+        root: The project's folder.
+        name: What to call it in the report.
+        options: The command line.
+
+    Returns:
+        The exit status.
+    """
+    folders = os.environ.get(DOCTEST_FOLDERS_ENV) or " ".join(source_folders(root))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv(DOCTEST_FOLDERS_ENV, folders)
+        collector, status, printed = _run(root, EVERYTHING if options.all else MISTAKES)
+    if status not in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
+        sys.stderr.write(f"the checks could not run:\n{printed}")
+        return 2
+    report = (_as_json if options.json else _as_text)(name, folders, collector)
+    # Bytes, because a Windows console may not have every character of a README.
+    sys.stdout.buffer.write(f"{report}\n".encode(sys.stdout.encoding, errors="replace"))
+    return 1 if collector.findings else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Check the project the command line names.
 
     Args:
         argv: The arguments, or None for those of the process.
@@ -272,18 +353,6 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = _build_parser()
     options = parser.parse_args(argv)
-    root = options.path.resolve()
-    if not root.is_dir():
-        parser.error(f"{options.path} is not a folder")
-
-    folders = os.environ.get(DOCTEST_FOLDERS_ENV) or " ".join(source_folders(root))
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv(DOCTEST_FOLDERS_ENV, folders)
-        collector, status, printed = _run(root, EVERYTHING if options.all else MISTAKES)
-    if status not in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
-        sys.stderr.write(f"the checks could not run:\n{printed}")
-        return 2
-    report = (_as_json if options.json else _as_text)(root, folders, collector)
-    # Bytes, because a Windows console may not have every character of a README.
-    sys.stdout.buffer.write(f"{report}\n".encode(sys.stdout.encoding, errors="replace"))
-    return 1 if collector.findings else 0
+    with _checkout(options.project, parser) as root:
+        name = _without_login(options.project) if _URL.match(options.project) else str(root)
+        return _report(root, name, options)
