@@ -144,17 +144,24 @@ def idle_tests(trees: Mapping[str, ast.Module]) -> list[Found]:
 
 
 def _imported(tree: ast.Module) -> dict[str, str]:
-    """Return the names a file imports from pytest and unittest, each with its module.
+    """Return what the names a file imports from or for pytest and unittest stand for.
 
     Examples:
         >>> _imported(ast.parse("from pytest import skip as leave, mark"))
         {'leave': 'pytest.skip', 'mark': 'pytest.mark'}
+        >>> _imported(ast.parse("import pytest as pt, pandas as pd"))
+        {'pt': 'pytest'}
     """
-    return {
-        alias.asname or alias.name: f"{node.module}.{alias.name}"
+    names = [
+        (alias.asname or alias.name, getattr(node, "module", alias.name), alias.name)
         for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module in _OFF
+        if isinstance(node, ast.Import | ast.ImportFrom)
         for alias in node.names
+    ]
+    return {
+        name: module if module == imported else f"{module}.{imported}"
+        for name, module, imported in names
+        if module in _OFF
     }
 
 
