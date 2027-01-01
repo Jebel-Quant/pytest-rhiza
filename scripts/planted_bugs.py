@@ -79,6 +79,7 @@ TESTS: dict[str, tuple[str, ...]] = {
     "_settings.py": ("test_package.py",),
     "_skips.py": ("test_package.py",),
     "_source_folder.py": ("test_check_docstrings.py",),
+    "_pytest_options.py": ("test_check_test_suite.py",),
     "_sources.py": ("test_check_imports.py", "test_check_test_suite.py"),
     "_template.py": ("test_check_workflows.py", "test_check_docs.py"),
     "_test_suite.py": ("test_check_test_suite.py",),

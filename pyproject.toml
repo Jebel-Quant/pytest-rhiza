@@ -119,7 +119,7 @@ reason = "Source modules are deliberately named test_*.py — they are pytest ch
 [tool.pytest-rhiza]
 import-layers = [
     ["_code_size", "_imports", "_notices", "_process", "_public_api", "_skips", "_test_suite", "_toml", "_versions"],
-    ["_bumpversion", "_discovery", "_fences", "_import_graph", "_release_state", "_settings", "_source_folder", "_template", "_workflows"],
+    ["_bumpversion", "_discovery", "_fences", "_import_graph", "_pytest_options", "_release_state", "_settings", "_source_folder", "_template", "_workflows"],
     ["_docs", "_layers", "_sources"],
     ["checks", "plugin"],
 ]

@@ -123,6 +123,7 @@ without a way to allow one place. `rhiza-test` does run it here. `_import_graph`
 
 `_test_suite` and `_code_size` serve the opt-in checks of the same names (rhiza#2098). They judge
 source text. A false alarm costs more than a miss, so `_test_suite` accepts a test when in doubt.
+`_pytest_options` finds the tests that `addopts` leaves out, in the settings file pytest would use.
 `_sources` finds and parses the files for all three.
 
 `_public_api` serves `test_public_api` (rhiza#2098), which imports the project through `_discovery`.

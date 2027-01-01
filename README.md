@@ -186,7 +186,8 @@ stands for a module, or a subpackage with everything in it. Every module has to 
   `check=True` for a child process and `warnings.simplefilter("error")` count as a check. So does a
   helper or fixture that contains one.
 - **A test that is switched off,** with `skip`, `skipif`, `importorskip` or `xfail`, or never
-  collected, because of `__test__ = False` or `collect_ignore`.
+  collected, because of `__test__ = False` or `collect_ignore`, or `--deselect`, `--ignore` or
+  `--ignore-glob` in pytest's `addopts`.
 
 List exceptions by test, file or folder. One that nothing needs any more fails too:
 
