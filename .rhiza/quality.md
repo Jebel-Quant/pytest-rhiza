@@ -63,7 +63,7 @@ defect are still worth looking for.
 | Which module may use what | `ruff.toml`, `import-layers` in `pyproject.toml` |
 | Public interface, documented settings | `tests/test_repository.py`, `tests/public_api.txt` |
 | CI wiring, systems and versions tested | `tests/test_repository.py` |
-| Versions of the gates' tools | `scripts/requirements.txt`, `tests/test_repository.py` |
+| Versions of uv and of every downloaded tool | `scripts/requirements.txt`, `tests/test_repository.py` |
 | Pinned actions, time limits, text pasted into scripts | `test_workflows` in the `rhiza-test` gate |
 | Checks that fail a correct project | `tests/test_package.py` |
 | Skips that read as passes | `tests/test_repository.py` |

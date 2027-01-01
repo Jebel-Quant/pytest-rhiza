@@ -1,15 +1,20 @@
-# The tools scripts/gates.py downloads, each in the one version it runs (#272). Without one, a new
-# release could turn CI red, or let something through, with no change here.
+# The tools that scripts/gates.py and the workflows download, each in the one version they run
+# (#272, #281). Without one, a new release could turn CI red, let something through, or break a
+# release of this package, with no change here. `setup-uv` reads the version of uv from here too.
 #
 # A file of its own rather than a dependency group: a group is resolved together with the package,
 # so what the tools need could raise the oldest versions that `lowest-deps` is there to test.
 # Dependabot proposes newer versions, major ones too.
 bandit==1.9.4
+cyclonedx-bom==9.0.2
 deptry==0.25.1
+git-cliff==2.14.2
 interrogate==1.7.0
 mypy==2.5.0
+packaging==26.4
 pip-audit==2.10.1
 pip-licenses==6.0.2
 prek==0.6.2
 ty==1.5.0
+uv==0.14.0
 xenon==0.9.3
