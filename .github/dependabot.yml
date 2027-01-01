@@ -12,6 +12,9 @@
 # github-actions ecosystem below had nothing keeping ci.yml current — and why the SHA
 # pins added alongside it would otherwise have gone stale unnoticed.
 
+# Every ecosystem waits 7 days before it proposes a release. A compromised one is usually taken down
+# within days, and what gets in here reaches every consumer. Security updates do not wait.
+
 version: 2
 updates:
   # Python dependencies using uv
@@ -29,6 +32,8 @@ updates:
       day: "tuesday"
       time: "09:00"
       timezone: "Asia/Dubai"
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -59,6 +64,8 @@ updates:
       day: "tuesday"
       time: "09:00"
       timezone: "Asia/Dubai"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -92,6 +99,8 @@ updates:
       day: "tuesday"
       time: "09:00"
       timezone: "Asia/Dubai"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"

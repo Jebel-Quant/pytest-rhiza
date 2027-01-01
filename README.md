@@ -322,7 +322,8 @@ python scripts/gates.py --list       # the command lines, without running anythi
 
 Branch protection requires `ci-gate`, which fails unless every job succeeded. `weekly.yml` runs
 what is too slow or noisy for every push: the newest dependency versions, the links in this file,
-and `scripts/planted_bugs.py`, which plants small bugs and counts how many the tests notice.
+whether an action was archived or found vulnerable, and `scripts/planted_bugs.py`, which plants
+small bugs and counts how many the tests notice.
 
 ### Design notes
 

@@ -29,6 +29,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -58,6 +60,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # README.md carries a lot of outbound links — the rhiza repo, the issue references, the
       # PyPI and licence links. `markdownlint` checks that a link is well-formed; only this
@@ -83,6 +87,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -94,3 +100,26 @@ jobs:
       # the bugs nobody noticed, also when enough of them were.
       - name: Plant bugs and run the tests
         run: uv run --group test python scripts/planted_bugs.py
+
+  workflows-online:
+    name: Actions that were archived, moved or found vulnerable
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: scripts/requirements.txt
+          enable-cache: true
+
+      # The `lint` gate runs arbitre without the network. These checks ask GitHub about each pinned
+      # action, and the answer can change with no commit here. Warnings fail the job, since nobody
+      # reads the log of a green one, and so does a question GitHub did not answer.
+      - name: Ask GitHub about the actions
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uvx --from "$(grep '^arbitre==' scripts/requirements.txt)" arbitre --online=strict --strict-exit

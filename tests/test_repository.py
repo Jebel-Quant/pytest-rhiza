@@ -258,7 +258,7 @@ def test_the_readme_lists_every_check() -> None:
 
 # The workflows keep what makes a green run mean something.
 #
-# ``actionlint`` proves they are valid. ``test_workflows`` runs in the ``rhiza-test``
+# ``arbitre`` proves they are valid. ``test_workflows`` runs in the ``rhiza-test``
 # gate. Neither has an opinion on a job missing from ``ci-gate``, or a system dropped from the
 # matrix, and each of those would leave every check green. Read by hand, because a YAML parser
 # would be one more dependency.
@@ -313,11 +313,11 @@ def test_every_downloaded_tool_has_one_version() -> None:
     assert all(pinned), by_gates
     used = {found[1]: found[2] for found in pinned if found}
 
-    # A workflow takes the line from the file, and `setup-uv` the version of uv.
-    for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+    # A workflow or a hook takes the line from the file, and `setup-uv` the version of uv.
+    for path in [*(ROOT / ".github" / "workflows").glob("*.yml"), ROOT / ".pre-commit-config.yaml"]:
         text = re.sub(r"(?m)^\s*#.*", "", path.read_text(encoding="utf-8"))
         for name in download.findall(text):
-            found = re.fullmatch(r"\"\$\(grep '\^([\w-]+)==' scripts/requirements\.txt\)\"", name)
+            found = re.fullmatch(r"\"\$\(grep '?\^([\w-]+)=='? scripts/requirements\.txt\)\"", name)
             assert found, f"{path.name}: {name}"
             used[found[1]] = TOOLS[found[1]]
         for step in text.split("astral-sh/setup-uv@")[1:]:

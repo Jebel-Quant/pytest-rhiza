@@ -11,7 +11,14 @@
    ```
 
 2. **Run the gates.** `scripts/gates.py` runs every CI gate locally. The README lists them
-   [under *The gates*](README.md#the-gates).
+   [under *The gates*](README.md#the-gates). After a change to a workflow,
+   [arbitre](https://arbitre.jdx.dev/run) can also run the jobs for your system here, in a
+   sandbox. uv looks for a project in the folders above too, so it has to be allowed to read them:
+
+   ```bash
+   uvx arbitre run --list                                 # which jobs can run on this machine
+   uvx arbitre run ci --job wheel --allow-read "$PWD"     # one job
+   ```
 
 3. **Commit and open a pull request.**
    - Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org/):

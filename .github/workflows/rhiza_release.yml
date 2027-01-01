@@ -106,6 +106,8 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A later step fetches the branches, which needs the token in a private repository.
+          persist-credentials: true
           fetch-depth: 0
 
       - name: Set Tag Variable
@@ -183,6 +185,8 @@ jobs:
           version-file: scripts/requirements.txt
 
       - name: Ensure release version is newer than latest published
+        # For its pipefail: without it, a failing `git tag` looks like a first release.
+        shell: bash
         env:
           TAG: ${{ steps.set_tag.outputs.tag }}
         run: |
@@ -238,6 +242,7 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Install uv
@@ -252,9 +257,10 @@ jobs:
 
       - name: Verify version matches tag
         if: hashFiles('pyproject.toml') != ''
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
         run: |
-          TAG_VERSION="${{ needs.tag.outputs.tag }}"
-          TAG_VERSION=${TAG_VERSION#v}
+          TAG_VERSION=${TAG#v}
           PROJECT_VERSION=$(uv version --short)
 
           # Normalize tag version to PEP 440 format for comparison.
@@ -324,13 +330,16 @@ jobs:
         # otherwise ship releases without any signature asset, which fails
         # OpenSSF Scorecard's Signed-Releases check.
         if: hashFiles('pyproject.toml') != '' && github.event.repository.private == false
-        run: cp "${{ steps.attest-sbom.outputs.bundle-path }}" sbom.cdx.json.sigstore.json
+        env:
+          BUNDLE: ${{ steps.attest-sbom.outputs.bundle-path }}
+        run: cp "$BUNDLE" sbom.cdx.json.sigstore.json
 
       - name: Upload SBOM artifacts
         if: hashFiles('pyproject.toml') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
+          if-no-files-found: error
           path: |
             sbom.cdx.json
             sbom.cdx.xml
@@ -348,7 +357,9 @@ jobs:
         # signature asset (*.intoto.jsonl) so consumers — and OpenSSF
         # Scorecard's Signed-Releases check — can verify the artifacts.
         if: steps.buildable.outputs.buildable == 'true' && github.event.repository.private == false
-        run: cp "${{ steps.provenance.outputs.bundle-path }}" dist/provenance.intoto.jsonl
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: cp "$BUNDLE" dist/provenance.intoto.jsonl
 
       - name: Upload dist artifact
         if: steps.buildable.outputs.buildable == 'true'
@@ -356,6 +367,7 @@ jobs:
         with:
           name: dist
           path: dist
+          if-no-files-found: error
 
   # Don't try to upload artifacts to GitHub Release at all
   # rhiza-allow: a release must not be stopped halfway through
@@ -370,6 +382,7 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Install uv
@@ -399,6 +412,9 @@ jobs:
         # rhiza-allow: a project without a package has no dist
         continue-on-error: true
 
+      # It also updates a draft that an earlier attempt left, which `gh release create` does not.
+      # Missing files are no error, because the two downloads above may find none.
+      # arbitre ignore=superfluous-actions,fail-fast-action-inputs
       - name: Create GitHub Release with artifacts
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
@@ -426,6 +442,7 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Download dist artifact
@@ -482,6 +499,7 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Install uv
@@ -505,10 +523,10 @@ jobs:
         if: needs.pypi.outputs.should_publish == 'true' && needs.pypi.result == 'success'
         env:
           REPO_URL: ${{ vars.PYPI_REPOSITORY_URL }}
+          TAG: ${{ needs.tag.outputs.tag }}
         run: |
           PACKAGE_NAME=$(uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['name'])")
-          VERSION="${{ needs.tag.outputs.tag }}"
-          VERSION=${VERSION#v}
+          VERSION=${TAG#v}
 
           if [ -z "$REPO_URL" ]; then
              LINK="https://pypi.org/project/$PACKAGE_NAME/$VERSION/"
