@@ -136,6 +136,7 @@ def test_which_values_come_from_outside() -> None:
         "- run: echo ${{ GITHUB.HEAD_REF }}",
         "- run: echo ${{ format('{0}', github.head_ref) }}",
         "- run: echo ${{ github.event.number }} ${{ inputs.name }}",
+        "- run: echo ${{ vars.NAME }}",
     ]
     safe = [
         "- run: echo ${{ github.event.number }}-${{ github.event.pull_request.head.sha }}",
@@ -144,9 +145,35 @@ def test_which_values_come_from_outside() -> None:
         "- run: echo a\n  env:\n    B: ${{ inputs.name }}",
         "- name: ${{ inputs.name }}\n  run: echo a",
         "- if: |\n    ${{ inputs.name }}\n  run: echo a",
+        "- run: echo ${{ needs.a.outputs.ref }} ${{ steps.b.outputs.ref }}",
     ]
 
     assert [script for script in [*outside, *safe] if pasted_values(script)] == outside
+
+
+def test_a_variable_pasted_into_a_script_is_found() -> None:
+    """If its value comes from outside. Read by the shell, as ``$A``, it stays text (#289)."""
+    title = "env:\n  A: ${{ github.event.pull_request.title }}\n"
+    outside = [
+        f"{title}jobs:\n- run: echo ${{{{ env.A }}}}",
+        f"{title}jobs:\n- run: echo ${{{{ env['a'] }}}}",
+        f"{title}jobs:\n- run: echo ${{{{ toJSON(env) }}}}",
+        f"{title}jobs:\n- run: echo ${{{{ join(env.*) }}}}",
+        f"{title}jobs:\n- env:\n    B: x-${{{{ env.A }}}}\n  run: echo ${{{{ env.B }}}}",
+        "- run: echo ${{ env.A }}\n  env:\n    B: b\n    A: |\n      a\n      ${{ inputs.a }}",
+        "env: {B: b, 'A': '${{ inputs.a }}'}\njobs:\n- run: echo ${{ env.A }}",
+        "- {env: {A: '${{ inputs.a }}'}, run: 'echo ${{ env.A }}'}",
+        "- env:\n    A: ${{ inputs.a }}\n- env:\n    A: a\n- run: echo ${{ env.A }}",
+    ]
+    safe = [
+        f"{title}jobs:\n- run: echo $A",
+        f"{title}jobs:\n- run: echo ${{{{ env.A == 'a' }}}} ${{{{ env.AB }}}} ${{{{ env.A-B }}}} ${{{{ my.env.A }}}}",
+        "env:\n  A: a\n  B: ${{ inputs.a == 'a' }}\njobs:\n- run: echo ${{ env.A }} ${{ env.B }} ${{ toJSON(env) }}",
+        "- env:\n    B: b\n  with:\n    A: ${{ inputs.a }}\n- run: echo ${{ env.A }}",
+        "- run: |\n    env:\n      A: $A\n    echo ${{ env.A }}",
+    ]
+
+    assert [text for text in [*outside, *safe] if pasted_values(text)] == outside
 
 
 def test_every_way_to_paste_a_value_is_found() -> None:

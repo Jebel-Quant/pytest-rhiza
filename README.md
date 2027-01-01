@@ -133,9 +133,11 @@ request is fine.
 - an action that is not pinned to a full commit
 - a job without `timeout-minutes`, which can hang for six hours
 - `continue-on-error: true`
-- a tag, a branch, an input, event text or a secret pasted into a `run:` script or the
-  `script:` of `actions/github-script`, where it runs as code; pass it through `env:` instead. An expression that only compares it, such as
-  `${{ github.ref == 'refs/heads/main' }}`, is fine
+- a tag, a branch, an input, event text, a secret or one of `vars` pasted into a `run:` script or
+  the `script:` of `actions/github-script`, where it runs as code. Set it under `env:` and write
+  `$NAME` in the script: `${{ env.NAME }}` pastes it as well, and is reported too. An expression
+  that only compares it, such as `${{ github.ref == 'refs/heads/main' }}`, is fine. Outputs of
+  steps and jobs are not reported, because the check cannot tell which of them hold such text
 
 To keep one on purpose, give the reason in a comment on that line or directly above it:
 

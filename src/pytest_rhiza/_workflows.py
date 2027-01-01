@@ -10,7 +10,7 @@ Each rule is a function from a file's text to the numbers of the lines that brea
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Set
 from itertools import dropwhile, islice, takewhile
 from pathlib import Path
 from typing import NamedTuple
@@ -45,11 +45,11 @@ _NOT_TEXT = re.compile(r"\bgithub\.event\.(?:\w+\.)*(?:number|id|sha)\b", re.IGN
 """Parts of an event that GitHub writes itself, as a number or a hash."""
 
 _OUTSIDE = re.compile(
-    r"(?<![\w.-])(?:github(?:\.(?:event|head_ref|ref|ref_name)\b|\.\*|(?![\w.-]))|inputs\b|secrets\b)",
+    r"(?<![\w.-])(?:github(?:\.(?:event|head_ref|ref|ref_name)\b|\.\*|(?![\w.-]))|(?:inputs|secrets|vars)\b)",
     re.IGNORECASE,
 )
-"""Values set outside the workflow, or all of ``github``, which holds some (#282). A secret is one
-although only an admin can set it: a ``$`` or a quote in it would still be read by the shell."""
+"""Values set outside the workflow, or all of ``github``, which holds some (#282). Secrets and ``vars``
+are among them although only an admin can set those: a ``$`` or a quote would still be read by the shell."""
 
 _STRING = re.compile(r"'(?:[^']|'')*'")
 _GROUP = re.compile(r"(?P<function>[\w-]*)\s*\((?P<arguments>[^()\[\]]*)\)|\[(?P<index>[^()\[\]]*)\]")
@@ -212,18 +212,89 @@ def _result_of_group(group: re.Match[str]) -> str:
     return " github.ref " if any(map(_gives_outside_text, inner)) else " "
 
 
-def _pastes_outside_text(expression: str) -> bool:
+def _with_variables(expression: str, variables: Set[str]) -> str:
+    """Return an expression with an outside value in place of each of these variables in ``env``.
+
+    Examples:
+        >>> _with_variables("env.A || env.B", {"A"})
+        ' github.ref  || env.B'
+    """
+    if not variables:
+        return expression
+    names = "|".join(map(re.escape, sorted(variables)))
+    pattern = rf"(?<![\w.-])env(?:\.(?:{names})(?![\w-])|\.\*|(?![\w.-]))"
+    return re.sub(pattern, " github.ref ", expression, flags=re.IGNORECASE)
+
+
+def _pastes_outside_text(expression: str, variables: Set[str] = frozenset()) -> bool:
     """Return whether an expression can put a value from outside into the script.
+
+    Args:
+        expression: What stands between the braces.
+        variables: The variables in ``env`` that hold such a value.
 
     Examples:
         >>> [_pastes_outside_text(text) for text in ("inputs.a || 'x'", "(inputs.a == 'x') && 'y' || 'z'")]
         [True, False]
     """
-    named = _NAMED_INDEX.sub(r".\1", expression)
+    named = _with_variables(_NAMED_INDEX.sub(r".\1", expression), variables)
     text, found = _NOT_TEXT.sub("", _STRING.sub("", named)), 1
     while found:
         text, found = _GROUP.subn(_result_of_group, text)
     return _gives_outside_text(text)
+
+
+def _entries(value: str) -> list[tuple[str, str]]:
+    """Return the keys and values of a mapping written in braces on one line.
+
+    Examples:
+        >>> _entries("{A: b, 'C': 'd'}"), _entries("text")
+        ([('A', 'b'), ('C', "'d'")], [])
+    """
+    return [(entry["key"].strip("\"'"), entry["value"]) for entry in _ENTRY.finditer(value) if entry["key"]]
+
+
+def _variables(text: str) -> Iterator[tuple[str, str]]:
+    r"""Yield the name of each variable under an ``env:``, with each line of its value.
+
+    Examples:
+        >>> list(_variables("env:\n  A: b\n  C: |\n    d\njobs:\n- env: {E: 'f'}\n  run: g\n"))
+        [('A', 'b'), ('C', '|'), ('C', 'd'), ('E', "'f'")]
+    """
+    above: Line | None = None
+    name = ""
+    for line in read_lines(text):
+        if above is not None and line.number > above.number and line.column <= above.column:
+            above = None
+        if above is not None:
+            name = line.key or name
+            yield name, line.script
+        elif line.key == "env":
+            above = line
+            yield from _entries(line.script)
+
+
+def _outside_variables(text: str) -> set[str]:
+    r"""Return the variables in ``env`` that hold a value set outside the workflow, also through another.
+
+    Where a variable is set does not matter, so one name set twice counts if either value does.
+
+    Examples:
+        >>> sorted(_outside_variables("env:\n  A: ${{ inputs.a }}\n  B: c\n  D: ${{ env.A }}\n"))
+        ['A', 'D']
+    """
+    values: dict[str, str] = {}
+    for name, value in _variables(text):
+        values[name] = f"{values.get(name, '')}\n{value}"
+    expressions = {name: [found[1] for found in _EXPRESSION.finditer(value)] for name, value in values.items()}
+    outside: set[str] = set()
+    while True:
+        found = {
+            name for name, texts in expressions.items() if any(_pastes_outside_text(text, outside) for text in texts)
+        }
+        if found == outside:
+            return outside
+        outside = found
 
 
 def _steps(text: str) -> list[list[Line]]:
@@ -249,8 +320,10 @@ def pasted_values(text: str) -> list[int]:
     r"""Return the lines of a script that hold a value set outside the workflow.
 
     GitHub puts the value into the script before the shell reads it, so a branch called
-    ``$(command)`` runs that command. In a variable from ``env:`` it stays text. An expression
-    that only compares such a value cannot hold it.
+    ``$(command)`` runs that command. In a variable from ``env:`` it stays text, if the script
+    reads it as ``$NAME``: ``${{ env.NAME }}`` is pasted like any other value (#289). An expression
+    that only compares such a value cannot hold it. Outputs of steps and jobs are not reported,
+    since nothing here says which of them hold one.
 
     Examples:
         >>> pasted_values("- run: echo ${{ github.head_ref }}\n  env:\n    REF: ${{ github.head_ref }}\n")
@@ -261,10 +334,11 @@ def pasted_values(text: str) -> list[int]:
         [2]
     """
     found = set()
+    variables = _outside_variables(text)
     for script in (script for step in _steps(text) for script in _scripts(step)):
         code = "\n".join(line.script for line in script)
         for expression in _EXPRESSION.finditer(code):
-            if _pastes_outside_text(expression[1]):
+            if _pastes_outside_text(expression[1], variables):
                 found.add(script[code.count("\n", 0, expression.start())].number)
     return sorted(found)
 
