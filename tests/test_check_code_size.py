@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 from conftest import Subject
@@ -67,6 +68,28 @@ def test_only_the_projects_own_source_is_measured(subject: Callable[..., Subject
     subject({**files, ".rhiza/template.lock": "files:\n- src/c.py\n"}).fails(
         "test_code_size", "1 above the limit of 70 lines in a function", "src/b.py:1: f has 71."
     )
+
+
+def test_a_file_that_is_not_valid_python_is_named(subject: Callable[..., Subject]) -> None:
+    """In all three checks that parse files. Strict mode fails, unless the project says it is data (#287)."""
+    checks = "test_code_size test_imports test_test_suite"
+    test = "def test_a():\n    assert 1\n"
+    project = subject(
+        {"src/a.py": "x = 1\n", "src/job.py": "import {{ a }}\n", "tests/test_a.py": test, "tests/b.py": "def f(:\n"}
+    )
+    version = f"not valid for Python {sys.version_info.major}.{sys.version_info.minor}: "
+    strict, one, both = (
+        ("--rhiza-strict",),
+        *({"RHIZA_DOCTEST_EXCLUDE": data} for data in ("src/job.py", "src/job.py tests/b.py")),
+    )
+
+    project.passes(checks, "7 passed, 1 skipped", "are not valid Python: src/job.py, tests/b.py")
+    output = project.fails(checks, f"{version}src/job.py, tests/b.py. Name files that are data", args=strict)
+    assert f"{version}src/job.py. " in output, output
+    assert f"{version}tests/b.py. " in output, output
+    assert "passed" not in output, output
+    project.fails("test_imports", f"{version}tests/b.py. ", args=strict, env=one)
+    project.passes(checks, "7 passed, 1 skipped", "are not valid Python: src/job.py, tests/b.py", args=strict, env=both)
 
 
 def test_a_missing_source_folder_is_named(subject: Callable[..., Subject]) -> None:

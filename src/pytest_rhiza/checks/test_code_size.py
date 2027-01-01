@@ -29,7 +29,7 @@ from pytest_rhiza._sources import parsed_files, source_folders
 def source(root: Path, pytestconfig: pytest.Config) -> dict[str, ast.Module]:
     """Return the project's own source files, parsed, by their path."""
     strict = strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ)
-    trees = parsed_files(root, source_folders(root, strict=strict))
+    trees = parsed_files(root, source_folders(root, strict=strict), strict=strict)
     if not trees:
         pytest.skip("no Python files in the source folders")
     return {file.relative_to(root).as_posix(): tree for file, tree in trees.items()}

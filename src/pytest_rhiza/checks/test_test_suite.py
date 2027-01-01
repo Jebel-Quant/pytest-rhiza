@@ -14,20 +14,22 @@ and one that nothing needs any more has to go.
 from __future__ import annotations
 
 import ast
+import os
 from pathlib import Path
 
 import pytest
 
 from pytest_rhiza._settings import TABLE, read_settings
-from pytest_rhiza._skips import unmeasured
+from pytest_rhiza._skips import strict_requested, unmeasured
 from pytest_rhiza._sources import parsed_files
 from pytest_rhiza._test_suite import Found, idle_tests, switched_off, without_allowed
 
 
 @pytest.fixture(scope="module")
-def suite(root: Path) -> dict[str, ast.Module]:
+def suite(root: Path, pytestconfig: pytest.Config) -> dict[str, ast.Module]:
     """Return the project's own test files, parsed, by their path."""
-    trees = parsed_files(root, [root / "tests"])
+    strict = strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ)
+    trees = parsed_files(root, [root / "tests"], strict=strict)
     if not trees:
         unmeasured("no Python files of the project's own in tests")
     return {file.relative_to(root).as_posix(): tree for file, tree in trees.items()}

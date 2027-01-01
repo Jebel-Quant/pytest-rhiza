@@ -99,7 +99,7 @@ SKIPS = {
     "_bumpversion.py": (4, 0),
     "_release_state.py": (0, 3),
     "_skips.py": (1, 0),
-    "_sources.py": (0, 1),
+    "_sources.py": (0, 2),
     "checks/test_cargo_toml.py": (5, 0),
     "checks/test_code_size.py": (1, 0),
     "checks/test_docs.py": (4, 0),

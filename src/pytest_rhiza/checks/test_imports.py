@@ -34,15 +34,21 @@ from pytest_rhiza._sources import parsed_files, source_folders
 
 
 @pytest.fixture(scope="module")
-def sources(root: Path, pytestconfig: pytest.Config) -> list[Path]:
-    """Return the project's source folders."""
-    return source_folders(root, strict=strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ))
+def strict(pytestconfig: pytest.Config) -> bool:
+    """Return whether strict mode is on."""
+    return strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ)
 
 
 @pytest.fixture(scope="module")
-def trees(root: Path, sources: list[Path]) -> dict[Path, ast.Module]:
+def sources(root: Path, strict: bool) -> list[Path]:
+    """Return the project's source folders."""
+    return source_folders(root, strict=strict)
+
+
+@pytest.fixture(scope="module")
+def trees(root: Path, sources: list[Path], strict: bool) -> dict[Path, ast.Module]:
     """Return the project's own Python files, parsed."""
-    parsed = parsed_files(root, [*sources, root / "tests"])
+    parsed = parsed_files(root, [*sources, root / "tests"], strict=strict)
     if not parsed:
         pytest.skip("no Python files in the source folders or in tests")
     return parsed

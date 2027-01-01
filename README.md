@@ -116,7 +116,8 @@ directly and the code is not in `src`.
 A module that cannot be imported fails the check, since its examples did not run. If only an
 optional third-party package is missing, or one of several folders, that is a warning, and a
 failure in [strict mode](#strict-mode). Name Python files that are data, such as templates, in
-`RHIZA_DOCTEST_EXCLUDE="src/*/templates"`.
+`RHIZA_DOCTEST_EXCLUDE="src/*/templates"`. The checks that only read the code need that in strict
+mode too, if such a file is not valid Python.
 
 ### Versions and tags
 
@@ -215,7 +216,8 @@ underscore are left out.
 
 A skipped check reads as a pass. `--rhiza-strict` or `RHIZA_STRICT=1` fails a check that skipped
 because something was *missing*: the tags or commits in a shallow clone, a working `bash`, a source
-folder, an optional package, the record of the public API. Such a reason starts with `unmeasured:`.
+folder, an optional package, the record of the public API. A file that is not valid for the Python
+running the checks counts too. Such a reason starts with `unmeasured:`.
 A check that has nothing to judge, such as the layers of a project that lists none, still skips.
 
 It is off by default. A repository without a release has no tags yet, so it fails in strict mode
