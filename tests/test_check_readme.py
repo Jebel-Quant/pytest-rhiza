@@ -14,9 +14,11 @@ from conftest import Subject
 from pytest_rhiza import _fences
 from pytest_rhiza._fences import (
     SHELL_LABELS,
+    PyconFence,
     bash_usable,
     classify_bash_blocks,
     find_fences,
+    pycon_doctest,
     skip_reason,
     working_bash,
 )
@@ -266,3 +268,14 @@ def test_the_answer_about_bash_is_kept(git_folder: Path, monkeypatch: pytest.Mon
 
     monkeypatch.setattr(_fences.subprocess, "run", None)
     assert bash_usable() is True
+
+
+def test_pycon_doctest_omits_skipped_fences_from_docstring() -> None:
+    """Skipped fences neither produce examples nor appear in the assembled docstring."""
+    kept = PyconFence(0, 1, ">>> 1 + 1\n2", skipped=False)
+    omitted = PyconFence(1, 5, ">>> broken", skipped=True)
+
+    doc = pycon_doctest([kept, omitted], "README.md", {})
+
+    assert len(doc.examples) == 1
+    assert doc.docstring == ">>> 1 + 1\n2"

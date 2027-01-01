@@ -5,9 +5,12 @@ One project holds many cases where it can, since the check names every module it
 
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import logging
 import re
 import sys
+import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -334,3 +337,54 @@ def test_a_same_named_package_from_elsewhere_is_replaced_then_restored(
 
     assert files == [root / "src/disc_dup/__init__.py", root / "src/disc_dup/mod.py"]
     assert sys.modules["disc_dup"] is installed
+
+
+def test_discovery_helper_edge_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Missing-dependency filtering, eviction locations, and unloaded script specs are reported accurately."""
+    # Non-ModuleNotFoundError ImportError and nameless ModuleNotFoundError are broken, not optional deps.
+    pkg = tmp_path / "src" / "disc_err"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "imp.py").write_text('raise ImportError("bad", name="third_party.mod")\n', encoding="utf-8")
+    (pkg / "nameless.py").write_text('raise ModuleNotFoundError("no name")\n', encoding="utf-8")
+
+    broken: list[tuple[str, str]] = []
+    uninstalled: list[tuple[str, str]] = []
+    with monkeypatch.context() as patch:
+        list(iter_doctest_modules(logging.getLogger(__name__), patch, [tmp_path / "src"], broken, uninstalled))
+    assert [name for name, _ in broken] == ["disc_err.imp", "disc_err.nameless"]
+    assert uninstalled == []
+
+    # Evicting a shadowed package logs either its path or "an unknown location" when it has no __path__.
+    shadow_pkg = tmp_path / "evict" / "disc_shadow"
+    shadow_pkg.mkdir(parents=True)
+    (shadow_pkg / "__init__.py").write_text("", encoding="utf-8")
+    caplog.set_level(logging.INFO)
+
+    elsewhere = (tmp_path / "elsewhere").resolve()
+    for fake_path, expected in (
+        ([str(elsewhere)], str([str(elsewhere)])),
+        (None, "an unknown location"),
+    ):
+        fake = types.ModuleType("disc_shadow")
+        if fake_path is not None:
+            fake.__path__ = fake_path
+        caplog.clear()
+        with monkeypatch.context() as patch:
+            patch.setitem(sys.modules, "disc_shadow", fake)
+            list(iter_doctest_modules(logging.getLogger(__name__), patch, [tmp_path / "evict"], [], []))
+        assert expected in caplog.text
+
+    # Loose scripts whose importlib spec or loader is missing fail as ImportError (not AttributeError).
+    loose_dir = tmp_path / "loose"
+    loose_dir.mkdir()
+    (loose_dir / "tool.py").write_text("VALUE = 1\n", encoding="utf-8")
+    for spec in (None, importlib.machinery.ModuleSpec("_rhiza_loose_tool", loader=None)):
+        broken_loose: list[tuple[str, str]] = []
+        with monkeypatch.context() as patch:
+            patch.setattr(importlib.util, "spec_from_file_location", lambda *_args, _s=spec: _s)
+            list(iter_doctest_modules(logging.getLogger(__name__), patch, [loose_dir], broken_loose, []))
+        assert len(broken_loose) == 1
+        assert broken_loose[0][1].startswith("ImportError:")

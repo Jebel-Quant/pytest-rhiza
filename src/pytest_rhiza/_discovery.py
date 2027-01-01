@@ -216,7 +216,6 @@ def _iter_modules_from_path(
             else:
                 logger.exception("Could not import module %s", module_name)
                 broken.append((module_name, f"{type(e).__name__}: {e}"))
-            continue
 
 
 def _find_packages(src_path: Path) -> Iterator[Path]:
@@ -419,7 +418,7 @@ def _load_script(monkeypatch: pytest.MonkeyPatch, name: str, path: Path) -> Modu
     if str(path.parent) not in sys.path:
         monkeypatch.setattr(sys, "path", [*sys.path, str(path.parent)])
     spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:  # pragma: no cover - defensive
+    if spec is None or spec.loader is None:
         raise ImportError(path)
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, module)

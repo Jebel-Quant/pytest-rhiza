@@ -238,11 +238,11 @@ def test_doctests(
     values = read_rhiza_env(root / RHIZA_ENV_PATH)
     folders = doctest_folders(root, values)
 
-    logger.info("Starting doctest discovery in: %s", [str(f) for f in folders] or "(nothing configured)")
     if not folders:
         configured = configured_label(values)
         logger.info("No doctest folder exists (looked for: %s) — skipping doctests", configured)
         unmeasured(f"No doctest folder found (looked for: {configured})")
+    logger.info("Starting doctest discovery in: %s", [str(f) for f in folders])
 
     excluded, unmatched = excluded_files(root, folders)
     _report_excluded(root, excluded, unmatched)

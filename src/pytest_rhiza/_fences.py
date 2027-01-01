@@ -664,6 +664,7 @@ def pycon_doctest(fences: Sequence[PyconFence], filename: str, globs: dict[str, 
     """
     parser = doctest.DocTestParser()
     examples: list[doctest.Example] = []
+    bodies: list[str] = []
     for fence in fences:
         if fence.skipped:
             continue
@@ -678,7 +679,8 @@ def pycon_doctest(fences: Sequence[PyconFence], filename: str, globs: dict[str, 
         for example in parsed:
             example.lineno += fence.line
             examples.append(example)
-    docstring = "\n".join(fence.body for fence in fences if not fence.skipped)
+        bodies.append(fence.body)
+    docstring = "\n".join(bodies)
     return doctest.DocTest(examples, globs, filename, filename, 0, docstring)
 
 
