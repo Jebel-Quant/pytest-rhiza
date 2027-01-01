@@ -37,11 +37,11 @@ _NOT_TEXT = re.compile(r"\bgithub\.event\.(?:\w+\.)*(?:number|id|sha)\b", re.IGN
 """Parts of an event that GitHub writes itself, as a number or a hash."""
 
 _OUTSIDE = re.compile(
-    r"(?<![\w.-])(?:github\.(?:event|head_ref|ref|ref_name)\b|inputs\.|secrets\b)",
+    r"(?<![\w.-])(?:github(?:\.(?:event|head_ref|ref|ref_name)\b|\.\*|(?![\w.-]))|inputs\b|secrets\b)",
     re.IGNORECASE,
 )
-"""Values set outside the workflow. A secret is one although only an admin can set it: a ``$``
-or a quote in it would still be read by the shell."""
+"""Values set outside the workflow, or all of ``github``, which holds some (#282). A secret is one
+although only an admin can set it: a ``$`` or a quote in it would still be read by the shell."""
 
 _STRING = re.compile(r"'(?:[^']|'')*'")
 _GROUP = re.compile(r"(?P<function>[\w-]*)\s*\((?P<arguments>[^()\[\]]*)\)|\[(?P<index>[^()\[\]]*)\]")

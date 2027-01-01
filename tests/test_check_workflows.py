@@ -187,6 +187,14 @@ def test_an_expression_that_only_compares_is_fine() -> None:
         "fromJSON(inputs.list)[0]",
         "github.event.inputs[inputs.a == 'b' && 'c' || 'd']",
         "github.event.commits[0].message",
+        "toJSON(inputs)",
+        "toJSON(github)",
+        "toJSON( GitHub )",
+        "inputs[matrix.name]",
+        "github[matrix.name]",
+        "github[matrix.name].title",
+        "join(github.*, ' ')",
+        "join(inputs.*, ' ')",
     ]
     safe = [
         "github.ref == 'refs/heads/main'",
@@ -197,6 +205,15 @@ def test_an_expression_that_only_compares_is_fine() -> None:
         "startsWith(github.ref, 'refs/tags/') && contains(toJSON(github.event.commits), 'x')",
         "format('{0}', github.ref == 'a')",
         "'inputs.name || (github.ref'",
+        "toJSON(inputs) == '{}'",
+        "contains(toJSON(github), 'x')",
+        "github.sha",
+        "github.repository",
+        "github['run_id']",
+        "env.github",
+        "steps.github.outputs.inputs",
+        "matrix.github-token",
+        "env[github.job]",
     ]
 
     found = [text for text in [*outside, *safe] if pasted_values(f"- run: echo ${{{{ {text} }}}}")]
