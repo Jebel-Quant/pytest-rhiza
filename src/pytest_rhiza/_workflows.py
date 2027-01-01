@@ -25,7 +25,13 @@ _BLOCK_SCALAR = re.compile(r"[|>][-+\d]*$")
 _COMMIT = re.compile(r"@[0-9a-f]{40}$")
 _DIGEST = re.compile(r"^docker://.+@sha256:[0-9a-f]{64}$")
 
-_EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
+_EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
+
+_NAMED_INDEX = re.compile(r"\[\s*'([\w-]+)'\s*\]")
+"""``github['head_ref']`` is another way to write ``github.head_ref``."""
+
+_JAVASCRIPT = "actions/github-script@"
+"""The action that runs its input ``script``. To other actions that name can mean anything."""
 
 _NOT_TEXT = re.compile(r"\bgithub\.event\.(?:\w+\.)*(?:number|id|sha)\b", re.IGNORECASE)
 """Parts of an event that GitHub writes itself, as a number or a hash."""
@@ -53,7 +59,8 @@ class Line(NamedTuple):
         column: Where its key starts, or its text when it has no key.
         key: The key, or an empty string.
         value: What follows the key, without a comment or quotes.
-        script: The code on this line, when it belongs to a ``run:``.
+        script: The code on this line, when it belongs to a ``run:`` or a ``script:``.
+        item: Whether a list item, such as a step, starts with this key.
     """
 
     number: int
@@ -61,6 +68,7 @@ class Line(NamedTuple):
     key: str
     value: str
     script: str
+    item: bool = False
 
 
 def _plain(value: str) -> str:
@@ -85,8 +93,8 @@ def _read_line(number: int, raw: str) -> Line:
         return Line(number, _indent(raw), "", "", "")
     key, value = found["key"].strip("\"'"), _plain(found["value"] or "")
     # `run:` with nothing after it is the table under `defaults:`, not a script.
-    script = (found["value"] or "") if key == "run" and value else ""
-    return Line(number, len(found["before"]), key, value, script)
+    script = (found["value"] or "") if key in ("run", "script") and value else ""
+    return Line(number, len(found["before"]), key, value, script, "-" in found["before"])
 
 
 def read_lines(text: str) -> Iterator[Line]:
@@ -101,15 +109,15 @@ def read_lines(text: str) -> Iterator[Line]:
     Examples:
         >>> for line in read_lines("- run: |\n    uses: x\n  shell: bash\n"):
         ...     print(line)
-        Line(number=1, column=2, key='run', value='|', script='|')
-        Line(number=2, column=4, key='', value='', script='uses: x')
-        Line(number=3, column=2, key='shell', value='bash', script='')
+        Line(number=1, column=2, key='run', value='|', script='|', item=True)
+        Line(number=2, column=4, key='', value='', script='uses: x', item=False)
+        Line(number=3, column=2, key='shell', value='bash', script='', item=False)
     """
     inside: Line | None = None
     for number, raw in enumerate(text.splitlines(), 1):
         code = raw.strip()
         if inside is not None and code and _indent(raw) > inside.column:
-            yield Line(number, _indent(raw), "", "", code if inside.key == "run" else "")
+            yield Line(number, _indent(raw), "", "", code if inside.script else "")
         elif code and not code.startswith("#"):
             line = _read_line(number, raw)
             inside = line if line.script or _BLOCK_SCALAR.match(line.value) else None
@@ -177,10 +185,30 @@ def _pastes_outside_text(expression: str) -> bool:
         >>> [_pastes_outside_text(text) for text in ("inputs.a || 'x'", "(inputs.a == 'x') && 'y' || 'z'")]
         [True, False]
     """
-    text, found = _NOT_TEXT.sub("", _STRING.sub("", expression)), 1
+    named = _NAMED_INDEX.sub(r".\1", expression)
+    text, found = _NOT_TEXT.sub("", _STRING.sub("", named)), 1
     while found:
         text, found = _GROUP.subn(_result_of_group, text)
     return _gives_outside_text(text)
+
+
+def _steps(text: str) -> list[list[Line]]:
+    """Return the lines of a workflow by step. What comes before the first one is a part of its own."""
+    steps: list[list[Line]] = [[]]
+    for line in read_lines(text):
+        if line.item:
+            steps.append([])
+        steps[-1].append(line)
+    return steps
+
+
+def _scripts(step: list[Line]) -> Iterator[list[Line]]:
+    """Yield the lines of each script in a step: its ``run:``, or the input of ``actions/github-script``."""
+    javascript = any(line.key == "uses" and line.value.startswith(_JAVASCRIPT) for line in step)
+    keys = ("run", "script") if javascript else ("run",)
+    for index, line in enumerate(step):
+        if line.script and line.key in keys:
+            yield [line, *takewhile(lambda later: not later.key, step[index + 1 :])]
 
 
 def pasted_values(text: str) -> list[int]:
@@ -195,10 +223,16 @@ def pasted_values(text: str) -> list[int]:
         [1]
         >>> pasted_values("- run: echo ${{ github.event.number }} ${{ github.event_name }}\n")
         []
+        >>> pasted_values("- run: |\n    echo ${{\n      inputs['name'] }}\n")
+        [2]
     """
-    return [
-        line.number for line in read_lines(text) if any(map(_pastes_outside_text, _EXPRESSION.findall(line.script)))
-    ]
+    found = set()
+    for script in (script for step in _steps(text) for script in _scripts(step)):
+        code = "\n".join(line.script for line in script)
+        for expression in _EXPRESSION.finditer(code):
+            if _pastes_outside_text(expression[1]):
+                found.add(script[code.count("\n", 0, expression.start())].number)
+    return sorted(found)
 
 
 def _jobs(text: str) -> Iterator[tuple[Line, set[str]]]:

@@ -149,6 +149,30 @@ def test_which_values_come_from_outside() -> None:
     assert [script for script in [*outside, *safe] if pasted_values(script)] == outside
 
 
+def test_every_way_to_paste_a_value_is_found() -> None:
+    """With the line the expression starts on. ``script:`` is code for one action alone."""
+    script = (
+        "- uses: actions/{}\n  with:\n    script: |\n      // ${{{{ inputs.a }}}}\n      log('${{{{ inputs.b }}}}')\n"
+    )
+    cases = [
+        ("- run: echo ${{ github['head_ref'] }}", [1]),
+        ("- run: echo ${{ inputs[ 'name' ] }}", [1]),
+        ("- run: echo ${{ github['event']['number'] }}", []),
+        ("- run: |\n    echo a\n\n    echo ${{\n      github.head_ref\n    }} ${{ inputs.a }}", [4, 6]),
+        ("- run: |\n    echo ${{\n      github.ref == 'a' }}", []),
+        ("- run: echo ${{\n- run: echo }} ${{ matrix.a }} inputs.a", []),
+        (script.format("github-script@v8"), [4, 5]),
+        ("- with:\n    script: log('${{ inputs.a }}')\n  uses: actions/github-script@v8", [2]),
+        (script.format("other@v8"), []),
+        (script.format("github-script@v8").replace("script:", "text:"), []),
+        (f"- uses: actions/github-script@v8\n{script.format('other@v8')}", []),
+        ("- run: |\n    echo\n  with:\n    script: |\n      ${{ inputs.a }}", []),
+    ]
+
+    for text, lines in cases:
+        assert pasted_values(text) == lines, text
+
+
 def test_an_expression_that_only_compares_is_fine() -> None:
     """Its result is ``true``, ``false`` or a fixed text. Whatever can give the value itself is not."""
     outside = [
