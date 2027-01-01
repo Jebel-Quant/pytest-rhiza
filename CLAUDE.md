@@ -58,6 +58,9 @@ The exception is ruff's own complexity limit in `ruff.toml`. The stricter count,
 `lint` gate. The versions of the tools are in `scripts/requirements.txt`, where Dependabot proposes
 newer ones (#272). A tool a new gate or a workflow downloads goes there too, and so does uv (#281).
 
+The workflows are checked by `arbitre`, a hook and so part of `lint`. Its rules are in
+`.github/arbitre.yaml`. Accept a finding with `# arbitre ignore=<rule>` above the step, and the reason.
+
 **Some tests hold a rule or a list rather than a behaviour**, so that a quality once reached
 does not slip: those in `tests/test_repository.py`, and the valid projects at the end of
 `tests/test_package.py`. When one fails because of a

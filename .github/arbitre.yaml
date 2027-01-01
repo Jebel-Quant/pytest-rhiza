@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jdx/arbitre/main/schema/arbitre-config.json
+#
+# arbitre checks the workflows and dependabot.yml: as a hook, so in the `lint` gate too, and in
+# weekly.yml with the checks that ask GitHub. `uvx arbitre --explain <rule>` says what a rule is for.
+profile: default
+
+# From the pedantic profile, the rules about a token within reach of a step that does not need it,
+# and about a green run that produced nothing. The rest of that profile is left out on purpose:
+# `mutable-runner-label` for one, since this package has to work on whatever `*-latest` is.
+rules:
+  persisted-credentials: error
+  fail-fast-action-inputs: error
+  template-injection:
+    level: error
+    pedantic: true
+  # An ignore comment that no longer does anything has to go.
+  unused-ignore: error

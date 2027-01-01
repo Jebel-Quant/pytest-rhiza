@@ -5,6 +5,7 @@
 # A file of its own rather than a dependency group: a group is resolved together with the package,
 # so what the tools need could raise the oldest versions that `lowest-deps` is there to test.
 # Dependabot proposes newer versions, major ones too.
+arbitre==3.3.0
 bandit==1.9.4
 cyclonedx-bom==9.0.2
 deptry==0.25.1

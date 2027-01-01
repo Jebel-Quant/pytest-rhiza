@@ -26,10 +26,19 @@ repos:
   # (CLAUDE.md), and a job that silently never runs reads as green — the `rhiza_weekly.yml`
   # failure mode weekly.yml's own header describes as "a red job waiting for its first
   # Monday" (#74).
-  - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.9
+  #
+  # arbitre began as a fork of actionlint and has its checks, and adds those for security. Its
+  # settings are in .github/arbitre.yaml. It publishes no hook, so this one is local, and takes the
+  # version from scripts/requirements.txt, where Dependabot finds it. It checks the scripts in
+  # `run:` only where shellcheck is installed, as on GitHub's Ubuntu runners.
+  - repo: local
     hooks:
-      - id: actionlint
+      - id: arbitre
+        name: arbitre
+        language: system
+        entry: bash -c 'uvx --from "$(grep ^arbitre== scripts/requirements.txt)" arbitre'
+        files: ^(\.github/(workflows/.*\.ya?ml|dependabot\.yml|arbitre\.yaml)|scripts/requirements\.txt)$
+        pass_filenames: false
 
   # Rules live in .markdownlint.yaml (#74).
   #

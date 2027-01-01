@@ -65,6 +65,7 @@ defect are still worth looking for.
 | CI wiring, systems and versions tested | `tests/test_repository.py` |
 | Versions of uv and of every downloaded tool | `scripts/requirements.txt`, `tests/test_repository.py` |
 | Pinned actions, time limits, text pasted into scripts | `test_workflows` in the `rhiza-test` gate |
+| Mistakes and security holes in workflows, Dependabot's settings | `arbitre` in the `lint` gate, and weekly with `--online`; rules in `.github/arbitre.yaml` |
 | Checks that fail a correct project | `tests/test_package.py` |
 | Skips that read as passes | `tests/test_repository.py` |
 
