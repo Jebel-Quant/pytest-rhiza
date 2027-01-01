@@ -8,7 +8,7 @@ name in the tests checks something.
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import NamedTuple
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -85,13 +85,18 @@ def _checks(function: Function) -> bool:
     )
 
 
-def _scopes(body: list[ast.stmt], name: str) -> Iterator[tuple[str, Function | ast.ClassDef]]:
-    """Yield the functions and classes in a file or class, each class before what it holds."""
+def _scopes(body: Iterable[ast.AST], name: str) -> Iterator[tuple[str, Function | ast.ClassDef]]:
+    """Yield the functions and classes in a file or class, each class before what it holds.
+
+    Those inside an ``if``, a ``try`` or a ``with`` too (#271), but not those inside a function.
+    """
     for node in body:
         if isinstance(node, Function | ast.ClassDef):
             yield f"{name}::{node.name}", node
         if isinstance(node, ast.ClassDef):
             yield from _scopes(node.body, f"{name}::{node.name}")
+        elif not isinstance(node, Function | ast.expr):
+            yield from _scopes(ast.iter_child_nodes(node), name)
 
 
 def _is_test_file(name: str) -> bool:

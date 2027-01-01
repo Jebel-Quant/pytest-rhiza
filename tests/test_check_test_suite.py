@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable
+from textwrap import indent
 
 from conftest import Subject
 
@@ -59,6 +60,7 @@ def test_a_test_that_checks_something_passes() -> None:
         "def test_a():\n    subprocess.run(['a'], check=True)\n",
         "def helper():\n    f()\n",
         "class A:\n    def test(self):\n        raise AssertionError\n",
+        "if A:\n    def helper():\n        def test_a():\n            f()\n",
     ]
 
     assert [body for body in bodies if idle_tests(_parsed(body)) or switched_off(_parsed(body))] == []
@@ -83,6 +85,27 @@ def test_a_test_that_checks_nothing_is_found() -> None:
         assert [f"{name} (line {line})" for name, line in idle_tests(_parsed(body))] == [place], body
 
 
+def test_a_test_inside_another_statement_is_found() -> None:
+    """In a file and in a class, where pytest collects it too."""
+    test = "{0}def test_{1}():\n{0}    f()\n"
+    a, b = (test.format("    ", name) for name in "ab")
+    blocks = [
+        (f"if A:\n{a}else:\n{b}", [2, 5]),
+        (f"if A:\n    pass\nelif B:\n{a}", [4]),
+        (f"try:\n{a}except E:\n{b}", [2, 5]),
+        (f"try:\n    f()\nexcept E:\n    pass\nelse:\n{a}finally:\n{b}", [6, 9]),
+        (f"with A:\n{a}", [2]),
+        (f"for x in y:\n{a}", [2]),
+    ]
+
+    for body, lines in blocks:
+        names = ["test_a", "test_b"][: len(lines)]
+        found = [(f"tests/test_a.py::{name}", line) for name, line in zip(names, lines, strict=True)]
+        assert idle_tests(_parsed(body)) == found, body
+        inside = [(name.replace("::", "::TestA::"), line + 1) for name, line in found]
+        assert idle_tests(_parsed(f"class TestA:\n{indent(body, '    ')}")) == inside, body
+
+
 def test_a_test_that_is_switched_off_is_found() -> None:
     """However it is done, by the innermost name around it."""
     cases = [
@@ -95,6 +118,7 @@ def test_a_test_that_is_switched_off_is_found() -> None:
             "class TestA:\n    def test_a(self):\n        assert self.skipTest('x')\n",
             "tests/test_a.py::TestA::test_a (line 3)",
         ),
+        ("if A:\n    def test_a():\n        assert pytest.skip()\n", "tests/test_a.py::test_a (line 3)"),
         ("pytestmark = pytest.mark.skip\n", "tests/test_a.py (line 1)"),
         ("np = pytest.importorskip('numpy')\n", "tests/test_a.py (line 1)"),
     ]
