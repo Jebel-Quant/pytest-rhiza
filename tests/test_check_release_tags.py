@@ -26,7 +26,7 @@ from pytest_rhiza._release_state import (
     merged_bump_date,
     stalled_for,
 )
-from pytest_rhiza._versions import assert_declared_version_not_behind_tag, toml_version
+from pytest_rhiza._versions import assert_declared_version_not_behind_tag, newest_tag, toml_version
 
 
 def test_a_tag_no_branch_contains_is_reported(subject: Callable[..., Subject]) -> None:
@@ -339,3 +339,9 @@ def test_a_declared_version_may_not_be_behind_the_tag() -> None:
     ):
         with pytest.raises(AssertionError, match=said):
             assert_declared_version_not_behind_tag(tag, declared, **CONTEXT)
+
+
+def test_newest_tag_picks_highest_valid_version_or_falls_back() -> None:
+    """Non-version tags are ignored while any valid version tag exists, else the first tag is kept."""
+    assert newest_tag(["v1.0.0-rc1", "v1.0.0", "vendored"]) == "v1.0.0"
+    assert newest_tag(["vendored", "v-next"]) == "vendored"

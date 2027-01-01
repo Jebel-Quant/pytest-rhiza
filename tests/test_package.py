@@ -23,6 +23,7 @@ from pytest_rhiza._process import (
     INSPECT_TIMEOUT,
     INSPECT_TIMEOUT_ENV,
     execute_timeout,
+    git_binary,
     inspect_timeout,
     run,
 )
@@ -196,6 +197,14 @@ def test_a_check_judges_the_named_repository_inside_a_git_hook(subject: Callable
     )
     # Resolved once, at import, which the Windows jobs need.
     assert Path(GIT).is_absolute()
+
+
+def test_git_binary_uses_path_or_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PATH wins when present; an empty PATH falls back to ``/usr/bin/git``."""
+    monkeypatch.setattr("shutil.which", lambda _name: "/custom/git")
+    assert git_binary() == "/custom/git"
+    monkeypatch.setattr("shutil.which", lambda _name: None)
+    assert git_binary() == "/usr/bin/git"
 
 
 def _this_suite(test: str, env: dict[str, str]) -> None:

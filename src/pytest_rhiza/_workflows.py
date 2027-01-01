@@ -59,7 +59,7 @@ class Line(NamedTuple):
         column: Where its key starts, or its text when it has no key.
         key: The key, or an empty string.
         value: What follows the key, without a comment or quotes.
-        script: The code on this line, when it belongs to a ``run:`` or a ``script:``.
+        script: The raw value text on this line (or a continuation line inside a multi-line value).
         item: Whether a list item, such as a step, starts with this key.
     """
 
@@ -91,9 +91,10 @@ def _read_line(number: int, raw: str) -> Line:
     found = _KEY.match(raw)
     if found is None:
         return Line(number, _indent(raw), "", "", "")
-    key, value = found["key"].strip("\"'"), _plain(found["value"] or "")
-    # `run:` with nothing after it is the table under `defaults:`, not a script.
-    script = (found["value"] or "") if key in ("run", "script") and value else ""
+    raw_value = found["value"] or ""
+    key, value = found["key"].strip("\"'"), _plain(raw_value)
+    # A key with nothing after it (such as `run:` under `defaults:`) starts a mapping, not a value.
+    script = raw_value if value else ""
     return Line(number, len(found["before"]), key, value, script, "-" in found["before"])
 
 
@@ -111,7 +112,7 @@ def read_lines(text: str) -> Iterator[Line]:
         ...     print(line)
         Line(number=1, column=2, key='run', value='|', script='|', item=True)
         Line(number=2, column=4, key='', value='', script='uses: x', item=False)
-        Line(number=3, column=2, key='shell', value='bash', script='', item=False)
+        Line(number=3, column=2, key='shell', value='bash', script='bash', item=False)
     """
     inside: Line | None = None
     for number, raw in enumerate(text.splitlines(), 1):

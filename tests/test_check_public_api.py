@@ -6,6 +6,8 @@ from collections.abc import Callable
 
 from conftest import Subject
 
+from pytest_rhiza._public_api import call
+
 RECORD = "tests/public_api.txt"
 UPDATE = {"RHIZA_UPDATE_API": "1"}
 
@@ -214,3 +216,34 @@ def test_no_record_is_written_with_a_module_missing(subject: Callable[..., Subje
 
     for project in (lacking, broken):
         assert (project.path / RECORD).read_text(encoding="utf-8") == "demo.a.f()\n"
+
+
+def test_takes_anything_checks_both_init_and_new() -> None:
+    """Subclasses overriding either ``__init__`` or ``__new__`` keep their own signature."""
+
+    class Plain:
+        """Plain class."""
+
+    class BuiltinError(ValueError):
+        """Inherits construction from ``ValueError``."""
+
+    class OwnInitError(ValueError):
+        """Defines ``__init__`` only."""
+
+        def __init__(self, code: int) -> None:
+            """Store ``code``."""
+            super().__init__(code)
+
+    class OwnNewError(ValueError):
+        """Defines ``__new__`` only."""
+
+        def __new__(cls, code: int) -> OwnNewError:
+            """Construct with ``code``."""
+            return super().__new__(cls, code)
+
+    assert (call(Plain), call(BuiltinError), call(OwnInitError), call(OwnNewError)) == (
+        "()",
+        "(...)",
+        "(code)",
+        "(code)",
+    )

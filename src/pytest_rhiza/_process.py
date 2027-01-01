@@ -42,12 +42,18 @@ from pathlib import Path
 
 import pytest
 
+
+def git_binary() -> str:
+    """Resolve the git executable through PATH, falling back to ``/usr/bin/git``."""
+    return shutil.which("git") or "/usr/bin/git"
+
+
 # Resolved once, through PATH rather than at a fixed location: the Windows leg of the
 # matrix has git somewhere else entirely, and `shutil.which` is what makes the same code
 # work there. The fallback is for the case where PATH has been emptied deliberately —
 # some of this package's own tests do exactly that — and is expected to fail loudly rather
 # than silently resolve something else.
-GIT = shutil.which("git") or "/usr/bin/git"
+GIT = git_binary()
 
 # What tells git which repository to use, ahead of the directory it runs in. Git sets these
 # for some hooks, and a check started there judged that repository instead of the one named
