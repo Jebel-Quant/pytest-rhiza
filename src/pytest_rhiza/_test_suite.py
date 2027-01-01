@@ -216,7 +216,7 @@ def _ignored_lines(tree: ast.Module) -> Iterator[int]:
             yield node.lineno
 
 
-def _holds_a_test(node: ast.AST) -> bool:
+def holds_a_test(node: ast.AST) -> bool:
     """Return whether something is a test, or has one in it."""
     return any(isinstance(part, Function) and part.name.startswith("test") for part in ast.walk(node))
 
@@ -226,9 +226,9 @@ def _is_about_a_test(target: ast.expr, tree: ast.Module) -> bool:
     owner = ast.unparse(target).rpartition(".")[0].rpartition(".")[2]
     scopes = [scope for _, scope in _scopes(tree.body, "")]
     if owner:
-        return any(scope.name == owner and _holds_a_test(scope) for scope in scopes)
+        return any(scope.name == owner and holds_a_test(scope) for scope in scopes)
     around = [tree, *(scope for scope in scopes if _holds(scope, target.lineno))]
-    return _holds_a_test(around[-1])
+    return holds_a_test(around[-1])
 
 
 def _uncollected_lines(tree: ast.Module) -> Iterator[int]:

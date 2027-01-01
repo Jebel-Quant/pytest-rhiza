@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable
+from pathlib import Path
 from textwrap import indent
 
+import pytest
 from conftest import Subject
 
+from pytest_rhiza._pytest_options import left_out
 from pytest_rhiza._test_suite import idle_tests, switched_off
 
 CONFTEST = """\
@@ -162,6 +165,84 @@ def test_a_file_that_is_never_collected_is_found() -> None:
 
     for body, found in lines:
         assert [line for _, line in switched_off({"tests/a/conftest.py": ast.parse(body)})] == found, body
+
+
+def _left_out(root: Path, settings: dict[str, str]) -> tuple[str, list[str]]:
+    """Return what the settings leave out of a project with three test files."""
+    for name, text in settings.items():
+        (root / name).write_text(text, encoding="utf-8")
+    found = left_out(root, ["tests/test_a.py", "tests/slow/test_b.py", "tests/slow/c/test_d.py"])
+    for name in settings:
+        (root / name).unlink()
+    return found
+
+
+def test_a_test_left_out_by_an_option_is_found(tmp_path: Path) -> None:
+    """Whatever way it is written, if there is a test in it (#301)."""
+    cases = [
+        ("--deselect tests/test_a.py::test_a", ["tests/test_a.py::test_a"]),
+        ("-ra --ignore=tests/test_a.py -q", ["tests/test_a.py"]),
+        ("--ignore ./tests/slow/ --ignore=tests/slow/c", ["tests/slow"]),
+        ("--ignore-glob='tests/*/test_*.py'", ["tests/slow/c/test_d.py", "tests/slow/test_b.py"]),
+        ("--ignore-glob=*slow", ["tests/slow"]),
+        ("--ignore=tests/data --ignore-glob=*.txt --ignore=tests/test_ --ignored=tests", []),
+        ("", []),
+    ]
+
+    for options, names in cases:
+        assert _left_out(tmp_path, {"pytest.ini": f"[pytest]\naddopts = {options}\n"}) == ("pytest.ini", names), options
+
+
+def test_the_settings_are_those_pytest_uses(tmp_path: Path) -> None:
+    """The first file with any, in pytest's order, each in its own format (#301)."""
+    option = "--ignore=tests/test_a.py"
+    ini, toml = f"addopts = -q\n  {option}\n", f'addopts = ["{option}"]\n'
+    files = {
+        "pytest.toml": f"[pytest]\n{toml}",
+        ".pytest.toml": f"[pytest]\n{toml}",
+        "pytest.ini": f"[pytest]\n{ini}",
+        ".pytest.ini": f"[pytest]\n{ini}",
+        "pyproject.toml": f"[tool.pytest]\n{toml}",
+        "tox.ini": f"[pytest]\n{ini}",
+        "setup.cfg": f"[tool:pytest]\n{ini}",
+    }
+    others = {"pyproject.toml": "[project]\n", "tox.ini": "[tox]\n", "setup.cfg": "[metadata]\n"}
+
+    while files:
+        first = next(iter(files))
+        assert _left_out(tmp_path, files) == (first, ["tests/test_a.py"]), first
+        del files[first]
+    for text in (f"[tool.pytest.ini_options]\n{toml}", f'[tool.pytest.ini_options]\naddopts = "-q {option}"\n'):
+        assert _left_out(tmp_path, {"pyproject.toml": text}) == ("pyproject.toml", ["tests/test_a.py"]), text
+    for empty in ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini"):
+        assert _left_out(tmp_path, {empty: "", "tox.ini": f"[pytest]\n{ini}"}) == (empty, []), empty
+    assert _left_out(tmp_path, {**others, "setup.cfg": f"[tool:pytest]\n{ini}"})[0] == "setup.cfg"
+    assert _left_out(tmp_path, {"pyproject.toml": "[tool.pytest]\n", "tox.ini": f"[pytest]\n{ini}"})[0] == "tox.ini"
+    empty_table = {"pyproject.toml": "[tool.pytest.ini_options]\n", "tox.ini": f"[pytest]\n{ini}"}
+    assert _left_out(tmp_path, empty_table) == ("pyproject.toml", [])
+    assert _left_out(tmp_path, others) == ("", [])
+
+
+def test_settings_that_cannot_be_read_fail(tmp_path: Path) -> None:
+    """Pytest would not run there either."""
+    for name, text in (("pytest.ini", "addopts = -q\n"), ("tox.ini", "[pytest]\naddopts = '\n"), ("pytest.toml", "[")):
+        (tmp_path / name).write_text(text, encoding="utf-8")
+        with pytest.raises(pytest.fail.Exception, match=f"cannot read pytest's settings in {name}: "):
+            left_out(tmp_path, [])
+        (tmp_path / name).unlink()
+
+
+def test_an_option_is_reported_with_its_file_and_can_be_allowed(subject: Callable[..., Subject]) -> None:
+    """By the same list as any other place (#301)."""
+    options = '[tool.pytest.ini_options]\naddopts = "--deselect tests/test_a.py::test_a --ignore=tests/data"\n'
+    allowed = '[tool.pytest-rhiza]\ntests-may-skip = ["tests/test_a.py"]\n'
+    files = {**_suite("def test_a():\n    assert 1\n"), "tests/data/a.py": "A = 1\n"}
+
+    subject({**files, "pyproject.toml": options}).fails(
+        "test_test_suite",
+        "1 place(s) that switch a test off; fix or delete it: tests/test_a.py::test_a (addopts in pyproject.toml). ",
+    )
+    subject({**files, "pyproject.toml": options + allowed}).passes("test_test_suite", "2 passed")
 
 
 def test_both_are_reported(subject: Callable[..., Subject]) -> None:
