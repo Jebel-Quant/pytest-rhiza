@@ -92,7 +92,7 @@ GATES: dict[str, Gate] = {
         rewrites_lock=True,
     ),
     # This package's own checks, on this repository. Left out are those without a subject here:
-    # Cargo, Go and the documentation site. `test_workflows` does not pass yet (#236).
+    # Cargo, Go and the documentation site.
     "rhiza-test": Gate(
         (
             "uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme "
