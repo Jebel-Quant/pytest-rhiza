@@ -79,7 +79,7 @@ floor that keeps `Any` from spreading back in.
 **Two halves, because pytest treats them differently.**
 
 *Fixtures* arrive through the `pytest11` entry point (`plugin.py`), so a consumer needs no
-`conftest.py`: `root` (the repository under test), `logger`, `latest_tag` (newest `vX.Y.Z`,
+`conftest.py`: `root` (the repository under test), `logger`, `latest_tag` (newest `vX.Y.Z`, or `X.Y.Z` where no tag has the `v`,
 skipping when there are none).
 
 *Checks* are tests, which an entry point cannot contribute, so they are named explicitly:

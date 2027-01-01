@@ -159,29 +159,49 @@ def toml_version(table: str, text: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def newest_tag(tags: list[str]) -> str:
-    """Return the tag naming the highest version.
+def _highest(tags: list[str]) -> str | None:
+    """Return the tag naming the highest version, or ``None`` if none of them names one.
+
+    Examples:
+        >>> _highest(["v1.9.0", "v1.10.0", "vendored"]), _highest(["vendored"])
+        ('v1.10.0', None)
+    """
+    versions = [(version, tag) for tag in tags if (version := as_version(tag.removeprefix("v"))) is not None]
+    return max(versions, key=lambda pair: pair[0])[1] if versions else None
+
+
+def newest_tag(tags: list[str]) -> str | None:
+    """Return the tag naming the highest version, or ``None`` if no tag looks like a version.
 
     Ordered by :mod:`packaging`, not by git (#157). ``--sort=-version:refname`` puts
     ``v1.0.0-rc1`` above ``v1.0.0``, which made a completed release look like a stalled one,
-    and the ``v*`` pattern also matches tags that are not versions at all. Those are ignored
-    while any valid version tag exists. When none does, the first tag is returned as it is,
+    and tags that start with ``v`` need not be versions at all. Those are ignored while any
+    valid version tag exists. When none does, the first of them is returned as it is,
     so a malformed release tag still fails the version checks instead of being skipped.
 
+    Many projects tag ``1.2.3`` without the ``v``. Such tags count only where no valid one has
+    it: a project that has both changed its ways or tags something else, and its ``v`` tags are
+    what its releases are compared with. A single number, such as a year, is not taken for a version.
+
     Args:
-        tags: The tags, in git's order. At least one.
+        tags: All tags, in git's order.
 
     Returns:
-        One of them.
+        One of them, or ``None``.
 
     Examples:
-        >>> newest_tag(["v1.0.0-rc1", "v1.0.0", "vendored"])
+        >>> newest_tag(["v1.0.0-rc1", "v1.0.0", "vendored", "2.0.0"])
         'v1.0.0'
-        >>> newest_tag(["vendored", "v-next"])
+        >>> newest_tag(["1.9.0", "1.10.0", "2024", "vendored"])
+        '1.10.0'
+        >>> newest_tag(["nightly", "vendored", "v-next"])
         'vendored'
+        >>> newest_tag(["nightly", "2024"]) is None
+        True
     """
-    versions = [(version, tag) for tag in tags if (version := as_version(tag.removeprefix("v"))) is not None]
-    return max(versions, key=lambda pair: pair[0])[1] if versions else tags[0]
+    prefixed = [tag for tag in tags if tag.startswith("v")]
+    bare = [tag for tag in tags if re.match(r"\d+\.\d", tag)]
+    return _highest(prefixed) or _highest(bare) or next(iter(prefixed), None)
 
 
 def assert_declared_version_not_behind_tag(

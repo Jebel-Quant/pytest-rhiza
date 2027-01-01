@@ -74,7 +74,7 @@ The second column is the rhiza bundle that selects the check. Nothing selects th
 name them yourself. The manifest checks also cover the bump-my-version config.
 
 Installing the package also adds three fixtures: `root`, the repository under test as a `Path`;
-`logger`; and `latest_tag`, the newest `vX.Y.Z` tag.
+`logger`; and `latest_tag`, the newest `vX.Y.Z` tag, or `X.Y.Z` in a project whose tags have no `v`.
 
 ## Settings
 
