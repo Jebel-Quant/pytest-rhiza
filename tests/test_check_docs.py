@@ -52,10 +52,21 @@ def test_nothing_to_check_skips(subject: Callable[..., Subject]) -> None:
     for files, reason in (
         ({}, "no mkdocs.yml"),
         ({"mkdocs.yml": "site_name: Demo\n", "docs/a.md": "# A\n"}, "mkdocs.yml has no nav"),
-        ({"mkdocs.yml": MENU}, "no pages of the project's own"),
+        ({"mkdocs.yml": MENU, "docs/a.txt": ""}, "no pages of the project's own"),
     ):
         said = ("2 skipped", reason, "no page links to a heading")
         subject(files).passes("test_docs", *said, args=("--rhiza-strict",))
+
+
+def test_a_missing_folder_for_the_pages_is_unmeasured(subject: Callable[..., Subject]) -> None:
+    """Strict mode fails both checks. Otherwise it is a warning, and the README is still read (#291)."""
+    said = "the folder for the pages in mkdocs.yml does not exist: "
+    files = {**SOUND, "mkdocs.yml": MENU.replace("docs_dir: docs", "docs_dir: dosc")}
+
+    output = subject(files).fails("test_docs", "2 errors", args=("--rhiza-strict",))
+    assert output.count(said) >= 2, output
+    subject(files).passes("test_docs", said, "1 passed, 1 skipped")
+    subject({**files, "README.md": "[a](#gone)\n"}).fails("test_docs", "README.md -> #gone")
 
 
 def test_what_is_wrong_is_named(subject: Callable[..., Subject]) -> None:

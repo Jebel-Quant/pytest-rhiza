@@ -216,7 +216,8 @@ underscore are left out.
 
 A skipped check reads as a pass. `--rhiza-strict` or `RHIZA_STRICT=1` fails a check that skipped
 because something was *missing*: the tags or commits in a shallow clone, a working `bash`, a source
-folder, an optional package, the record of the public API. A file that is not valid for the Python
+folder, the folder `mkdocs.yml` names for the pages, an optional package, the record of the
+public API. A file that is not valid for the Python
 running the checks counts too. Such a reason starts with `unmeasured:`.
 A check that has nothing to judge, such as the layers of a project that lists none, still skips.
 
