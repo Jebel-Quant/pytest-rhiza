@@ -20,6 +20,7 @@ project cannot fix those.
 from __future__ import annotations
 
 import ast
+import os
 from pathlib import Path
 
 import pytest
@@ -28,14 +29,14 @@ from pytest_rhiza._import_graph import Edge, cycles, import_graph, module_names,
 from pytest_rhiza._imports import private_imports
 from pytest_rhiza._layers import place_modules, upward_imports
 from pytest_rhiza._settings import TABLE, read_settings
-from pytest_rhiza._source_folder import RHIZA_ENV_PATH, doctest_folders, read_rhiza_env
-from pytest_rhiza._sources import parsed_files
+from pytest_rhiza._skips import strict_requested
+from pytest_rhiza._sources import parsed_files, source_folders
 
 
 @pytest.fixture(scope="module")
-def sources(root: Path) -> list[Path]:
+def sources(root: Path, pytestconfig: pytest.Config) -> list[Path]:
     """Return the project's source folders."""
-    return doctest_folders(root, read_rhiza_env(root / RHIZA_ENV_PATH))
+    return source_folders(root, strict=strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ))
 
 
 @pytest.fixture(scope="module")

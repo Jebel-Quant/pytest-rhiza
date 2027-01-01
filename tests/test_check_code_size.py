@@ -67,3 +67,22 @@ def test_only_the_projects_own_source_is_measured(subject: Callable[..., Subject
     subject({**files, ".rhiza/template.lock": "files:\n- src/c.py\n"}).fails(
         "test_code_size", "1 above the limit of 70 lines in a function", "src/b.py:1: f has 71."
     )
+
+
+def test_a_missing_source_folder_is_named(subject: Callable[..., Subject]) -> None:
+    """In all three checks that read the source this way: strict mode fails, and otherwise it is a warning."""
+    checks = "test_code_size test_imports test_public_api"
+    files = {"lib/a.py": "", "tests/test_a.py": "", "tests/public_api.txt": ""}
+    default, misspelt = subject(files), subject({**files, ".rhiza/.env": "SOURCE_FOLDER=lbi\n"})
+    several = {"RHIZA_DOCTEST_FOLDERS": "lib typo"}
+
+    for project, env, name, lenient in (
+        (default, None, "src", "2 passed, 5 skipped"),
+        (misspelt, None, "lbi", "2 passed, 5 skipped"),
+        (default, several, "typo", "6 passed, 1 skipped"),
+    ):
+        said = f"source folder(s) not found: {name}"
+        strict = project.fails(checks, said, args=("--rhiza-strict",), env=env)
+        assert "passed" not in strict, strict
+        assert "skipped" not in strict, strict
+        project.passes(checks, said, lenient, env=env)

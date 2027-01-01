@@ -22,8 +22,9 @@ import pytest
 from pytest_rhiza._discovery import iter_doctest_modules
 from pytest_rhiza._public_api import public_api
 from pytest_rhiza._settings import read_settings
-from pytest_rhiza._skips import flag_set, unmeasured
-from pytest_rhiza._source_folder import RHIZA_ENV_PATH, doctest_folders, excluded_files, read_rhiza_env
+from pytest_rhiza._skips import flag_set, strict_requested, unmeasured
+from pytest_rhiza._source_folder import excluded_files
+from pytest_rhiza._sources import source_folders
 
 UPDATE_ENV = "RHIZA_UPDATE_API"
 """Environment variable that rewrites the record instead of comparing with it."""
@@ -41,11 +42,11 @@ def _private_files(folders: list[Path]) -> frozenset[Path]:
     )
 
 
-def _current(root: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def _current(root: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch, *, strict: bool) -> list[str]:
     """Return the public API as it is in the code."""
-    folders = doctest_folders(root, read_rhiza_env(root / RHIZA_ENV_PATH))
+    folders = source_folders(root, strict=strict)
     if not folders:
-        pytest.skip("no source folders")
+        unmeasured("no source folder found")
     left_out = _private_files(folders) | excluded_files(root, folders)[0]
     broken: list[tuple[str, str]] = []
     uninstalled: list[tuple[str, str]] = []
@@ -56,9 +57,12 @@ def _current(root: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
     return api
 
 
-def test_the_public_api_is_as_recorded(root: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_public_api_is_as_recorded(
+    root: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config
+) -> None:
     """Every name, parameter and default."""
-    current = _current(root, logger, monkeypatch)
+    strict = strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ)
+    current = _current(root, logger, monkeypatch, strict=strict)
     name = str(read_settings(root)["public-api"])
     record = root / name
     if flag_set(os.environ, UPDATE_ENV):
