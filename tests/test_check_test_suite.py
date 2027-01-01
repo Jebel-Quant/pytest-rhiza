@@ -58,6 +58,7 @@ def test_a_test_that_checks_something_passes() -> None:
         "def test_a(*, quiet):\n    f()\n",
         "def test_a():\n    warnings.simplefilter('error', UserWarning)\n    f()\n",
         "def test_a():\n    subprocess.run(['a'], check=True)\n",
+        "import other as pt\ndef test_a():\n    assert pt.skip()\n",
         "def helper():\n    f()\n",
         "class A:\n    def test(self):\n        raise AssertionError\n",
         "if A:\n    def helper():\n        def test_a():\n            f()\n",
@@ -113,6 +114,9 @@ def test_a_test_that_is_switched_off_is_found() -> None:
         ("@pytest.mark.skipif(True, reason='x')\ndef test_a():\n    assert 1\n", "tests/test_a.py::test_a (line 1)"),
         ("from pytest import mark\n@mark.xfail\ndef test_a():\n    assert 1\n", "tests/test_a.py::test_a (line 2)"),
         ("from pytest import skip as leave\ndef test_a():\n    assert leave()\n", "tests/test_a.py::test_a (line 3)"),
+        ("import pytest as pt\ndef test_a():\n    assert pt.skip()\n", "tests/test_a.py::test_a (line 3)"),
+        ("import pytest as pt\n@pt.mark.skip\ndef test_a():\n    assert 1\n", "tests/test_a.py::test_a (line 2)"),
+        ("import unittest as ut\n@ut.skip('x')\ndef test_a():\n    assert 1\n", "tests/test_a.py::test_a (line 2)"),
         ("import unittest\n@unittest.skip('x')\nclass TestA:\n    x = 1\n", "tests/test_a.py::TestA (line 2)"),
         (
             "class TestA:\n    def test_a(self):\n        assert self.skipTest('x')\n",
