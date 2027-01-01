@@ -37,6 +37,13 @@ _OUTSIDE = re.compile(
 """Values set outside the workflow. A secret is one although only an admin can set it: a ``$``
 or a quote in it would still be read by the shell."""
 
+_STRING = re.compile(r"'(?:[^']|'')*'")
+_GROUP = re.compile(r"(?P<function>[\w-]*)\s*\((?P<arguments>[^()\[\]]*)\)|\[(?P<index>[^()\[\]]*)\]")
+"""A call, a part in parentheses or an index, with no other inside it."""
+
+_COMPARISON = re.compile(r"[=!<>]")
+_COMPARING_FUNCTIONS = {"contains", "startswith", "endswith"}
+
 
 class Line(NamedTuple):
     """One line that is neither blank nor a YAML comment.
@@ -141,11 +148,43 @@ def tolerated_failures(text: str) -> list[int]:
     ]
 
 
+def _gives_outside_text(expression: str) -> bool:
+    """Return whether the result of an expression without parentheses can hold a value from outside.
+
+    A comparison gives ``true`` or ``false``. ``a && b`` gives ``b``, or an ``a`` that is empty
+    or false. ``a || b`` gives either.
+    """
+    results = (part.rsplit("&&", 1)[-1] for part in expression.split("||"))
+    return any(_OUTSIDE.search(result) and not _COMPARISON.search(result) for result in results)
+
+
+def _result_of_group(group: re.Match[str]) -> str:
+    """Return what stands for a part in parentheses or brackets: an outside value, or nothing."""
+    if (group["function"] or "").lower() in _COMPARING_FUNCTIONS:
+        return ""
+    inner = (group["arguments"] or group["index"] or "").split(",")
+    return " github.ref " if any(map(_gives_outside_text, inner)) else " "
+
+
+def _pastes_outside_text(expression: str) -> bool:
+    """Return whether an expression can put a value from outside into the script.
+
+    Examples:
+        >>> [_pastes_outside_text(text) for text in ("inputs.a || 'x'", "(inputs.a == 'x') && 'y' || 'z'")]
+        [True, False]
+    """
+    text, found = _NOT_TEXT.sub("", _STRING.sub("", expression)), 1
+    while found:
+        text, found = _GROUP.subn(_result_of_group, text)
+    return _gives_outside_text(text)
+
+
 def pasted_values(text: str) -> list[int]:
     r"""Return the lines of a script that hold a value set outside the workflow.
 
     GitHub puts the value into the script before the shell reads it, so a branch called
-    ``$(command)`` runs that command. In a variable from ``env:`` it stays text.
+    ``$(command)`` runs that command. In a variable from ``env:`` it stays text. An expression
+    that only compares such a value cannot hold it.
 
     Examples:
         >>> pasted_values("- run: echo ${{ github.head_ref }}\n  env:\n    REF: ${{ github.head_ref }}\n")
@@ -154,9 +193,7 @@ def pasted_values(text: str) -> list[int]:
         []
     """
     return [
-        line.number
-        for line in read_lines(text)
-        if any(_OUTSIDE.search(_NOT_TEXT.sub("", inner)) for inner in _EXPRESSION.findall(line.script))
+        line.number for line in read_lines(text) if any(map(_pastes_outside_text, _EXPRESSION.findall(line.script)))
     ]
 
 

@@ -149,6 +149,36 @@ def test_which_values_come_from_outside() -> None:
     assert [script for script in [*outside, *safe] if pasted_values(script)] == outside
 
 
+def test_an_expression_that_only_compares_is_fine() -> None:
+    """Its result is ``true``, ``false`` or a fixed text. Whatever can give the value itself is not."""
+    outside = [
+        "github.head_ref",
+        "inputs.name || 'x'",
+        "toJSON(github.event)",
+        "inputs.dry_run && inputs.name",
+        "github.ref == 'a' && github.ref_name || 'b'",
+        "'a' || (inputs.name)",
+        "(inputs.a || inputs.b) && (inputs.name || 'x')",
+        "format('{0} == {1}', github.head_ref, 'a')",
+        "fromJSON(inputs.list)[0]",
+        "github.event.inputs[inputs.a == 'b' && 'c' || 'd']",
+        "github.event.commits[0].message",
+    ]
+    safe = [
+        "github.ref == 'refs/heads/main'",
+        "inputs.dry_run && '--dry-run' || ''",
+        "!inputs.dry_run",
+        "inputs.count >= 3 && 'many' || 'few'",
+        "(github.ref == 'a' || inputs.b) && 'c' || 'd'",
+        "startsWith(github.ref, 'refs/tags/') && contains(toJSON(github.event.commits), 'x')",
+        "format('{0}', github.ref == 'a')",
+        "'inputs.name || (github.ref'",
+    ]
+
+    found = [text for text in [*outside, *safe] if pasted_values(f"- run: echo ${{{{ {text} }}}}")]
+    assert found == outside
+
+
 def test_which_jobs_have_a_time_limit() -> None:
     """A second job, whose line is the one reported, and a setting after the jobs."""
     first = "jobs:\n  first:\n    timeout-minutes: 5\n    steps:\n      - run: a\n  second:\n"
