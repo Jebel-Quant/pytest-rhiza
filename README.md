@@ -128,7 +128,7 @@ request is fine.
 
 ### Workflows
 
-`test_workflows` reads the workflows and composite actions, and reports:
+`test_workflows` reads the workflows, and the composite actions in any folder, and reports:
 
 - an action that is not pinned to a full commit
 - a job without `timeout-minutes`, which can hang for six hours

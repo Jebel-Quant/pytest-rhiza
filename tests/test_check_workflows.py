@@ -68,7 +68,7 @@ PATH = ".github/workflows/ci.yml"
 
 def test_sound_workflows_pass(subject: Callable[..., Subject]) -> None:
     """A workflow and a composite action, which has steps and no jobs."""
-    result = subject({PATH: SOUND, ".github/actions/setup/action.yml": ACTION}).passes(
+    result = subject({PATH: SOUND, "setup/action.yml": ACTION}).passes(
         "test_workflows", "4 passed", args=("--rhiza-strict",)
     )
     assert "not checked" not in result, result
@@ -82,6 +82,15 @@ def test_a_broken_rule_names_the_line(subject: Callable[..., Subject]) -> None:
     result = subject(files).fails("test_workflows", "4 failed")
     found = re.findall(r"test_workflows\.py:\d+: AssertionError: (\S+:\d+): ", result)
     assert found == [f"{name}:{line}" for name, (*_, line) in zip(names, BROKEN, strict=True)], result
+
+
+def test_an_action_in_any_folder_is_judged(subject: Callable[..., Subject]) -> None:
+    """A repository that publishes several has each in a folder of its own (#297)."""
+    broken = ACTION.replace("echo hello", "echo ${{ github.head_ref }}\n    - uses: actions/checkout@v4")
+
+    subject({PATH: SOUND, "setup/action.yml": broken}).fails(
+        "test_workflows", "2 failed", "AssertionError: setup/action.yml:5: ", "AssertionError: setup/action.yml:6: "
+    )
 
 
 def test_files_from_the_template_are_left_out_and_counted(subject: Callable[..., Subject]) -> None:
@@ -331,11 +340,21 @@ def test_a_line_that_is_no_key_is_still_read() -> None:
     assert [(line.key, line.value) for line in read_lines("'on':\n  - push\n")] == [("on", ""), ("", "")]
 
 
-def test_every_place_for_a_workflow_is_searched(tmp_path: Path) -> None:
-    """Both endings, nested actions, and an action the repository itself publishes."""
-    names = [".github/workflows/a.yml", ".github/workflows/b.yaml", ".github/actions/c/d/action.yml", "action.yaml"]
-    for name in [*names, ".github/dependabot.yml", ".github/actions/c/other.yml"]:
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).touch()
+def test_every_place_for_a_workflow_is_searched(subject: Callable[..., Subject], tmp_path: Path) -> None:
+    """Both endings, and an action in any folder, once each. Git knows which files are installed (#297)."""
+    workflows = [".github/workflows/a.yml", ".github/workflows/action.yml", ".github/workflows/b.yaml"]
+    actions = [".github/actions/c/d/action.yml", "action.yaml", "new/action.yml", "setup/action.yml"]
+    others = [".github/dependabot.yml", ".github/actions/c/other.yml", ".venv/a/action.yml", "setup/my-action.yml"]
+    files = dict.fromkeys([*workflows, *actions, *others], "a: b\n")
+    repo = subject({**files, "gone/action.yml": "", "node_modules/a/action.yml": "", ".gitignore": "node_modules/\n"})
+    repo.git("rm", "-q", "--cached", "new/action.yml")
+    (repo.path / "gone" / "action.yml").unlink()
+    plain = subject({**files, "node_modules/a/action.yml": ""}, git=False)
 
-    assert [path.relative_to(tmp_path).as_posix() for path in workflow_files(tmp_path)] == names
+    def found(root: Path) -> list[str]:
+        """Return what is found in a folder."""
+        return [path.relative_to(root).as_posix() for path in workflow_files(root)]
+
+    assert found(repo.path) == [*workflows, *actions]
+    assert sorted(found(plain.path)) == sorted([*workflows, *actions, "node_modules/a/action.yml"])
+    assert found(tmp_path) == []

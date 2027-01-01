@@ -15,6 +15,8 @@ from itertools import dropwhile, islice, takewhile
 from pathlib import Path
 from typing import NamedTuple
 
+from pytest_rhiza._process import git
+
 ALLOW = re.compile(r"#\s*rhiza-allow:\s*\S")
 """A comment that allows what its line, or the line below it, does. It has to give a reason."""
 
@@ -400,6 +402,31 @@ def violations(rule: Callable[[str], list[int]], text: str) -> list[int]:
     return [number for number in rule(text) if not _is_allowed(rows, number)]
 
 
+def _action_files(root: Path) -> list[Path]:
+    """Return every composite action of a repository, whatever folder it is in (#297).
+
+    Git lists them, without the files it ignores, such as those of installed packages. Where it
+    cannot, every folder is searched. Hidden ones other than ``.github`` are left out either way.
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        The files, in order.
+    """
+    names = (":(glob)**/action.yml", ":(glob)**/action.yaml")
+    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *names)
+    found = [root / name for name in listed.stdout.split("\0") if name]
+    if listed.returncode != 0:
+        found = list(root.rglob("action.y*ml"))
+    return sorted(
+        path
+        for path in set(found)
+        if path.is_file()
+        and not any(part.startswith(".") and part != ".github" for part in path.relative_to(root).parts[:-1])
+    )
+
+
 def workflow_files(root: Path) -> list[Path]:
     """Return every workflow and composite action of a repository.
 
@@ -407,12 +434,8 @@ def workflow_files(root: Path) -> list[Path]:
         root: Repository root.
 
     Returns:
-        The files in ``.github/workflows`` and below ``.github/actions``, and an action at
-        the root, which is where a repository that publishes one has it.
+        The files in ``.github/workflows``, and the actions in any folder. An action with a
+        folder of its own is how a repository publishes more than one.
     """
-    github = root / ".github"
-    return [
-        *sorted((github / "workflows").glob("*.y*ml")),
-        *sorted((github / "actions").rglob("action.y*ml")),
-        *sorted(root.glob("action.y*ml")),
-    ]
+    workflows = sorted((root / ".github" / "workflows").glob("*.y*ml"))
+    return [*workflows, *(path for path in _action_files(root) if path not in workflows)]
