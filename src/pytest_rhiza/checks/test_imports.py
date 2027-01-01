@@ -6,6 +6,7 @@ it can be changed without looking further. An import from another module makes t
 **Cycles.** Modules that import each other can only be understood, tested and changed
 together, and whether they load at all depends on which is imported first. An import inside a
 function avoids the second problem but not the first, so those cycles have a test of their own.
+A cycle that exists only on some operating systems is reported with the condition it is under.
 
 **Layers.** A project that lists its layers as ``import-layers`` in ``[tool.pytest-rhiza]``
 keeps them: imports lead only to lower ones.
@@ -27,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from pytest_rhiza._findings import Places
-from pytest_rhiza._import_graph import Edge, cycles, import_graph, module_names, package_root
+from pytest_rhiza._import_graph import Edge, cycles, import_graph, module_names, package_root, platform_conditions
 from pytest_rhiza._imports import private_imports
 from pytest_rhiza._layers import place_modules, upward_imports
 from pytest_rhiza._settings import TABLE, read_settings
@@ -87,11 +88,19 @@ def test_no_private_name_is_imported_from_another_module(
     )
 
 
-def _circles(kind: str, found: list[list[str]]) -> Places:
+def _circle(circle: list[str], graph: dict[str, list[Edge]]) -> str:
+    """Return an import cycle as text, with the operating systems it is limited to."""
+    conditions = platform_conditions(circle, graph)
+    if len(conditions) > 1:
+        conditions = [f"({condition})" for condition in conditions]
+    return " -> ".join(circle) + (f" (only if {' and '.join(conditions)})" if conditions else "")
+
+
+def _circles(kind: str, found: list[list[str]], graph: dict[str, list[Edge]]) -> Places:
     """Return the message about some import cycles."""
     return Places(
         f"{len(found)} {kind}: ",
-        [" -> ".join(circle) for circle in found],
+        [_circle(circle, graph) for circle in found],
         ". Move what both sides need to a module of its own that imports neither. "
         "An import needed only for annotations belongs under `if TYPE_CHECKING:`.",
         separator="; ",
@@ -101,13 +110,13 @@ def _circles(kind: str, found: list[list[str]]) -> Places:
 def test_no_import_cycles(graph: dict[str, list[Edge]]) -> None:
     """Whether modules that import each other load at all can depend on which of them is imported first."""
     found = cycles(graph).on_loading
-    assert not found, _circles("import cycle(s)", found)
+    assert not found, _circles("import cycle(s)", found, graph)
 
 
 def test_no_import_cycles_through_functions(graph: dict[str, list[Edge]]) -> None:
     """Not even an import inside a function leads back: it hides a cycle, and the modules still depend on each other."""
     found = cycles(graph).in_functions
-    assert not found, _circles("import cycle(s) through an import inside a function", found)
+    assert not found, _circles("import cycle(s) through an import inside a function", found, graph)
 
 
 def test_imports_point_to_lower_layers(root: Path, modules: dict[str, Path], graph: dict[str, list[Edge]]) -> None:
