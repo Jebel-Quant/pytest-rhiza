@@ -13,12 +13,14 @@ meant to be in no menu is named in mkdocs's own ``not_in_nav`` setting.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path, PurePosixPath
 
 import pytest
 
 from pytest_rhiza._docs import (
     Link,
+    Site,
     anchors,
     find_pages,
     heading_links,
@@ -28,12 +30,28 @@ from pytest_rhiza._docs import (
     read_site,
 )
 from pytest_rhiza._notices import notice
+from pytest_rhiza._skips import strict_requested, unmeasured
 from pytest_rhiza._template import own_files
 
 
-def test_every_page_is_in_the_menu(root: Path) -> None:
+@pytest.fixture
+def site(root: Path, pytestconfig: pytest.Config) -> Site | None:
+    """Return what ``mkdocs.yml`` says, and say when the folder it names for the pages is missing.
+
+    No page would be read then, under a passing check (#291). Without strict mode the README and
+    the contributing guide are still judged, with a warning.
+    """
+    found = read_site(root)
+    if found is not None and not found.docs.is_dir():
+        said = f"the folder for the pages in mkdocs.yml does not exist: {found.docs}"
+        if strict_requested(bool(pytestconfig.getoption("rhiza_strict")), os.environ):
+            unmeasured(said)
+        notice(said)
+    return found
+
+
+def test_every_page_is_in_the_menu(root: Path, site: Site | None) -> None:
     """A page missing from ``nav`` is built and published, and nobody finds it."""
-    site = read_site(root)
     if site is None:
         pytest.skip("no mkdocs.yml")
     if site.menu is None:
@@ -64,12 +82,11 @@ def _wrong_links(root: Path, links: list[tuple[Path, Link]]) -> tuple[list[str],
     return broken, unknown
 
 
-def test_every_link_to_a_heading_finds_it(root: Path) -> None:
+def test_every_link_to_a_heading_finds_it(root: Path, site: Site | None) -> None:
     """In the README, the contributing guide and every page of the documentation.
 
     Whether the linked page exists is left to a link checker.
     """
-    site = read_site(root)
     guides = [path for name in ("README.md", "CONTRIBUTING.md") if (path := root / name).is_file()]
     pages = own_files(root, [*guides, *find_pages(root, site.docs if site else root / "docs")])
     links = [(page, link) for page in pages for link in heading_links(page.read_text(encoding="utf-8"))]

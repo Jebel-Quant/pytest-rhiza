@@ -102,7 +102,7 @@ SKIPS = {
     "_sources.py": (0, 2),
     "checks/test_cargo_toml.py": (5, 0),
     "checks/test_code_size.py": (1, 0),
-    "checks/test_docs.py": (4, 0),
+    "checks/test_docs.py": (4, 1),
     "checks/test_docstrings.py": (0, 3),
     "checks/test_go_module.py": (1, 0),
     "checks/test_imports.py": (2, 0),
