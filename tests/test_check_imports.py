@@ -60,6 +60,7 @@ def test_a_private_name_is_found(tmp_path: Path) -> None:
     cases = [
         ("src/demo/a.py", "from ._http import _open", "_open from ._http"),
         ("src/demo/a.py", "from ._http import _open as open_it", "_open from ._http"),
+        ("src/demo/a.py", "from ._http import __open", "__open from ._http"),
         ("src/demo/a.py", "from demo._http import get, _open", "_open from demo._http"),
         ("src/demo/a.py", "from . import _missing", "_missing from ."),
         ("src/demo/sub/a.py", "from .._http import _open", "_open from .._http"),
