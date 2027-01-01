@@ -88,6 +88,6 @@ def test_no_script_contains_text_from_outside(workflows: dict[str, str]) -> None
     _assert_none(
         pasted_values,
         workflows,
-        "this script has a tag, a branch, an input, event text or a secret pasted into it, which the shell "
-        "runs as code. Set it as a variable under `env:` and use that variable in the script.",
+        "this script has a tag, a branch, an input, event text or a secret pasted into it, which runs "
+        "as code. Set it as a variable under `env:` and use that variable in the script.",
     )
