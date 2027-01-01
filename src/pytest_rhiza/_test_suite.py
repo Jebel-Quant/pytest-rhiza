@@ -26,6 +26,9 @@ _OFF = {
 }
 """Everything that switches a test off, by the name in front of it."""
 
+_IGNORED = {"collect_ignore", "collect_ignore_glob"}
+"""The lists in a ``conftest.py`` of files pytest does not collect."""
+
 
 class Found(NamedTuple):
     """One place in the tests, named the way pytest does: ``tests/test_a.py::TestB::test_c``."""
@@ -189,8 +192,63 @@ def _off_lines(tree: ast.Module) -> Iterator[int]:
             yield node.lineno
 
 
+def _assignments(tree: ast.Module) -> Iterator[tuple[ast.expr, str]]:
+    """Yield everything a file assigns to, with the value as text."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            yield from ((target, ast.unparse(node.value)) for target in node.targets)
+        elif isinstance(node, ast.AnnAssign) and node.value:
+            yield node.target, ast.unparse(node.value)
+
+
+def _ignored_lines(tree: ast.Module) -> Iterator[int]:
+    r"""Yield each line of a ``conftest.py`` that keeps files from being collected (#298).
+
+    An empty list does not. What is added to it later does.
+
+    Examples:
+        >>> list(_ignored_lines(ast.parse("collect_ignore = []\nif A:\n    collect_ignore.append('a.py')")))
+        [3]
+    """
+    empty = {id(target) for target, value in _assignments(tree) if value == "[]"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in _IGNORED and id(node) not in empty:
+            yield node.lineno
+
+
+def _holds_a_test(node: ast.AST) -> bool:
+    """Return whether something is a test, or has one in it."""
+    return any(isinstance(part, Function) and part.name.startswith("test") for part in ast.walk(node))
+
+
+def _is_about_a_test(target: ast.expr, tree: ast.Module) -> bool:
+    """Return whether the ``__test__`` assigned to belongs to a test, or to a class or file with one in it."""
+    owner = ast.unparse(target).rpartition(".")[0].rpartition(".")[2]
+    scopes = [scope for _, scope in _scopes(tree.body, "")]
+    if owner:
+        return any(scope.name == owner and _holds_a_test(scope) for scope in scopes)
+    around = [tree, *(scope for scope in scopes if _holds(scope, target.lineno))]
+    return _holds_a_test(around[-1])
+
+
+def _uncollected_lines(tree: ast.Module) -> Iterator[int]:
+    r"""Yield the line of each ``__test__ = False`` that keeps a test of the file from being collected (#298).
+
+    On anything else, such as a class that is only called ``TestData``, it is what pytest asks for.
+
+    Examples:
+        >>> data, test = "class TestData:\n    __test__ = False\n", "def test_a(): ...\ntest_a.__test__ = False"
+        >>> list(_uncollected_lines(ast.parse(data + test)))
+        [4]
+    """
+    for target, value in _assignments(tree):
+        name = ast.unparse(target).rpartition(".")[2]
+        if name == "__test__" and value == "False" and _is_about_a_test(target, tree):
+            yield target.lineno
+
+
 def switched_off(trees: Mapping[str, ast.Module]) -> list[Found]:
-    """Return each place that skips a test or expects it to fail.
+    """Return each place that skips a test, expects it to fail or keeps it from being collected.
 
     Args:
         trees: The parsed files of the test suite, by path.
@@ -201,7 +259,8 @@ def switched_off(trees: Mapping[str, ast.Module]) -> list[Found]:
     found = set()
     for file, tree in trees.items():
         scopes = list(_scopes(tree.body, file))
-        for line in _off_lines(tree):
+        ignored = _ignored_lines(tree) if file.rpartition("/")[2] == "conftest.py" else ()
+        for line in (*_off_lines(tree), *_uncollected_lines(tree), *ignored):
             around = [name for name, scope in scopes if _holds(scope, line)]
             found.add(Found([file, *around][-1], line))
     return sorted(found)

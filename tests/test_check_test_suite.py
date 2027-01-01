@@ -131,11 +131,45 @@ def test_a_test_that_is_switched_off_is_found() -> None:
         assert [f"{name} (line {line})" for name, line in switched_off(_parsed(body))] == [place], body
 
 
+def test_a_test_that_is_never_collected_is_found() -> None:
+    """In the file or class that says so. A class without tests is right to say it (#298)."""
+    cases = [
+        ("def test_a():\n    assert 1\ntest_a.__test__ = False\n", [("tests/test_a.py", 3)]),
+        ("class TestA:\n    __test__ = False\n    def test_a(self):\n        f()\n", [("tests/test_a.py::TestA", 2)]),
+        ("class A:\n    __test__: bool = False\n    def test_a(self):\n        f()\n", [("tests/test_a.py::A", 2)]),
+        ("class TestA:\n    def test_a(self):\n        f()\nTestA.__test__ = False\n", [("tests/test_a.py", 4)]),
+        ("__test__ = False\ndef test_a():\n    f()\n", [("tests/test_a.py", 1)]),
+        ("class TestA:\n    __test__ = True\n    def test_a(self):\n        f()\n", []),
+        ("class TestData:\n    __test__ = False\n    a: int\ndef test_a():\n    f()\n", []),
+        ("from a import TestClient\nTestClient.__test__ = False\ndef test_a():\n    f()\n", []),
+        ("def test_a():\n    a.x = False\n", []),
+        ("collect_ignore = ['a.py']\n", []),
+    ]
+
+    for body, places in cases:
+        assert switched_off(_parsed(body)) == places, body
+
+
+def test_a_file_that_is_never_collected_is_found() -> None:
+    """Only ``conftest.py`` can leave one out, in any folder, and an empty list leaves out none (#298)."""
+    lines = [
+        ("collect_ignore = ['test_b.py']\n", [1]),
+        ("collect_ignore_glob: list[str] = ['*_b.py']\n", [1]),
+        ("collect_ignore: list[str] = []\nif A:\n    collect_ignore += ['test_b.py']\n", [3]),
+        ("collect_ignore = []\ncollect_ignore.append('test_b.py')\n", [2]),
+        ("other = ['test_b.py']\n", []),
+    ]
+
+    for body, found in lines:
+        assert [line for _, line in switched_off({"tests/a/conftest.py": ast.parse(body)})] == found, body
+
+
 def test_both_are_reported(subject: Callable[..., Subject]) -> None:
     """Each by its own test, with the place. The project cannot fix the template's."""
     files = {
         **_suite("def test_a():\n    f()\n\n\ndef test_b():\n    assert pytest.skip()\n"),
         "tests/test_b.py": "def test_c():\n    pytest.skip()\n",
+        "tests/sub/conftest.py": "collect_ignore = []\n",
         ".rhiza/template.lock": "files:\n- tests/test_b.py\n",
     }
     subject(files).fails(
