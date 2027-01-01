@@ -164,6 +164,39 @@ def test_a_path_is_recorded_alike_on_every_system(subject: Callable[..., Subject
     ]
 
 
+def test_a_set_inside_a_default_is_recorded_in_order(subject: Callable[..., Subject]) -> None:
+    """Its own order differs from run to run. What only looks like a set stays as it is."""
+    project = subject(
+        _project(
+            """\
+            import enum
+            from dataclasses import dataclass
+            letters = {"b", "a", "d", "c"}
+            class E(enum.Enum):
+                B = "x: {b, a}"
+                A = 1
+            @dataclass(frozen=True)
+            class D:
+                s: frozenset = frozenset(letters)
+            __all__ = ["inside", "members", "other"]
+            def inside(a=(letters,), b=[letters], c={"k": letters}, d=D()): ...
+            def members(a=({E.B, E.A},), b={(2, "b"), (2, "a"), (1, "c")}): ...
+            def other(a="{b, a}", b={"z": 1, "y": {}}, c="it's {b, a}", d=(set(), frozenset())): ...
+            """
+        )
+    )
+    project.run("test_public_api", env={**UPDATE, "PYTHONHASHSEED": "1"})
+
+    letters = "{'a', 'b', 'c', 'd'}"
+    assert (project.path / RECORD).read_text(encoding="utf-8").splitlines() == [
+        f"demo.a.inside(a=({letters},), b=[{letters}], c={{'k': {letters}}}, d=D(s=frozenset({letters})))",
+        "demo.a.members(a=({<E.A: 1>, <E.B: 'x: {b, a}'>},), b={(1, 'c'), (2, 'a'), (2, 'b')})",
+        """demo.a.other(a='{b, a}', b={'z': 1, 'y': {}}, c="it's {b, a}", d=(set(), frozenset()))""",
+    ]
+    for seed in ("2", "3", "4"):
+        project.passes("test_public_api", "1 passed", env={"PYTHONHASHSEED": seed})
+
+
 def test_the_record_can_be_elsewhere(subject: Callable[..., Subject]) -> None:
     """In a folder that does not exist yet. Until it is written, the check says how."""
     project = subject({**_project("def f(): ...\n"), "pyproject.toml": '[tool.pytest-rhiza]\npublic-api = "x/y.txt"\n'})

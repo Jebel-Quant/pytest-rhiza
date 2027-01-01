@@ -20,6 +20,12 @@ from typing import Any
 _ADDRESS = re.compile(r" at 0x[0-9A-Fa-f]+")
 _WINDOWS_PATH = re.compile(r"\bWindowsPath\(")
 
+_STRING = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+_FLAT = r"[^()\[\]{}<>]*"
+_GROUP = re.compile(rf"\({_FLAT}\)|\[{_FLAT}\]|\{{{_FLAT}\}}|<{_FLAT}>")
+"""Brackets of any kind with no others inside them."""
+_HELD = re.compile("\0(\\d+)\0")
+
 # From Python 3.14 on, annotations are evaluated when asked for, and one that is only imported
 # for type checking would raise. 4 is annotationlib.Format.STRING, which evaluates none.
 _UNEVALUATED: dict[str, Any] = (
@@ -34,21 +40,48 @@ def _same_everywhere(value: object) -> str:
     return _WINDOWS_PATH.sub("PosixPath(", _ADDRESS.sub("", repr(value)))
 
 
+def _with_sets_in_order(text: str) -> str:
+    """Return the ``repr`` of a value with every set in it in order, however deep (#269).
+
+    Done on the text, since a data class or a partial function has its values where no general
+    rule finds them. Strings, then brackets from the inside out, are replaced by a number until
+    nothing is left that could be mistaken for a set or a separator.
+
+    Examples:
+        >>> _with_sets_in_order("({'b', 'a'}, {'k': {2, 1}}, '{b, a}')")
+        "({'a', 'b'}, {'k': {1, 2}}, '{b, a}')"
+    """
+    held: list[str] = []
+
+    def restored(part: str) -> str:
+        """Put back what the numbers in a text stand for."""
+        return _HELD.sub(lambda number: held[int(number[1])], part)
+
+    def hold(found: re.Match[str]) -> str:
+        """Keep a string or a pair of brackets, and return the number that stands for it."""
+        part = found[0]
+        if part.startswith("{") and ":" not in part:
+            part = f"{{{', '.join(sorted(map(restored, part[1:-1].split(', '))))}}}"
+        held.append(restored(part))
+        return f"\0{len(held) - 1}\0"
+
+    text, more = _STRING.sub(hold, text), 1
+    while more:
+        text, more = _GROUP.subn(hold, text)
+    return restored(text)
+
+
 class _Text:
     """A stand-in for a default value, which prints as a text that does not change."""
 
     def __init__(self, value: object) -> None:
-        """Take the text of a value, without memory addresses and with a set in order.
+        """Take the text of a value, without memory addresses and with its sets in order.
 
         Examples:
             >>> _Text(object()), _Text({"b", "a"}), _Text(frozenset({2, 1})), _Text("a at 0x1f")
             (<object object>, {'a', 'b'}, frozenset({1, 2}), 'a')
         """
-        text = _same_everywhere(value)
-        if value and isinstance(value, set | frozenset):
-            before, brace, _ = text.partition("{")
-            text = f"{before}{brace}{', '.join(sorted(map(_same_everywhere, value)))}}}{')' if before else ''}"
-        self.text = text
+        self.text = _with_sets_in_order(_same_everywhere(value))
 
     def __repr__(self) -> str:
         """Return that text."""
