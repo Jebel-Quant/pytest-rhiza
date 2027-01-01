@@ -80,7 +80,8 @@ def test_a_clean_project_has_no_findings(subject: Callable[..., Subject]) -> Non
     assert LEFT_OUT in _words(printed)
     assert printed.endswith("\n0 finding(s), 10 passed, 0 not checked, 3 not applicable\n")
     report = _report(project, status=0)
-    assert len(report.pop("passed")) == 10
+    passed = report.pop("passed")
+    assert len(passed) == 10
     assert report == {
         "root": str(project.path.resolve()),
         "source_folders": ["src"],
