@@ -186,7 +186,8 @@ mkdocstrings for example, cannot be judged and is only warned about.
   including one represented by a type stub or a compiled extension.
 - **An import cycle,** as the whole circle: `demo.a -> demo.b -> demo.a`. One that needs an import
   inside a function is reported by a test of its own, `test_no_import_cycles_through_functions`.
-  An import under `if TYPE_CHECKING:` does not count.
+  An import under `if TYPE_CHECKING:` does not count. A cycle that exists only on some operating
+  systems says so: `demo.a -> demo.b -> demo.a (only if sys.platform == 'win32')`.
 - **An import against the layers,** if the project lists them, lowest first:
 
 ```toml

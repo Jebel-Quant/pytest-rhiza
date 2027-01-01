@@ -3,6 +3,8 @@
 Only imports that happen when the code runs count, so those under ``if TYPE_CHECKING:`` are
 left out. Those inside a function are kept, but marked: they run later, so a cycle through one does
 not stop the modules from loading. It still ties them together, and is usually hidden that way.
+Those under a condition about the operating system are marked with it, since a cycle through one
+cannot be seen on the others.
 
 Imports are followed to files rather than compared as text, so every spelling of one counts,
 and a package of another project with a similar name does not.
@@ -13,18 +15,26 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator, Mapping
 from graphlib import CycleError, TopologicalSorter
+from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
 from pytest_rhiza._imports import origins
 
+PLATFORM = ("sys.platform", "os.name", "platform.system")
+"""What a condition about the operating system asks."""
+
 
 class Edge(NamedTuple):
-    """One import: the line it is on, the module it leads to, and whether it waits for a function to be called."""
+    """One import: the line it is on, the module it leads to, and when it happens."""
 
     line: int
     target: str
     later: bool = False
+    """Whether it waits for a function to be called."""
+
+    only_if: str = ""
+    """The condition about the operating system that it is under, if any."""
 
 
 class Cycles(NamedTuple):
@@ -100,13 +110,39 @@ def _children(node: ast.AST) -> list[ast.AST]:
     return list(ast.iter_child_nodes(node))
 
 
-def _runtime_imports(node: ast.AST, later: bool = False) -> Iterator[tuple[ast.Import | ast.ImportFrom, bool]]:
-    """Yield each import below a node that happens when the code runs, and whether it is inside a function."""
+def _platform_condition(node: ast.AST, child: ast.AST) -> str:
+    r"""Return the condition about the operating system that a node puts on one of its parts, if any.
+
+    Examples:
+        >>> tree = ast.parse("if sys.platform == 'win32':\n    import a\nelse:\n    import b")
+        >>> [_platform_condition(tree.body[0], child) for child in _children(tree.body[0])]
+        ['', "sys.platform == 'win32'", "not (sys.platform == 'win32')"]
+        >>> tree = ast.parse("if FAST:\n    import a")
+        >>> [_platform_condition(tree.body[0], child) for child in _children(tree.body[0])]
+        ['', '']
+    """
+    if not isinstance(node, ast.If) or child is node.test:
+        return ""
+    if not any(ast.unparse(part) in PLATFORM for part in ast.walk(node.test) if isinstance(part, ast.Attribute)):
+        return ""
+    condition = ast.unparse(node.test)
+    return condition if child in node.body else f"not ({condition})"
+
+
+def _runtime_imports(
+    node: ast.AST, later: bool = False, only_if: str = ""
+) -> Iterator[tuple[ast.Import | ast.ImportFrom, bool, str]]:
+    """Yield each import below a node that happens when the code runs, with what :class:`Edge` says about when.
+
+    Of several conditions, one inside the other, the innermost is given: in an ``elif`` it says the most.
+    """
     for child in _children(node):
+        condition = _platform_condition(node, child) or only_if
         if isinstance(child, ast.Import | ast.ImportFrom):
-            yield child, later
+            yield child, later, condition
         else:
-            yield from _runtime_imports(child, later or isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef))
+            inside = later or isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef)
+            yield from _runtime_imports(child, inside, condition)
 
 
 def _file(path: Path) -> Path:
@@ -141,11 +177,11 @@ def import_graph(
     graph: dict[str, list[Edge]] = {}
     for file, name in names.items():
         edges = graph.setdefault(name, [])
-        for node, later in _runtime_imports(trees[file]) if file in trees else ():
+        for node, later, only_if in _runtime_imports(trees[file]) if file in trees else ():
             for line, candidates in _leads_to(node, file, roots):
                 target = next((names[path] for path in candidates if path in names), name)
                 if target != name:
-                    edges.append(Edge(line, target, later))
+                    edges.append(Edge(line, target, later, only_if))
     return graph
 
 
@@ -190,3 +226,30 @@ def cycles(graph: Mapping[str, list[Edge]]) -> Cycles:
     for name, targets in first.items():
         imported[name] = sorted({*imported[name], *({edge.target for edge in graph[name]} - targets)})
     return Cycles(on_loading, _break_circles(imported))
+
+
+def platform_conditions(circle: list[str], graph: Mapping[str, list[Edge]]) -> list[str]:
+    """Return the conditions about the operating system without which a circle does not exist.
+
+    An import that also stands elsewhere without a condition, even inside a function, needs none.
+
+    Args:
+        circle: One of the circles from :func:`cycles`.
+        graph: The imports it was found in.
+
+    Returns:
+        The conditions, all of which have to hold, in the order of the circle. Empty if it exists everywhere.
+
+    Examples:
+        >>> windows = Edge(1, "b", only_if="os.name == 'nt'")
+        >>> platform_conditions(["a", "b", "a"], {"a": [windows], "b": [Edge(1, "a")]})
+        ["os.name == 'nt'"]
+        >>> platform_conditions(["a", "b", "a"], {"a": [windows, Edge(5, "b")], "b": [Edge(1, "a")]})
+        []
+    """
+    found = []
+    for name, target in pairwise(circle):
+        conditions = list(dict.fromkeys(edge.only_if for edge in graph[name] if edge.target == target))
+        if all(conditions):
+            found.append(" or ".join(conditions))
+    return list(dict.fromkeys(found))

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import Subject
 
-from pytest_rhiza._import_graph import cycles, import_graph, module_names
+from pytest_rhiza._import_graph import cycles, import_graph, module_names, platform_conditions
 from pytest_rhiza._imports import private_imports
 from pytest_rhiza._sources import parsed_files
 
@@ -170,6 +170,58 @@ def test_a_cycle_through_a_function_is_told_apart(tmp_path: Path) -> None:
 
     for number, (files, found) in enumerate(cases):
         assert _circles(tmp_path / str(number), files) == found, files
+
+
+def test_a_cycle_on_some_systems_only_says_so(tmp_path: Path) -> None:
+    """With the condition as it is written, and only if no import makes the same circle everywhere."""
+    windows = "if sys.platform == 'win32':\n    import demo.b\n"
+    nested = "if os.name == 'nt':\n    if FAST:\n        import demo.b\n"
+    chain = "if os.name == 'nt':\n    pass\nelif platform.system() == 'Darwin':\n    import demo.b\n"
+    back = "import demo.a\n"
+    cases = [
+        (windows, back, ["sys.platform == 'win32'"]),
+        (windows, windows.replace("demo.b", "demo.a"), ["sys.platform == 'win32'"]),
+        (
+            windows,
+            "if WIN and os.name == 'nt':\n    import demo.a\n",
+            ["sys.platform == 'win32'", "WIN and os.name == 'nt'"],
+        ),
+        (nested, back, ["os.name == 'nt'"]),
+        (chain, back, ["platform.system() == 'Darwin'"]),
+        ("if os.name == 'nt':\n    pass\nelse:\n    import demo.b\n", back, ["not (os.name == 'nt')"]),
+        (windows + nested, back, ["sys.platform == 'win32' or os.name == 'nt'"]),
+        (windows + "import demo.b\n", back, []),
+        (windows + "def f():\n    import demo.b\n", back, []),
+        ("if sys.version_info > (3, 12):\n    import demo.b\n", back, []),
+    ]
+
+    for number, (a, b, conditions) in enumerate(cases):
+        folder = tmp_path / str(number)
+        Subject(folder).write(_package(a=a, b=b))
+        trees = parsed_files(folder, [folder / "src"], strict=True)
+        graph = import_graph(trees, module_names(list(trees), [folder / "src"]), [folder / "src"])
+        assert [platform_conditions(circle, graph) for circle in cycles(graph).on_loading] == [conditions], (a, b)
+
+
+def test_the_report_names_the_system_of_a_cycle(subject: Callable[..., Subject]) -> None:
+    """For both kinds of cycle, and not for one that exists everywhere."""
+    windows = "if os.name == 'nt':\n    import demo.{}\n"
+    files = _package(
+        a=windows.format("b"),
+        b="import demo.a\n",
+        c="import demo.d\n",
+        d="import demo.c\n",
+        e=windows.format("f"),
+        f="def f():\n    import demo.e\n",
+        g=windows.format("h"),
+        h="if WIN or sys.platform == 'win32':\n    import demo.g\n",
+    )
+    subject({**SOUND, **files}).fails(
+        "test_imports",
+        "demo.a -> demo.b -> demo.a (only if os.name == 'nt'); demo.c -> demo.d -> demo.c; ",
+        "demo.g -> demo.h -> demo.g (only if (os.name == 'nt') and (WIN or sys.platform == 'win32')).",
+        "demo.e -> demo.f -> demo.e (only if os.name == 'nt').",
+    )
 
 
 def test_what_is_no_cycle_passes(tmp_path: Path) -> None:
