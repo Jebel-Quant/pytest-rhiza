@@ -18,6 +18,7 @@ from types import ModuleType
 from typing import Any
 
 _ADDRESS = re.compile(r" at 0x[0-9A-Fa-f]+")
+_WINDOWS_PATH = re.compile(r"\bWindowsPath\(")
 
 # From Python 3.14 on, annotations are evaluated when asked for, and one that is only imported
 # for type checking would raise. 4 is annotationlib.Format.STRING, which evaluates none.
@@ -26,6 +27,11 @@ _UNEVALUATED: dict[str, Any] = (
 )
 
 _PROPERTIES = (property, functools.cached_property)
+
+
+def _same_everywhere(value: object) -> str:
+    """Return the ``repr`` of a value without memory addresses, and with a ``Path`` as Linux and macOS print it."""
+    return _WINDOWS_PATH.sub("PosixPath(", _ADDRESS.sub("", repr(value)))
 
 
 class _Text:
@@ -38,11 +44,11 @@ class _Text:
             >>> _Text(object()), _Text({"b", "a"}), _Text(frozenset({2, 1})), _Text("a at 0x1f")
             (<object object>, {'a', 'b'}, frozenset({1, 2}), 'a')
         """
-        text = repr(value)
+        text = _same_everywhere(value)
         if value and isinstance(value, set | frozenset):
             before, brace, _ = text.partition("{")
-            text = f"{before}{brace}{', '.join(sorted(map(repr, value)))}}}{')' if before else ''}"
-        self.text = _ADDRESS.sub("", text)
+            text = f"{before}{brace}{', '.join(sorted(map(_same_everywhere, value)))}}}{')' if before else ''}"
+        self.text = text
 
     def __repr__(self) -> str:
         """Return that text."""
