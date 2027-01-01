@@ -139,6 +139,11 @@ RHIZA_UPDATE_API=1 RHIZA_DOCTEST_FOLDERS="src scripts" uv run pytest --pyargs py
 its `KNOWN`, the README's table and `SETTINGS` in `test_repository.py`. This repository's own
 `import-layers` need a new module's name as well.
 
+`_cli` is the `pytest-rhiza` command, for projects that do not have this package. It must never run
+the project's code: hence `--noconftest`, its own empty settings file, and no check that imports the
+project. A new check goes into its `EVERYTHING`, unless it runs code, and into `MISTAKES` only if
+it is right about projects that never heard of rhiza.
+
 `_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
 consumer's `filterwarnings = error` the latter is raised and fails the check.
 
@@ -197,11 +202,12 @@ Some of them encode non-obvious decisions:
 ## Testing model
 
 Every check has one test file, `tests/test_check_<name>.py`, which also tests the private
-helpers that only this check uses. There are three more:
+helpers that only this check uses. There are four more:
 
 | file | what its tests are about |
 | --- | --- |
 | `test_package.py` | what the checks share: the plugin, settings, child processes, and all checks together |
+| `test_cli.py` | the `pytest-rhiza` command |
 | `test_repository.py` | this repository: versions, workflows, README, source rules |
 | `test_scripts.py` | `scripts/gates.py` and `scripts/planted_bugs.py` |
 

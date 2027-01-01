@@ -53,6 +53,10 @@ Homepage = "https://github.com/jebel-quant/pytest-rhiza"
 Repository = "https://github.com/jebel-quant/pytest-rhiza"
 Issues = "https://github.com/jebel-quant/pytest-rhiza/issues"
 
+# `uvx pytest-rhiza PATH`: a report on a project that does not have this package installed.
+[project.scripts]
+pytest-rhiza = "pytest_rhiza._cli:main"
+
 # What replaces the synced conftest.py: the fixtures arrive by entry point, so a
 # consumer repo needs no conftest of its own and no `pythonpath` entry to find one.
 [project.entry-points.pytest11]
@@ -121,7 +125,7 @@ import-layers = [
     ["_code_size", "_imports", "_notices", "_process", "_public_api", "_skips", "_test_suite", "_toml", "_versions"],
     ["_bumpversion", "_discovery", "_fences", "_import_graph", "_pytest_options", "_release_state", "_settings", "_source_folder", "_template", "_workflows"],
     ["_docs", "_layers", "_sources"],
-    ["checks", "plugin"],
+    ["_cli", "checks", "plugin"],
 ]
 # Each needs a program that not every machine has: a working `bash -n`, `ssh-keygen` or git.
 tests-may-skip = [

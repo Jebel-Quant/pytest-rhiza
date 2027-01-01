@@ -66,6 +66,7 @@ TESTS: dict[str, tuple[str, ...]] = {
         "test_check_cargo_toml.py",
         "test_check_go_module.py",
     ),
+    "_cli.py": ("test_cli.py",),
     "_code_size.py": ("test_check_code_size.py",),
     "_discovery.py": ("test_check_docstrings.py",),
     "_docs.py": ("test_check_docs.py",),
