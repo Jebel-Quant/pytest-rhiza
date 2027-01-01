@@ -20,7 +20,15 @@ ALLOW = re.compile(r"#\s*rhiza-allow:\s*\S")
 
 _KEY = re.compile(r"(?P<before>\s*(?:- +)*)(?P<key>[\w-]+|\"[^\"]+\"|'[^']+'):(?:\s+(?P<value>.*))?$")
 
-_BLOCK_SCALAR = re.compile(r"[|>][-+\d]*$")
+_QUOTED = r"""\"(?:[^\"\\]|\\.)*\"|'(?:[^']|'')*'"""
+_ONE_LINE_ITEM = re.compile(r"(?P<before>\s*(?:- +)+)\{")
+_ENTRY = re.compile(
+    rf"\s#.*|(?P<key>[\w-]+(?=:\s)|{_QUOTED}(?=:)):\s*(?P<value>{_QUOTED}|[^,{{}}\[\]]*)|{_QUOTED}",
+)
+"""A key in braces with its value. Without a key it is a comment or a text, which may look like one."""
+
+_KEEPS_COMMENTS = re.compile(r"""[|>]|\"(?:[^\"\\]|\\.)*$|'(?:[^']|'')*$""")
+"""The start of a value in which a line with a ``#`` is text: a block, or a quote that is still open."""
 
 _COMMIT = re.compile(r"@[0-9a-f]{40}$")
 _DIGEST = re.compile(r"^docker://.+@sha256:[0-9a-f]{64}$")
@@ -98,6 +106,31 @@ def _read_line(number: int, raw: str) -> Line:
     return Line(number, len(found["before"]), key, value, script, "-" in found["before"])
 
 
+def _read_one_line_item(number: int, raw: str) -> list[Line]:
+    """Return every key of a list item written in braces, such as a step, as a line of its own (#283).
+
+    Examples:
+        >>> [(line.key, line.value) for line in _read_one_line_item(1, "- {uses: a/b@v1, with: {c: 'd: e'}} # f")]
+        [('uses', 'a/b@v1'), ('with', ''), ('c', 'd: e')]
+    """
+    start = _ONE_LINE_ITEM.match(raw)
+    if start is None:
+        return []
+    entries = [entry for entry in _ENTRY.finditer(raw, start.end()) if entry["key"]]
+    column = len(start["before"])
+    return [
+        Line(number, column, entry["key"].strip("\"'"), _plain(entry["value"]), entry["value"], index == 0)
+        for index, entry in enumerate(entries)
+    ]
+
+
+def _is_inside(raw: str, value: Line | None) -> bool:
+    """Return whether a line belongs to the value that began above it. A comment may not (#283)."""
+    if value is None or _indent(raw) <= value.column:
+        return False
+    return not raw.lstrip().startswith("#") or _KEEPS_COMMENTS.match(value.script) is not None
+
+
 def read_lines(text: str) -> Iterator[Line]:
     r"""Yield the lines of a workflow, telling its keys from the text of its scripts.
 
@@ -117,12 +150,12 @@ def read_lines(text: str) -> Iterator[Line]:
     inside: Line | None = None
     for number, raw in enumerate(text.splitlines(), 1):
         code = raw.strip()
-        if inside is not None and code and _indent(raw) > inside.column:
-            yield Line(number, _indent(raw), "", "", code if inside.script else "")
+        if code and _is_inside(raw, inside):
+            yield Line(number, _indent(raw), "", "", code)
         elif code and not code.startswith("#"):
-            line = _read_line(number, raw)
-            inside = line if line.script or _BLOCK_SCALAR.match(line.value) else None
-            yield line
+            lines = _read_one_line_item(number, raw) or [_read_line(number, raw)]
+            inside = lines[-1] if lines[-1].script else None
+            yield from lines
 
 
 def unpinned_actions(text: str) -> list[int]:

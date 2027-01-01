@@ -173,6 +173,49 @@ def test_every_way_to_paste_a_value_is_found() -> None:
         assert pasted_values(text) == lines, text
 
 
+def test_a_comment_below_a_value_is_no_part_of_it() -> None:
+    """Unless it is inside a block or an open quote, where GitHub fills in expressions too (#283)."""
+    comment = "\n    # ${{ inputs.a }}"
+    cases = [
+        (f"- run: echo a{comment}", []),
+        (f"- run: echo a{comment}\n    ${{{{ inputs.b }}}}", [3]),
+        (f"- run: 'echo a'{comment}", []),
+        (f'- run: "echo \\" a"{comment}', []),
+        (f"- run: 'echo a{comment}'", [2]),
+        (f"- run: 'it''s{comment}'", [2]),
+        (f'- run: "echo \\" a{comment}"', [2]),
+        (f"- run: |{comment}", [2]),
+        (f"- run: >-{comment}", [2]),
+    ]
+
+    for text, lines in cases:
+        assert pasted_values(text) == lines, text
+
+
+def test_a_step_on_one_line_is_read() -> None:
+    """Every key in it. What only looks like a key, in a text or a comment, is none (#283)."""
+    commit = "a" * 40
+    text = "\n".join(
+        [
+            "- {run: 'echo ${{ inputs.a }}'}",
+            '- {"run":"echo ${{ inputs.a }}"}',
+            "- {name: a, run: 'it''s ${{ inputs.a }}', shell: bash}",
+            "- {uses: actions/github-script@v8, with: {script: 'log(${{ inputs.a }})'}}",
+            "- {uses: a/b@v1}",
+            f"- {{uses: a/b@{commit}}} # uses: a/b@v1",
+            "- {name: 'uses: a/b@v1, run: ${{ inputs.a }}', run: echo, continue-on-error: true}",
+            "- {run: echo, env: {A: '${{ inputs.a }}'}, args: ['uses: a/b@v1']}",
+            "- {uses: a/b@v1, with: {script: '${{ inputs.a }}'}}",
+            "- {}",
+        ]
+    )
+
+    assert pasted_values(text) == [1, 2, 3, 4]
+    assert unpinned_actions(text) == [4, 5, 9]
+    assert tolerated_failures(text) == [7]
+    assert violations(unpinned_actions, "- {uses: a/b@v1} # rhiza-allow: why") == []
+
+
 def test_an_expression_that_only_compares_is_fine() -> None:
     """Its result is ``true``, ``false`` or a fixed text. Whatever can give the value itself is not."""
     outside = [
