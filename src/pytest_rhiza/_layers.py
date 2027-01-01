@@ -48,6 +48,23 @@ def _package(name: str) -> str:
     return name.partition(".")[0]
 
 
+def _mistakes(part: str, members: list[str], places: Mapping[str, Place]) -> list[str]:
+    """Return what is wrong with one part of the list, given its modules and those placed before."""
+    wrong = {
+        "is listed but does not exist": not members,
+        "is in more than one package: write the package in front": len({_package(name) for name in members}) > 1,
+        "is listed more than once, or inside another part": any(name in places for name in members),
+    }
+    return [f"{part!r} {what}" for what, applies in wrong.items() if applies]
+
+
+def _unlisted(names: list[str], places: Mapping[str, Place]) -> list[str]:
+    """Return the parts of a listed package that are missing from the list."""
+    listed = {_package(name) for name in places}
+    missing = [name for name in names if "." in name and _package(name) in listed and name not in places]
+    return list(dict.fromkeys(".".join(name.split(".")[:2]) for name in missing))
+
+
 def place_modules(layers: list[list[str]], names: list[str]) -> tuple[dict[str, Place], list[str]]:
     """Return where each module stands, and what is wrong with the list.
 
@@ -67,21 +84,13 @@ def place_modules(layers: list[list[str]], names: list[str]) -> tuple[dict[str, 
         ["'gone' is listed but does not exist", "'demo.new' is not listed"]
     """
     places: dict[str, Place] = {}
-    mistakes = []
+    mistakes: list[str] = []
     for number, layer in enumerate(layers, start=1):
         for part in layer:
             members = _members(part, names)
-            if not members:
-                mistakes.append(f"{part!r} is listed but does not exist")
-            if len({_package(name) for name in members}) > 1:
-                mistakes.append(f"{part!r} is in more than one package: write the package in front")
-            if any(name in places for name in members):
-                mistakes.append(f"{part!r} is listed more than once, or inside another part")
+            mistakes += _mistakes(part, members, places)
             places.update((name, Place(number, part)) for name in members)
-    listed = {_package(name) for name in places}
-    unlisted = [name for name in names if "." in name and _package(name) in listed and name not in places]
-    parts = dict.fromkeys(".".join(name.split(".")[:2]) for name in unlisted)
-    return places, mistakes + [f"{part!r} is not listed" for part in parts]
+    return places, mistakes + [f"{part!r} is not listed" for part in _unlisted(names, places)]
 
 
 def upward_imports(graph: Mapping[str, list[Edge]], places: Mapping[str, Place]) -> Iterator[tuple[str, Edge]]:

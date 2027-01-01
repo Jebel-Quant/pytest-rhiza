@@ -105,6 +105,24 @@ def _is_test_file(name: str) -> bool:
     return file.startswith("test_") or file.endswith("_test.py")
 
 
+def _checking(trees: Mapping[str, ast.Module]) -> set[str]:
+    """Return the names of the functions that check something, themselves or through one they use."""
+    functions = [node for tree in trees.values() for node in ast.walk(tree) if isinstance(node, Function)]
+    helpers = {function.name: _uses(function) for function in functions}
+    checking = {function.name for function in functions if _checks(function)}
+    while more := {name for name, uses in helpers.items() if uses & checking} - checking:
+        checking |= more
+    return checking
+
+
+def _tests(trees: Mapping[str, ast.Module]) -> Iterator[tuple[str, Function]]:
+    """Yield each test with its name."""
+    for file, tree in trees.items():
+        for name, node in _scopes(tree.body, file) if _is_test_file(file) else ():
+            if isinstance(node, Function) and node.name.startswith("test"):
+                yield name, node
+
+
 def idle_tests(trees: Mapping[str, ast.Module]) -> list[Found]:
     """Return the tests that check nothing, neither themselves nor through a helper or fixture.
 
@@ -114,18 +132,9 @@ def idle_tests(trees: Mapping[str, ast.Module]) -> list[Found]:
     Returns:
         The tests, by file.
     """
-    functions = [node for tree in trees.values() for node in ast.walk(tree) if isinstance(node, Function)]
-    helpers = {function.name: _uses(function) for function in functions}
-    checking = {function.name for function in functions if _checks(function)}
-    while more := {name for name, uses in helpers.items() if uses & checking} - checking:
-        checking |= more
+    checking = _checking(trees)
     return [
-        Found(name, node.lineno)
-        for file, tree in trees.items()
-        if _is_test_file(file)
-        for name, node in _scopes(tree.body, file)
-        if isinstance(node, Function) and node.name.startswith("test")
-        if not _checks(node) and not _uses(node) & checking
+        Found(name, node.lineno) for name, node in _tests(trees) if not _checks(node) and not _uses(node) & checking
     ]
 
 
@@ -157,6 +166,17 @@ def _holds(node: Function | ast.ClassDef, line: int) -> bool:
     return first <= line <= (node.end_lineno or node.lineno)
 
 
+def _off_lines(tree: ast.Module) -> Iterator[int]:
+    """Yield the line of each name in a file that switches a test off."""
+    imported = _imported(tree)
+    nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Attribute | ast.Name)]
+    # In `pytest.skip.Exception` the name of the function is only a way to its exception.
+    parts = {id(node.value) for node in nodes if isinstance(node, ast.Attribute)}
+    for node in nodes:
+        if id(node) not in parts and _is_off(node, imported):
+            yield node.lineno
+
+
 def switched_off(trees: Mapping[str, ast.Module]) -> list[Found]:
     """Return each place that skips a test or expects it to fail.
 
@@ -168,15 +188,10 @@ def switched_off(trees: Mapping[str, ast.Module]) -> list[Found]:
     """
     found = set()
     for file, tree in trees.items():
-        imported = _imported(tree)
         scopes = list(_scopes(tree.body, file))
-        nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Attribute | ast.Name)]
-        # In `pytest.skip.Exception` the name of the function is only a way to its exception.
-        parts = {id(node.value) for node in nodes if isinstance(node, ast.Attribute)}
-        for node in nodes:
-            if id(node) not in parts and _is_off(node, imported):
-                around = [name for name, scope in scopes if _holds(scope, node.lineno)]
-                found.add(Found([file, *around][-1], node.lineno))
+        for line in _off_lines(tree):
+            around = [name for name, scope in scopes if _holds(scope, line)]
+            found.add(Found([file, *around][-1], line))
     return sorted(found)
 
 

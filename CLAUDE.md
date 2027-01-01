@@ -54,7 +54,8 @@ Two gates have side effects worth knowing before running them:
 
 Every threshold is in `scripts/gates.py` and **not** in `pyproject.toml` as well, so there is
 one place to change each. There is no `[tool.mypy]` table, and adding one would create a second.
-The complexity limit is the exception: it is ruff's, so it lives in `ruff.toml`.
+The exception is ruff's own complexity limit in `ruff.toml`. The stricter count, radon's, is in the
+`lint` gate.
 
 **Some tests hold a rule or a list rather than a behaviour**, so that a quality once reached
 does not slip: those in `tests/test_repository.py`, and the valid projects at the end of

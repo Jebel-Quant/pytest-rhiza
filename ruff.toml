@@ -113,8 +113,9 @@ ignore = [
     "D213",  # multi-line-summary-second-line (conflicts with D212)
 ]
 
-# Where the most complex function was when the limit was set. Ruff leaves out boolean
-# operators and comprehensions, which radon counts, so radon may report one or two more.
+# Where the most complex function was when the limit was set. Ruff leaves out boolean operators
+# and comprehensions, so a function can be far more complex than it says. Radon counts them, and
+# the `lint` gate in scripts/gates.py keeps that number at 10 or below (#261).
 [lint.mccabe]
 max-complexity = 7
 
