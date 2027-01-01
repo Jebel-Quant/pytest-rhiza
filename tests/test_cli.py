@@ -44,11 +44,14 @@ COMMAND = [sys.executable, "-P", "-c", "import sys; from pytest_rhiza._cli impor
 def _run(project: Subject, *args: str, status: int, env: Mapping[str, str] | None = None) -> str:
     """Run the command inside a project, where its files are most likely to get in the way.
 
+    In UTF-8, since a pipe on Windows is not, and the report then does without some characters.
+
     Returns:
         What it printed, after comparing its exit status.
     """
+    settings = {**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})}
     done = subprocess.run(  # nosec B603
-        [*COMMAND, *args], cwd=project.path, capture_output=True, encoding="utf-8", env={**os.environ, **(env or {})}
+        [*COMMAND, *args], cwd=project.path, capture_output=True, encoding="utf-8", env=settings
     )
     assert done.returncode == status, done.stdout + done.stderr
     return done.stderr if status == 2 else done.stdout
@@ -205,7 +208,7 @@ def test_a_long_report_is_cut_only_in_the_text(subject: Callable[..., Subject]) 
     )
     project = subject({**CLEAN, "README.md": fence, ".github/workflows/ci.yml": jobs}, tag="v1.0.0")
 
-    printed = _run(project, status=1, env={"PYTHONIOENCODING": "utf-8"})
+    printed = _run(project, status=1)
     assert re.search(r"\n    \.\.\. and \d more, see --json\n", printed)
     assert "\n    ... and 2 more, see --json\n  Fix " in printed
     assert f"│ job{MOST_PLACES - 1}:" in printed
