@@ -200,6 +200,15 @@ def test_the_source_is_found_without_a_src_folder(subject: Callable[..., Subject
     assert _report(project, status=0, env={"RHIZA_DOCTEST_FOLDERS": "tests"})["source_folders"] == ["tests"]
 
 
+def test_a_cycle_through_a_function_is_left_to_all(subject: Callable[..., Subject]) -> None:
+    """It is often on purpose, unlike one that happens while the modules load."""
+    lazy = {"src/demo/a.py": "import demo.b\n", "src/demo/b.py": "def f():\n    import demo.a\n"}
+    project = subject({**CLEAN, **lazy}, tag="v1.0.0")
+
+    assert _report(project, status=0)["findings"] == []
+    assert "test_no_import_cycles_through_functions" in _checks(_report(project, "--all", status=1)["findings"])
+
+
 def test_a_long_report_is_cut_only_in_the_text(subject: Callable[..., Subject]) -> None:
     """And says so, for a list of places as for a message. Nothing in it can control the terminal."""
     fence = "```bash\nif \x1b[2J\n" + "echo → a\n" * MOST_LINES + "```\n"

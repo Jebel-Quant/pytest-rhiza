@@ -4,7 +4,8 @@
 it can be changed without looking further. An import from another module makes that untrue.
 
 **Cycles.** Modules that import each other can only be understood, tested and changed
-together, and whether they load at all depends on which is imported first.
+together, and whether they load at all depends on which is imported first. An import inside a
+function avoids the second problem but not the first, so those cycles have a test of their own.
 
 **Layers.** A project that lists its layers as ``import-layers`` in ``[tool.pytest-rhiza]``
 keeps them: imports lead only to lower ones.
@@ -86,16 +87,27 @@ def test_no_private_name_is_imported_from_another_module(
     )
 
 
-def test_no_import_cycles(graph: dict[str, list[Edge]]) -> None:
-    """No module imports itself through others, not even from inside a function."""
-    found = [" -> ".join(circle) for circle in cycles(graph)]
-    assert not found, Places(
-        f"{len(found)} import cycle(s): ",
-        found,
+def _circles(kind: str, found: list[list[str]]) -> Places:
+    """Return the message about some import cycles."""
+    return Places(
+        f"{len(found)} {kind}: ",
+        [" -> ".join(circle) for circle in found],
         ". Move what both sides need to a module of its own that imports neither. "
         "An import needed only for annotations belongs under `if TYPE_CHECKING:`.",
         separator="; ",
     )
+
+
+def test_no_import_cycles(graph: dict[str, list[Edge]]) -> None:
+    """No module imports itself through others while it loads."""
+    found = cycles(graph).on_loading
+    assert not found, _circles("import cycle(s)", found)
+
+
+def test_no_import_cycles_through_functions(graph: dict[str, list[Edge]]) -> None:
+    """Not even an import inside a function leads back: it hides a cycle, and the modules still depend on each other."""
+    found = cycles(graph).in_functions
+    assert not found, _circles("import cycle(s) through an import inside a function", found)
 
 
 def test_imports_point_to_lower_layers(root: Path, modules: dict[str, Path], graph: dict[str, list[Edge]]) -> None:

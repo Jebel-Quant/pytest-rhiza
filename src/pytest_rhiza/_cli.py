@@ -50,9 +50,10 @@ MISTAKES = (
 )
 """The checks that find a mistake in any project, whatever its conventions.
 
-Two that sound like it are not here, after a survey of 53 projects. A test without an assertion is
+Three that sound like it are not here, after a survey of 53 projects. A test without an assertion is
 often one that must not raise, or asserts through its library, as ``torch.autograd.gradcheck``
-does. A ``python`` block of a README that does not parse is often a signature.
+does. A ``python`` block of a README that does not parse is often a signature. An import cycle
+through a function is often there on purpose, and does no harm when the modules load.
 """
 
 EVERYTHING = (

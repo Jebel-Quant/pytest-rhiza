@@ -100,7 +100,7 @@ def test_a_project_with_nothing_to_judge_skips(subject: Callable[..., Subject]) 
     """Not applicable, so strict mode leaves it alone. The source folder exists, or that would be reported (#257)."""
     modules = "test_code_size test_imports test_public_api test_workflows"
     files = {"src/notes.txt": "", "tests/public_api.txt": ""}
-    subject(files).passes(modules, "1 passed, 10 skipped", args=("--rhiza-strict",))
+    subject(files).passes(modules, "1 passed, 11 skipped", args=("--rhiza-strict",))
 
 
 DEFAULTS = {name: setting.default for name, setting in KNOWN.items()}

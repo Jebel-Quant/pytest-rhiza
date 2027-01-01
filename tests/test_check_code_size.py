@@ -83,13 +83,13 @@ def test_a_file_that_is_not_valid_python_is_named(subject: Callable[..., Subject
         *({"RHIZA_DOCTEST_EXCLUDE": data} for data in ("src/job.py", "src/job.py tests/b.py")),
     )
 
-    project.passes(checks, "7 passed, 1 skipped", "are not valid Python: src/job.py, tests/b.py")
+    project.passes(checks, "8 passed, 1 skipped", "are not valid Python: src/job.py, tests/b.py")
     output = project.fails(checks, f"{version}src/job.py, tests/b.py. Name files that are data", args=strict)
     assert f"{version}src/job.py. " in output, output
     assert f"{version}tests/b.py. " in output, output
     assert "passed" not in output, output
     project.fails("test_imports", f"{version}tests/b.py. ", args=strict, env=one)
-    project.passes(checks, "7 passed, 1 skipped", "are not valid Python: src/job.py, tests/b.py", args=strict, env=both)
+    project.passes(checks, "8 passed, 1 skipped", "are not valid Python: src/job.py, tests/b.py", args=strict, env=both)
 
 
 def test_a_missing_source_folder_is_named(subject: Callable[..., Subject]) -> None:
@@ -100,9 +100,9 @@ def test_a_missing_source_folder_is_named(subject: Callable[..., Subject]) -> No
     several = {"RHIZA_DOCTEST_FOLDERS": "lib typo"}
 
     for project, env, name, lenient in (
-        (default, None, "src", "2 passed, 5 skipped"),
-        (misspelt, None, "lbi", "2 passed, 5 skipped"),
-        (default, several, "typo", "6 passed, 1 skipped"),
+        (default, None, "src", "3 passed, 5 skipped"),
+        (misspelt, None, "lbi", "3 passed, 5 skipped"),
+        (default, several, "typo", "7 passed, 1 skipped"),
     ):
         said = f"source folder(s) not found: {name}"
         strict = project.fails(checks, said, args=("--rhiza-strict",), env=env)
