@@ -165,7 +165,7 @@ def test_which_jobs_have_a_time_limit() -> None:
     ]
 
     for job in [*unbounded, *fine]:
-        assert unbounded_jobs(f"{first}{job}\nenv:\n  steps: a\n") == ([6] if job in unbounded else []), job
+        assert unbounded_jobs(f"{first}{job}\nenv:\n  a:\n    steps: b\n") == ([6] if job in unbounded else []), job
     assert not any(unbounded_jobs(text) for text in ("", "jobs:\n", "jobs:\n  a:\n", ACTION))
 
 
