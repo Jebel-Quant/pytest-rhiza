@@ -213,7 +213,7 @@ def logger() -> logging.Logger:
 
 @pytest.fixture(scope="session")
 def latest_tag(root: pathlib.Path) -> str:
-    """Return the newest ``vX.Y.Z`` git tag, skipping when the repo has none.
+    """Return the newest ``vX.Y.Z`` git tag, or ``X.Y.Z`` where no tag has the ``v``, skipping when there is none.
 
     Shared rather than per-module because each language layer asserts the same thing
     against a different file — ``[project].version``, ``[package].version``, or Go's
@@ -232,11 +232,11 @@ def latest_tag(root: pathlib.Path) -> str:
         str: The highest version tag, e.g. ``v1.3.1``.
     """
     # `column.ui = always` would put several tags on one line, terminal or not (#228).
-    result = git(root, "tag", "--no-column", "--list", "v*", "--sort=-version:refname")
+    result = git(root, "tag", "--no-column", "--list", "--sort=-version:refname")
     if result.returncode != 0:
         detail = result.stderr.strip() or f"exit status {result.returncode}"
         unmeasured(f"git could not list the tags in {root}: {detail}")
-    tags = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    if not tags:
+    newest = newest_tag([line.strip() for line in result.stdout.splitlines() if line.strip()])
+    if newest is None:
         unmeasured("No version tags found in repository")
-    return newest_tag(tags)
+    return newest

@@ -59,12 +59,16 @@ def test_the_root_is_the_project_under_test(
         ([], "unmeasured: No version tags found in repository"),
         # Not a pre-release, nor `vendor-sync`: git sorts both above it (#157).
         (["v0.9.0", "v0.10.0-rc1", "v0.10.0", "v0.2.0", "vendor-sync"], "AssertionError: v0.10.0\n"),
+        # Without the `v` only where no version has it, and a year is none.
+        (["1.9.0", "1.10.0", "2024", "vendor-sync"], "AssertionError: 1.10.0\n"),
+        (["v0.9.0", "1.10.0"], "AssertionError: v0.9.0\n"),
+        (["2024", "nightly"], "unmeasured: No version tags found in repository"),
         # Returned and not skipped, so the version checks can fail on it by name.
         (["v1.0.0.oops"], "AssertionError: v1.0.0.oops\n"),
         # This was reported as a repository with no tags (#187).
         (None, "unmeasured: git could not list the tags in "),
     ],
-    ids=["none", "newest", "malformed", "git-fails"],
+    ids=["none", "newest", "without-v", "both", "no-version", "malformed", "git-fails"],
 )
 def test_latest_tag(subject: Callable[..., Subject], tags: list[str] | None, said: str) -> None:
     """The fixture gives the newest version, or skips when there is nothing to read."""
