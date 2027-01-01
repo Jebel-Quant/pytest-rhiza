@@ -144,6 +144,18 @@ def _nodes(node: ast.AST) -> Iterator[ast.AST]:
         yield from _nodes(child)
 
 
+def _wrong_expression(node: ast.AST) -> str | None:
+    """Return the opposite of a comparison, a boolean operator or a ``not``, or None for anything else."""
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        return f"({ast.unparse(node.left)} {_OPPOSITE[type(node.ops[0])]} {ast.unparse(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        swapped = ast.Or() if isinstance(node.op, ast.And) else ast.And()
+        return f"({ast.unparse(ast.BoolOp(swapped, node.values))})"
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return f"bool({ast.unparse(node.operand)})"
+    return None
+
+
 def _replacement(node: ast.AST) -> str | None:
     """Return the code that makes this node wrong.
 
@@ -161,16 +173,9 @@ def _replacement(node: ast.AST) -> str | None:
         >>> _replacement(ast.parse("a + b", mode="eval").body) is None
         True
     """
-    if isinstance(node, ast.Compare) and len(node.ops) == 1:
-        return f"({ast.unparse(node.left)} {_OPPOSITE[type(node.ops[0])]} {ast.unparse(node.comparators[0])})"
-    if isinstance(node, ast.BoolOp):
-        swapped = ast.Or() if isinstance(node.op, ast.And) else ast.And()
-        return f"({ast.unparse(ast.BoolOp(swapped, node.values))})"
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        return f"bool({ast.unparse(node.operand)})"
     if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, bool):
         return f"return {not node.value.value}"
-    return "pass" if isinstance(node, ast.Continue) else None
+    return "pass" if isinstance(node, ast.Continue) else _wrong_expression(node)
 
 
 def bugs_in(module: str, source: str) -> list[Bug]:

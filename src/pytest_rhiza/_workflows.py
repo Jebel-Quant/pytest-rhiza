@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator
-from itertools import takewhile
+from itertools import dropwhile, islice, takewhile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -66,6 +66,22 @@ def _plain(value: str) -> str:
     return re.sub(r"(?:^|\s+)#.*$", "", value).strip().strip("\"'")
 
 
+def _indent(raw: str) -> int:
+    """Return how far a line is indented."""
+    return len(raw) - len(raw.lstrip())
+
+
+def _read_line(number: int, raw: str) -> Line:
+    """Return a line that is not inside a multi-line value."""
+    found = _KEY.match(raw)
+    if found is None:
+        return Line(number, _indent(raw), "", "", "")
+    key, value = found["key"].strip("\"'"), _plain(found["value"] or "")
+    # `run:` with nothing after it is the table under `defaults:`, not a script.
+    script = (found["value"] or "") if key == "run" and value else ""
+    return Line(number, len(found["before"]), key, value, script)
+
+
 def read_lines(text: str) -> Iterator[Line]:
     r"""Yield the lines of a workflow, telling its keys from the text of its scripts.
 
@@ -82,27 +98,15 @@ def read_lines(text: str) -> Iterator[Line]:
         Line(number=2, column=4, key='', value='', script='uses: x')
         Line(number=3, column=2, key='shell', value='bash', script='')
     """
-    inside: tuple[int, str] | None = None
+    inside: Line | None = None
     for number, raw in enumerate(text.splitlines(), 1):
         code = raw.strip()
-        column = len(raw) - len(raw.lstrip())
-        if inside is not None and code and column > inside[0]:
-            yield Line(number, column, "", "", code if inside[1] == "run" else "")
-            continue
-        if not code or code.startswith("#"):
-            continue
-        inside = None
-        found = _KEY.match(raw)
-        if found is None:
-            yield Line(number, column, "", "", "")
-            continue
-        key, value = found["key"].strip("\"'"), _plain(found["value"] or "")
-        column = len(found["before"])
-        # `run:` with nothing after it is the table under `defaults:`, not a script.
-        script = (found["value"] or "") if key == "run" and value else ""
-        if script or _BLOCK_SCALAR.match(value):
-            inside = (column, key)
-        yield Line(number, column, key, value, script)
+        if inside is not None and code and _indent(raw) > inside.column:
+            yield Line(number, _indent(raw), "", "", code if inside.key == "run" else "")
+        elif code and not code.startswith("#"):
+            line = _read_line(number, raw)
+            inside = line if line.script or _BLOCK_SCALAR.match(line.value) else None
+            yield line
 
 
 def unpinned_actions(text: str) -> list[int]:
@@ -169,13 +173,9 @@ def _jobs(text: str) -> Iterator[tuple[Line, set[str]]]:
     Yields:
         The line and the keys, without those of the steps.
     """
-    lines = [line for line in read_lines(text) if line.key]
-    start = next((index for index, line in enumerate(lines) if (line.column, line.key) == (0, "jobs")), len(lines))
-    body = []
-    for line in lines[start + 1 :]:
-        if line.column == 0:
-            break
-        body.append(line)
+    keys = (line for line in read_lines(text) if line.key)
+    jobs = dropwhile(lambda line: (line.column, line.key) != (0, "jobs"), keys)
+    body = list(takewhile(lambda line: line.column > 0, islice(jobs, 1, None)))
     names = [index for index, line in enumerate(body) if line.column == body[0].column]
     for first, last in zip(names, [*names[1:], len(body)], strict=False):
         inner = body[first + 1 : last]

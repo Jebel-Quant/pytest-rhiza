@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from pytest_rhiza._docs import (
+    Link,
     anchors,
     find_pages,
     heading_links,
@@ -49,6 +50,20 @@ def test_every_page_is_in_the_menu(root: Path) -> None:
     )
 
 
+def _wrong_links(root: Path, links: list[tuple[Path, Link]]) -> tuple[list[str], list[str]]:
+    """Return the links whose heading is missing, and those to a page that the build adds headings to."""
+    broken: list[str] = []
+    unknown: list[str] = []
+    for page, link in links:
+        target = page.parent / link.target if link.target else page
+        content = target.read_text(encoding="utf-8") if target.is_file() else None
+        if content is None or link.anchor in anchors(content):
+            continue
+        name = f"{page.relative_to(root).as_posix()} -> {link.target}#{link.anchor}"
+        (unknown if is_completed_later(content) else broken).append(name)
+    return broken, unknown
+
+
 def test_every_link_to_a_heading_finds_it(root: Path) -> None:
     """In the README, the contributing guide and every page of the documentation.
 
@@ -61,16 +76,7 @@ def test_every_link_to_a_heading_finds_it(root: Path) -> None:
     if not links:
         pytest.skip("no page links to a heading")
 
-    broken: list[str] = []
-    unknown: list[str] = []
-    for page, link in links:
-        target = page.parent / link.target if link.target else page
-        content = target.read_text(encoding="utf-8") if target.is_file() else None
-        if content is None or link.anchor in anchors(content):
-            continue
-        name = f"{page.relative_to(root).as_posix()} -> {link.target}#{link.anchor}"
-        (unknown if is_completed_later(content) else broken).append(name)
-
+    broken, unknown = _wrong_links(root, links)
     if unknown:
         notice(f"not checked, because building the site adds headings to the linked page: {', '.join(unknown)}")
     assert not broken, (

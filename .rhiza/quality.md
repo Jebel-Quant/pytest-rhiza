@@ -58,7 +58,7 @@ defect are still worth looking for.
 | --- | --- |
 | Coverage | the 100% floor in `scripts/gates.py` |
 | Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
-| Complexity | `C901` in `ruff.toml` |
+| Complexity | `C901` in `ruff.toml`, and radon's count through `xenon` in the `lint` gate |
 | Messages, encodings, dependencies | `tests/test_repository.py` |
 | Which module may use what | `ruff.toml`, `import-layers` in `pyproject.toml` |
 | Public interface, documented settings | `tests/test_repository.py`, `tests/public_api.txt` |

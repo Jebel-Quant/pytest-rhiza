@@ -258,7 +258,7 @@ python scripts/gates.py --list       # the command lines, without running anythi
 
 | gate | what it checks |
 | --- | --- |
-| `lint` | every hook in `.pre-commit-config.yaml`, also on files git does not track yet |
+| `lint` | every hook in `.pre-commit-config.yaml`, also on files git does not track yet, and no function in `src` or `scripts` above a complexity of 10 |
 | `typecheck` | `ty` and `mypy --strict` over `src` and `scripts` |
 | `docs-coverage` | a docstring on everything in `src`, `tests` and `scripts` |
 | `deptry` | declared against imported dependencies |

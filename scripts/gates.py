@@ -52,7 +52,9 @@ _RELEASE_FLOW = ("RHIZA_RELEASE_FLOW", "1")
 """This repo releases with ``/rhiza:release`` but has no ``.rhiza/template.yml`` to say so (#144)."""
 
 GATES: dict[str, Gate] = {
-    "lint": Gate((f"uvx prek run {_ALL_FILES} --show-diff-on-failure",)),
+    # xenon fails above grade B, which is a complexity of 10. It counts as radon does, so
+    # comprehensions and boolean operators too, which ruff's C901 leaves out (#261).
+    "lint": Gate((f"uvx prek run {_ALL_FILES} --show-diff-on-failure", "uvx xenon --max-absolute B src scripts")),
     # Two checkers: `ty` reports what it can prove wrong, `mypy --strict` also demands
     # annotations (#67). Not over `tests/`, where fixtures read as untyped.
     "typecheck": Gate(("uv run --with ty ty check src scripts", "uv run --with mypy mypy --strict src scripts")),
@@ -189,6 +191,20 @@ def run_gate(name: str) -> bool:
         _run(RESTORE_COMMAND)
 
 
+def _print_list() -> None:
+    """Print the command lines of every gate."""
+    for name, gate in GATES.items():
+        print("\n    ".join([f"{name}{' [only when named, or with --all]' * gate.rewrites_lock}", *gate.commands]))
+
+
+def _print_summary(results: dict[str, bool]) -> None:
+    """Print one line for each gate, those that did not run included."""
+    print("\n\033[1msummary\033[0m")
+    for name in GATES:
+        verdict = {True: "\033[32mPASS\033[0m", False: "\033[31mFAIL\033[0m", None: "----"}[results.get(name)]
+        print(f"  {verdict}  {name}{'' if name in results else ' (not selected)'}")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the selected gates, all of them even after one fails.
 
@@ -205,8 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.list:
-        for name, gate in GATES.items():
-            print("\n    ".join([f"{name}{' [only when named, or with --all]' * gate.rewrites_lock}", *gate.commands]))
+        _print_list()
         return 0
     if unknown := set(args.gates) - set(GATES):
         parser.error(f"no such gate: {', '.join(sorted(unknown))}. There are: {', '.join(GATES)}")
@@ -216,10 +231,7 @@ def main(argv: list[str] | None = None) -> int:
         for name, gate in GATES.items()
         if name in args.gates or (not args.gates and (args.all or not gate.rewrites_lock))
     }
-    print("\n\033[1msummary\033[0m")
-    for name in GATES:
-        verdict = {True: "\033[32mPASS\033[0m", False: "\033[31mFAIL\033[0m", None: "----"}[results.get(name)]
-        print(f"  {verdict}  {name}{'' if name in results else ' (not selected)'}")
+    _print_summary(results)
     return 0 if all(results.values()) else 1
 
 
