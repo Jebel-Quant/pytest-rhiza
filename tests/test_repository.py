@@ -18,7 +18,7 @@ import pytest
 import pytest_rhiza
 from pytest_rhiza._process import GIT
 from pytest_rhiza._settings import KNOWN
-from scripts.gates import GATES
+from scripts.gates import GATES, TOOLS
 
 # Rules about the source that hold today and that nothing else would notice being broken.
 #
@@ -302,6 +302,17 @@ def test_every_gate_is_the_job_of_its_name() -> None:
     ran = {name: re.findall(r"scripts/gates\.py (.+)$", job, re.MULTILINE) for name, job in _ci().items()}
 
     assert ran == {**{name: [name] for name in GATES}, "ci-gate": []}
+
+
+def test_every_tool_a_gate_downloads_has_one_version() -> None:
+    """Else its next release can turn CI red with no change here (#272). Dependabot has to know the file."""
+    commands = [command for gate in GATES.values() for command in gate.commands]
+    downloads = [name for command in commands for name in re.findall(r"(?:uvx|--with|--from) (\S+)", command)]
+    pinned = [re.fullmatch(r"([\w-]+)(?:@|==)(\d[\w.]*)", name) for name in downloads if name != "."]
+
+    assert all(pinned), downloads
+    assert {found[1]: found[2] for found in pinned if found} == TOOLS
+    assert '\n    directory: "/scripts"\n' in (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
 
 
 def test_the_suite_runs_on_every_supported_system_and_python() -> None:

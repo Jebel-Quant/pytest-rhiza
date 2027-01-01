@@ -31,6 +31,21 @@ _ALL_FILES = "--all-files"
 """Means all files git knows, so :func:`_commands` adds a run for the others (#89)."""
 
 
+def _pinned(text: str) -> dict[str, str]:
+    r"""Return the exact version of each tool in a requirements file.
+
+    Examples:
+        >>> _pinned("# why\nmypy==2.5.0\n")
+        {'mypy': '2.5.0'}
+    """
+    lines = [line for line in text.splitlines() if line and not line.startswith("#")]
+    return {name: version for name, _, version in (line.partition("==") for line in lines)}
+
+
+TOOLS = _pinned((ROOT / "scripts" / "requirements.txt").read_text(encoding="utf-8"))
+"""The version of every tool a gate downloads. Dependabot updates that file (#272)."""
+
+
 class Gate(NamedTuple):
     """One gate.
 
@@ -54,26 +69,36 @@ _RELEASE_FLOW = ("RHIZA_RELEASE_FLOW", "1")
 GATES: dict[str, Gate] = {
     # xenon fails above grade B, which is a complexity of 10. It counts as radon does, so
     # comprehensions and boolean operators too, which ruff's C901 leaves out (#261).
-    "lint": Gate((f"uvx prek run {_ALL_FILES} --show-diff-on-failure", "uvx xenon --max-absolute B src scripts")),
+    "lint": Gate(
+        (
+            f"uvx prek@{TOOLS['prek']} run {_ALL_FILES} --show-diff-on-failure",
+            f"uvx xenon@{TOOLS['xenon']} --max-absolute B src scripts",
+        )
+    ),
     # Two checkers: `ty` reports what it can prove wrong, `mypy --strict` also demands
     # annotations (#67). Not over `tests/`, where fixtures read as untyped.
-    "typecheck": Gate(("uv run --with ty ty check src scripts", "uv run --with mypy mypy --strict src scripts")),
+    "typecheck": Gate(
+        (
+            f"uv run --with ty=={TOOLS['ty']} ty check src scripts",
+            f"uv run --with mypy=={TOOLS['mypy']} mypy --strict src scripts",
+        )
+    ),
     "docs-coverage": Gate(
         (
-            "uv run --with interrogate interrogate -vv --fail-under 100 "
+            f"uv run --with interrogate=={TOOLS['interrogate']} interrogate -vv --fail-under 100 "
             "--ignore-init-method --ignore-magic src tests scripts",
         )
     ),
-    "deptry": Gate(("uvx deptry src",)),
-    "security": Gate(("uvx bandit -r src scripts -ll -q",)),
+    "deptry": Gate((f"uvx deptry@{TOOLS['deptry']} src",)),
+    "security": Gate((f"uvx bandit@{TOOLS['bandit']} -r src scripts -ll -q",)),
     # Not `uvx`, under which pip-audit would audit only itself (#118).
-    "audit": Gate(("uv run --with pip-audit pip-audit",)),
+    "audit": Gate((f"uv run --with pip-audit=={TOOLS['pip-audit']} pip-audit",)),
     # An allow list, because a deny list misses a licence that is spelled differently. The first
     # command only prints the table, for whoever has to look into a failure.
     "license": Gate(
         (
-            "uv run --with pip-licenses pip-licenses --format markdown --with-urls",
-            "uv run --with pip-licenses pip-licenses --allow-only "
+            f"uv run --with pip-licenses=={TOOLS['pip-licenses']} pip-licenses --format markdown --with-urls",
+            f"uv run --with pip-licenses=={TOOLS['pip-licenses']} pip-licenses --allow-only "
             '"MIT;MIT License;BSD-2-Clause;BSD-3-Clause;Apache-2.0;Apache-2.0 OR BSD-2-Clause;DFSG approved"',
         )
     ),

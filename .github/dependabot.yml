@@ -48,6 +48,32 @@ updates:
       prefix-development: "chore(deps-dev)"
       include: "scope"
 
+  # The tools the gates download, in scripts/requirements.txt (#272)
+  #
+  # No `ignore` block, for the same reason as github-actions below: the versions are exact, so
+  # nothing else would ever say that a new major is out.
+  - package-ecosystem: "pip"
+    directory: "/scripts"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+      timezone: "Asia/Dubai"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "python"
+    groups:
+      gate-tools:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
+          - "minor"
+    commit-message:
+      prefix: "chore(deps-dev)"
+      include: "scope"
+
   # GitHub Actions
   #
   # No `ignore` block here, unlike the `uv` ecosystem above, and the asymmetry is the point
