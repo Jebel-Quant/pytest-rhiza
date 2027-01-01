@@ -170,7 +170,8 @@ def test_what_could_not_be_checked_is_no_finding(subject: Callable[..., Subject]
 
     assert _checks(report["findings"]) == {"test_every_job_has_a_time_limit"}
     said = {entry["check"].partition("::")[2]: entry["message"] for entry in report["not_checked"]}
-    assert said["test_bash_blocks_basic_syntax"].startswith("FileNotFoundError: ")
+    readme = {said["test_bash_blocks_basic_syntax"], said["test_readme_pycon_fences_parse"]}
+    assert readme == {"there is no README.md"}
     assert said["test_pyproject_version_is_not_behind_the_latest_tag"].endswith("missing a [project] table")
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     assert [text for text in said.values() if "old.py" in text] == [

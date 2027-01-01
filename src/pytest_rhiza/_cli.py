@@ -140,13 +140,19 @@ class _Collector:
 def _said(error: BaseException) -> str:
     """Return an error's message, with its kind unless a check worded it.
 
+    A missing file is given by name only, since the folder may be that of a clone already deleted.
+
     Examples:
-        >>> _said(AssertionError("no time limit")), _said(FileNotFoundError("README.md"))
-        ('no time limit', 'FileNotFoundError: README.md')
+        >>> _said(AssertionError("no time limit")), _said(PermissionError("README.md"))
+        ('no time limit', 'PermissionError: README.md')
+        >>> _said(FileNotFoundError(2, "No such file or directory", "/tmp/project/README.md"))
+        'there is no README.md'
     """
     message = error.args[0] if error.args else ""
     if isinstance(message, Places):
         return message
+    if isinstance(error, FileNotFoundError) and error.filename:
+        return f"there is no {Path(error.filename).name}"
     worded = isinstance(error, (AssertionError, pytest.fail.Exception, pytest.skip.Exception))
     return str(error).removeprefix(PREFIX) if worded else f"{type(error).__name__}: {error}"
 
