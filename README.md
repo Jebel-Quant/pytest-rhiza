@@ -19,6 +19,7 @@ README, docs, workflows and tests. They work [without rhiza](#using-it-without-r
 
 ```bash
 uvx pytest-rhiza path/to/project
+uvx pytest-rhiza https://github.com/owner/project
 ```
 
 reports the mistakes in a Python project that does not have this package. It changes nothing there
@@ -30,7 +31,8 @@ or a link to a heading that is gone. `--all` adds size limits, private imports, 
 and rhiza's conventions for `pyproject.toml`. `--json` prints the report for another program.
 
 What could not be checked is listed at the end. Without a `src` folder, it reads the top-level
-packages; `RHIZA_DOCTEST_FOLDERS` names others. Clone with all tags, or the version is not checked.
+packages; `RHIZA_DOCTEST_FOLDERS` names others. A URL is cloned into a temporary folder, which is
+deleted afterwards. A clone of your own needs all tags, or the version is not checked.
 The exit status is 0 without findings, 1 with findings, and 2 if the checks could not run.
 
 ## Install

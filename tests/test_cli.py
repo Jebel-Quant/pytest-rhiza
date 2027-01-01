@@ -11,6 +11,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from pytest_rhiza import _cli
 from pytest_rhiza._cli import EVERYTHING, LONGEST, MISTAKES
 from tests.conftest import Subject
 
@@ -47,7 +50,7 @@ def _run(project: Subject, *args: str, status: int, env: Mapping[str, str] | Non
         [*COMMAND, *args], cwd=project.path, capture_output=True, encoding="utf-8", env={**os.environ, **(env or {})}
     )
     assert done.returncode == status, done.stdout + done.stderr
-    return done.stdout + done.stderr
+    return done.stderr if status == 2 else done.stdout
 
 
 def _report(project: Subject, *args: str, status: int, env: Mapping[str, str] | None = None) -> dict[str, Any]:
@@ -169,6 +172,52 @@ def test_a_long_message_is_cut_only_in_the_text(subject: Callable[..., Subject])
     assert finding["message"].count("echo") >= LONGEST
     # A console that lacks a character still gets the report.
     assert "echo ? a" in _run(project, status=1, env={"PYTHONIOENCODING": "ascii"})
+
+
+def _served(project: Subject) -> dict[str, str]:
+    """Return the environment in which git finds a project at a URL, without a network."""
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": f"url.{project.path.as_posix()}.insteadOf",
+        "GIT_CONFIG_VALUE_0": "https://me:secret@example.com/demo",
+    }
+
+
+def test_a_url_is_cloned_and_the_clone_deleted(subject: Callable[..., Subject], tmp_path: Path) -> None:
+    """With its tags. The report names the URL, without the password in it."""
+    project = subject({**CLEAN, **HANGS}, tag="v2.0.0")
+    # In a git hook, these would send the clone to the repository the hook belongs to.
+    places = {name: str(tmp_path) for name in ("TMPDIR", "TEMP", "TMP")} | {"GIT_DIR": "gone"}
+    report = _report(subject({}), "https://me:secret@example.com/demo", status=1, env={**_served(project), **places})
+
+    assert report["root"] == "https://example.com/demo"
+    assert _checks(report["findings"]) == {
+        "test_every_job_has_a_time_limit",
+        "test_pyproject_version_is_not_behind_the_latest_tag",
+    }
+    assert report["not_checked"] == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_url_that_cannot_be_cloned_is_an_error(
+    subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Whether git says so or never answers. An address that would run a command is a folder's name."""
+    nowhere = _served(Subject(subject({}).path / "gone"))
+    said = _run(subject({}), "https://me:secret@example.com/demo", status=2, env=nowhere)
+    assert "cannot clone https://example.com/demo: " in said
+    assert "secret" not in said
+    assert "ext::sh -c true is not a folder" in _run(subject({}), "ext::sh -c true", status=2)
+
+    def hangs(*_: object, **options: object) -> None:
+        """Stand in for a clone that outlives its time limit."""
+        pytest.fail(f"Killed after {options['timeout']}s")
+
+    monkeypatch.setattr(_cli, "run", hangs)
+    with pytest.raises(SystemExit) as stopped:
+        _cli.main(["git@example.com:demo.git"])
+    assert stopped.value.code == 2
+    assert "cannot clone git@example.com:demo.git: Killed after 600s" in capsys.readouterr().err
 
 
 def test_a_wrong_path_is_an_error(subject: Callable[..., Subject]) -> None:
