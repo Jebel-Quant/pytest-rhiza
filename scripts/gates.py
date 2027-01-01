@@ -43,7 +43,7 @@ def _pinned(text: str) -> dict[str, str]:
 
 
 TOOLS = _pinned((ROOT / "scripts" / "requirements.txt").read_text(encoding="utf-8"))
-"""The version of every tool a gate downloads. Dependabot updates that file (#272)."""
+"""The version of every tool a gate or a workflow downloads. Dependabot updates that file (#272)."""
 
 
 class Gate(NamedTuple):

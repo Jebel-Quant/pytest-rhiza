@@ -304,14 +304,27 @@ def test_every_gate_is_the_job_of_its_name() -> None:
     assert ran == {**{name: [name] for name in GATES}, "ci-gate": []}
 
 
-def test_every_tool_a_gate_downloads_has_one_version() -> None:
-    """Else its next release can turn CI red with no change here (#272). Dependabot has to know the file."""
+def test_every_downloaded_tool_has_one_version() -> None:
+    """Else its next release can turn CI red, or break a release, with no change here (#272, #281)."""
+    download = re.compile(r"(?<!\w)(?:uvx(?! --from)|--with|--from) (\"\$\(.*?\)\"|\S+)")
     commands = [command for gate in GATES.values() for command in gate.commands]
-    downloads = [name for command in commands for name in re.findall(r"(?:uvx|--with|--from) (\S+)", command)]
-    pinned = [re.fullmatch(r"([\w-]+)(?:@|==)(\d[\w.]*)", name) for name in downloads if name != "."]
+    by_gates = [name for command in commands for name in download.findall(command) if name != "."]
+    pinned = [re.fullmatch(r"([\w-]+)(?:@|==)(\d[\w.]*)", name) for name in by_gates]
+    assert all(pinned), by_gates
+    used = {found[1]: found[2] for found in pinned if found}
 
-    assert all(pinned), downloads
-    assert {found[1]: found[2] for found in pinned if found} == TOOLS
+    # A workflow takes the line from the file, and `setup-uv` the version of uv.
+    for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+        text = re.sub(r"(?m)^\s*#.*", "", path.read_text(encoding="utf-8"))
+        for name in download.findall(text):
+            found = re.fullmatch(r"\"\$\(grep '\^([\w-]+)==' scripts/requirements\.txt\)\"", name)
+            assert found, f"{path.name}: {name}"
+            used[found[1]] = TOOLS[found[1]]
+        for step in text.split("astral-sh/setup-uv@")[1:]:
+            assert re.match(r".*\n +with:\n +version-file: scripts/requirements\.txt\n", step), path.name
+            used["uv"] = TOOLS["uv"]
+
+    assert used == TOOLS
     assert '\n    directory: "/scripts"\n' in (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
 
 

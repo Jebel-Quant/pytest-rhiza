@@ -32,6 +32,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       # The complement of ci.yml's `lowest-deps`: that one pins the floors, this one ignores
@@ -85,6 +86,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       # Coverage shows that a line runs, not that a test would notice it being wrong. Weekly

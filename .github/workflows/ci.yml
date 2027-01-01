@@ -41,6 +41,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -62,6 +63,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           python-version: ${{ matrix.python-version }}
           enable-cache: true
 
@@ -80,6 +82,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -95,6 +98,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -110,6 +114,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -125,6 +130,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -140,6 +146,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -155,6 +162,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -170,6 +178,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -188,6 +197,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate
@@ -211,6 +221,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: scripts/requirements.txt
           enable-cache: true
 
       - name: Run the gate

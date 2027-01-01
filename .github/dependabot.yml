@@ -48,7 +48,7 @@ updates:
       prefix-development: "chore(deps-dev)"
       include: "scope"
 
-  # The tools the gates download, in scripts/requirements.txt (#272)
+  # The tools the gates and the workflows download, in scripts/requirements.txt (#272, #281)
   #
   # No `ignore` block, for the same reason as github-actions below: the versions are exact, so
   # nothing else would ever say that a new major is out.

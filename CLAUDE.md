@@ -56,7 +56,7 @@ Every threshold is in `scripts/gates.py` and **not** in `pyproject.toml` as well
 one place to change each. There is no `[tool.mypy]` table, and adding one would create a second.
 The exception is ruff's own complexity limit in `ruff.toml`. The stricter count, radon's, is in the
 `lint` gate. The versions of the tools are in `scripts/requirements.txt`, where Dependabot proposes
-newer ones (#272). A tool a new gate downloads goes there too.
+newer ones (#272). A tool a new gate or a workflow downloads goes there too, and so does uv (#281).
 
 **Some tests hold a rule or a list rather than a behaviour**, so that a quality once reached
 does not slip: those in `tests/test_repository.py`, and the valid projects at the end of
