@@ -9,6 +9,7 @@ from __future__ import annotations
 import enum
 import json
 import re
+import sys
 import textwrap
 from collections.abc import Mapping
 from itertools import groupby
@@ -81,6 +82,19 @@ def printable(text: str) -> str:
         'a?[2Jb\n        c'
     """
     return "".join(char if char.isprintable() or char == "\n" else "?" for char in text.expandtabs())
+
+
+def say(text: str, end: str = "\n") -> None:
+    """Print text at once, with a ``?`` for what the console cannot show.
+
+    As bytes, because a Windows console may not have every character of a README.
+
+    Args:
+        text: The text.
+        end: What follows it.
+    """
+    sys.stdout.buffer.write(f"{text}{end}".encode(sys.stdout.encoding, errors="replace"))
+    sys.stdout.flush()
 
 
 def has_colour(environ: Mapping[str, str], terminal: bool) -> bool:
@@ -158,11 +172,11 @@ class Style:
         return self("|" if self.plain else "│", "dim")
 
 
-def _title(check: str) -> str:
+def title(check: str) -> str:
     """Return the name of a test as words.
 
     Examples:
-        >>> _title("test_workflows::test_every_job_has_a_time_limit")
+        >>> title("test_workflows::test_every_job_has_a_time_limit")
         'every job has a time limit'
     """
     return check.rpartition("::")[2].removeprefix("test_").replace("_", " ")
@@ -233,7 +247,7 @@ def _finding(root: Path, result: Result, style: Style, width: int) -> list[str]:
     """Return one finding in full: the rule, why it exists, the places and the way out."""
     lines = [
         "",
-        f"{style.mark(Outcome.FOUND)} {style(_title(result.check), 'bold', 'red')}",
+        f"{style.mark(Outcome.FOUND)} {style(title(result.check), 'bold', 'red')}",
         f"   {style(result.check, 'dim')}",
     ]
     lines += _wrapped("Why", result.about.replace("``", "`"), style, width)
@@ -255,7 +269,7 @@ def _overview(results: list[Result], style: Style) -> list[str]:
         for result in checks:
             places = f" ({len(result.message.places)})" if isinstance(result.message, Places) else ""
             reason = f"  {result.message}" if result.outcome is Outcome.NOT_APPLICABLE else ""
-            lines.append(f"  {style.mark(result.outcome)} {style(_title(result.check) + places)}{style(reason, 'dim')}")
+            lines.append(f"  {style.mark(result.outcome)} {style(title(result.check) + places)}{style(reason, 'dim')}")
     return lines
 
 
@@ -277,7 +291,7 @@ def as_text(report: Report, style: Style, width: int) -> str:
         lines += _finding(report.root, result, style, width)
     reasons: dict[str, list[str]] = {}
     for check, reason in report.unchecked():
-        reasons.setdefault(reason, []).append(_title(check))
+        reasons.setdefault(reason, []).append(title(check))
     if reasons:
         lines += ["", style("Not checked", "bold", "yellow")]
     for reason, checks in reasons.items():

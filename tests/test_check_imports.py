@@ -6,6 +6,7 @@ How an import can be written is tested on the helpers, what the check says in wh
 from __future__ import annotations
 
 import ast
+import sys
 from collections.abc import Callable
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
@@ -89,7 +90,7 @@ def test_everything_is_listed_in_one_run(subject: Callable[..., Subject]) -> Non
         "2 private name(s)",
         "src/demo/z.py:2: _open",
         "src/demo/z.py:4: _close",
-        "not valid Python: src/demo/job.py",
+        f"not valid for Python {sys.version_info.major}.{sys.version_info.minor}: src/demo/job.py",
         "2 import cycle(s): demo.a -> demo.b -> demo.a; demo.c -> demo.d -> demo.c.",
         "1 import cycle(s) through an import inside a function: demo.e -> demo.f -> demo.e.",
     )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -10,12 +11,14 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from pytest_rhiza import _cli
+from pytest_rhiza import _cli, _issues
 from pytest_rhiza._cli import EVERYTHING, MISTAKES
-from pytest_rhiza._report import LEFT_OUT, MOST_LINES, MOST_PLACES, code_at
+from pytest_rhiza._findings import Places
+from pytest_rhiza._report import LEFT_OUT, MOST_LINES, MOST_PLACES, Outcome, Report, Result, Style, code_at
 from tests.conftest import Subject
 
 CHECK_FILES = Path(__file__).resolve().parents[1] / "src" / "pytest_rhiza" / "checks"
@@ -167,10 +170,12 @@ def test_what_could_not_be_checked_is_no_finding(subject: Callable[..., Subject]
 
     assert _checks(report["findings"]) == {"test_every_job_has_a_time_limit"}
     said = {entry["check"].partition("::")[2]: entry["message"] for entry in report["not_checked"]}
-    assert said["test_bash_blocks_basic_syntax"].startswith("FileNotFoundError: ")
+    readme = {said["test_bash_blocks_basic_syntax"], said["test_readme_pycon_fences_parse"]}
+    assert readme == {"there is no README.md"}
     assert said["test_pyproject_version_is_not_behind_the_latest_tag"].endswith("missing a [project] table")
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
     assert [text for text in said.values() if "old.py" in text] == [
-        "not checked, because they are not valid Python: src/demo/old.py"
+        f"not checked, because they are not valid for Python {version}: src/demo/old.py"
     ]
 
     untagged = subject(CLEAN)
@@ -345,3 +350,197 @@ def test_the_command_is_installed() -> None:
     done = subprocess.run([script, "--help"], capture_output=True, encoding="utf-8", check=True)  # nosec B603
 
     assert set(re.findall(r"^  (--\w+)", done.stdout, re.MULTILINE)) == {"--all", "--json"}
+
+
+TITLE = "Check fails: every job has a time limit"
+GITHUB = "https://github.com/owner/demo.git"
+
+
+class _Terminal(io.StringIO):
+    """Someone at a terminal who types some lines, and then Ctrl-D."""
+
+    def isatty(self) -> bool:
+        """Say that it is one."""
+        return True
+
+
+class _Gh:
+    """Stands in for ``gh``, so that no test can file an issue."""
+
+    def __init__(self, *opened: str, fails: str = "", refuses: str = "") -> None:
+        """Choose the titles of the open issues, and the errors for any call and for a new issue."""
+        self.opened, self.fails, self.refuses = opened, fails, refuses
+        self.filed: list[tuple[str, str]] = []
+
+    def __call__(self, argv: list[str], *, stdin: str, on_timeout: str) -> subprocess.CompletedProcess[str]:
+        """Answer one call."""
+        assert argv[0] == "/bin/gh"
+        assert argv[-2:] == ["--repo", "github.com/owner/demo"]
+        creates = argv[2] == "create"
+        if problem := self.fails or (self.refuses if creates else ""):
+            if problem == "hangs":
+                pytest.fail(on_timeout)
+            return subprocess.CompletedProcess(argv, 1, "", problem)
+        if creates:
+            self.filed.append((argv[argv.index("--title") + 1], stdin))
+            return subprocess.CompletedProcess(argv, 0, "https://github.com/owner/demo/issues/7\n", "")
+        url = "https://github.com/owner/demo/issues/"
+        listed = [{"title": title, "url": f"{url}{len(title)}"} for title in self.opened]
+        return subprocess.CompletedProcess(argv, 0, json.dumps(listed), "")
+
+
+@pytest.fixture
+def offered(
+    subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> Callable[..., str]:
+    """Return a function that offers two findings to someone who types, and returns what is printed."""
+
+    def offer(typed: str, gh: _Gh | None, places: int = 1) -> str:
+        """Offer them, with ``gh`` installed or not."""
+        root = subject({**CLEAN, **HANGS}).path
+        found = Places("", [".github/workflows/ci.yml:3"] * places, ": give it a limit.")
+        results = [
+            Result("test_workflows::test_every_job_has_a_time_limit", "A job ``hangs``.", Outcome.FOUND, found),
+            Result("test_readme::test_bash", "It parses.", Outcome.FOUND, "```bash\nif \x1b[2J @someone\n```"),
+            Result("test_docs::test_fine", "Fine.", Outcome.PASSED, ""),
+        ]
+        monkeypatch.setattr(sys, "stdin", _Terminal(typed))
+        monkeypatch.setattr(_issues.shutil, "which", lambda _: "/bin/gh" if gh else None)
+        monkeypatch.setattr(_issues, "run", gh)
+        _issues.offer(Report("demo", root, ["src"], results, {}), GITHUB, Style(False, "utf-8"))
+        return capsys.readouterr().out
+
+    return offer
+
+
+def test_only_selected_findings_are_filed(offered: Callable[..., str]) -> None:
+    """One issue for each, which says all that the report does."""
+    gh = _Gh()
+    printed = offered("1\n\n", gh)
+
+    assert "\nFile issues in owner/demo?\n\n  [ ] 1  every job has a time limit\n  [ ] 2  bash\n" in printed
+    assert "Enter = file nothing" in printed
+    assert "\n  [x] 1  every job has a time limit\n  [ ] 2  bash\n" in printed
+    assert "Enter = file 1 issue(s)" in printed
+    assert printed.endswith("filed https://github.com/owner/demo/issues/7\n")
+    [(title, body)] = gh.filed
+    assert title == TITLE
+    assert body.startswith(
+        "A job `hangs`.\n\n1 place(s):\n\n```text\n.github/workflows/ci.yml:3  test:\n```\n\n"
+        "Give it a limit.\n\nFound by "
+    )
+
+
+@pytest.mark.parametrize("typed", ["", "\n", "q\n", "1\nq\n", "1\n", "1\n1\n\n", "a\na\n\n", "3\n\n", "1 x\n\n"])
+def test_nothing_is_filed_unless_asked_for(offered: Callable[..., str], typed: str) -> None:
+    """Issues are public: neither Enter alone, nor leaving, nor a typing mistake files one."""
+    gh = _Gh()
+    offered(typed, gh)
+    assert gh.filed == []
+
+
+def test_ctrl_c_files_nothing(offered: Callable[..., str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """And ends the command as usual, without a traceback."""
+
+    def interrupted(_: _Terminal) -> str:
+        """Press Ctrl-C."""
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_Terminal, "readline", interrupted)
+    gh = _Gh()
+    assert offered("", gh).endswith("> \n")
+    assert gh.filed == []
+
+
+def test_an_issue_can_be_read_first(offered: Callable[..., str]) -> None:
+    """All of them, or those selected. A project's text can neither leave its block nor control the terminal."""
+    gh = _Gh()
+    printed = offered("p\n2\np\n'\n\n", gh)
+
+    assert printed.count(f"\n{TITLE}\n\nA job `hangs`.") == 1
+    assert printed.count("\nCheck fails: bash\n\nIt parses.\n\n````text\n```bash\nif ?[2J @someone\n```\n````\n") == 2
+    assert "is not one of the choices" in printed
+    assert gh.filed[0][1] in printed
+
+
+def test_an_open_issue_is_not_filed_again(offered: Callable[..., str]) -> None:
+    """The others still can be. With all of them open there is nothing to ask."""
+    gh = _Gh(TITLE)
+    printed = offered("a\n\n", gh)
+    assert f"already open: every job has a time limit  https://github.com/owner/demo/issues/{len(TITLE)}\n" in printed
+    assert [title for title, _ in gh.filed] == ["Check fails: bash"]
+
+    assert "number = select" not in offered("a\n\n", _Gh(TITLE, "Check fails: bash"))
+
+
+@pytest.mark.parametrize(
+    ("gh", "reason"),
+    [
+        (None, "gh is not installed"),
+        (_Gh(fails="please run gh auth login\nor not"), "please run gh auth login"),
+        (_Gh(fails="hangs"), "gh did not answer"),
+    ],
+)
+def test_without_gh_there_are_links(offered: Callable[..., str], gh: _Gh | None, reason: str) -> None:
+    """Which fill in GitHub's form, and are short enough for it however long the list."""
+    printed = offered("1\n\n", gh, 1000)
+
+    assert f"\n{reason}: you get a link for each issue" in printed
+    address = printed.splitlines()[-1].strip()
+    assert address.startswith("https://github.com/owner/demo/issues/new?")
+    assert len(address) <= _issues.LONGEST_LINK
+    form = parse_qs(urlsplit(address).query)
+    assert form["title"] == [TITLE]
+    assert re.search(r"\n\.\.\. and \d+ more\n", form["body"][0])
+
+
+def test_a_refused_issue_gets_a_link(offered: Callable[..., str]) -> None:
+    """With the reason, which ``gh`` may not give."""
+    printed = offered("1\n\n", _Gh(refuses="HTTP 403"))
+    assert f"not filed: {TITLE}: HTTP 403\n  https://github.com/owner/demo/issues/new?" in printed
+    assert "gh failed\n" in offered("1\n\n", _Gh(refuses=" "))
+
+
+def test_a_long_issue_is_cut(offered: Callable[..., str]) -> None:
+    """GitHub would refuse it."""
+    gh = _Gh()
+    offered("1\n\n", gh, 5000)
+    assert _issues.LONGEST_BODY / 3 < len(gh.filed[0][1]) <= _issues.LONGEST_BODY
+
+
+def test_it_asks_only_at_a_terminal(
+    subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """And only about findings in a project on GitHub: that of the URL, or of ``origin``."""
+    project = subject({**CLEAN, **HANGS})
+    asked: list[str] = []
+    monkeypatch.setattr(_cli, "offer", lambda _report, address, _style: asked.append(address))
+    monkeypatch.setattr(_cli, "_run", lambda *_: (collector, 1, ""))
+    collector = _cli._Collector()
+    collector.results["a"] = Result("a::test_a", "", Outcome.FOUND, "wrong")
+
+    def ask(*args: str, typing: bool = True, reading: bool = True) -> list[str]:
+        """Run the command, and return the addresses it asked about."""
+        asked.clear()
+        monkeypatch.setattr(sys, "stdin", _Terminal() if typing else io.StringIO())
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: reading, raising=False)
+        _cli.main([str(project.path), *args])
+        return list(asked)
+
+    assert ask() == [""]
+    project.git("remote", "add", "origin", GITHUB)
+    assert ask() == [GITHUB]
+    assert ask("--json") == ask(typing=False) == ask(reading=False) == []
+    assert _cli._address(project.path, "https://github.com/a/b") == "https://github.com/a/b"
+
+    def no_git(*_: str) -> None:
+        """Stand in for a machine without git."""
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(_cli, "git", no_git)
+    assert ask() == [""]
+    collector.results["a"] = Result("a::test_a", "", Outcome.PASSED, "")
+    assert ask() == []
+    capsys.readouterr()
+    _issues.offer(Report("demo", project.path, [], [], {}), "https://gitlab.com/a/b", Style(False, "utf-8"))
+    assert capsys.readouterr().out == ""

@@ -73,6 +73,7 @@ TESTS: dict[str, tuple[str, ...]] = {
     "_fences.py": ("test_check_readme.py", "test_check_readme_validation.py"),
     "_import_graph.py": ("test_check_imports.py",),
     "_imports.py": ("test_check_imports.py",),
+    "_issues.py": ("test_cli.py",),
     "_layers.py": ("test_check_imports.py",),
     "_process.py": ("test_package.py",),
     "_release_state.py": ("test_check_release_tags.py",),

@@ -83,13 +83,23 @@ def test_a_file_that_is_not_valid_python_is_named(subject: Callable[..., Subject
         *({"RHIZA_DOCTEST_EXCLUDE": data} for data in ("src/job.py", "src/job.py tests/b.py")),
     )
 
-    project.passes(checks, "8 passed, 1 skipped", "are not valid Python: src/job.py, tests/b.py")
+    project.passes(checks, "8 passed, 1 skipped", f"are {version}src/job.py, tests/b.py")
     output = project.fails(checks, f"{version}src/job.py, tests/b.py. Name files that are data", args=strict)
     assert f"{version}src/job.py. " in output, output
     assert f"{version}tests/b.py. " in output, output
     assert "passed" not in output, output
     project.fails("test_imports", f"{version}tests/b.py. ", args=strict, env=one)
-    project.passes(checks, "8 passed, 1 skipped", "are not valid Python: src/job.py, tests/b.py", args=strict, env=both)
+    project.passes(checks, "8 passed, 1 skipped", f"are {version}src/job.py, tests/b.py", args=strict, env=both)
+
+
+def test_code_for_a_newer_python_is_not_called_invalid(subject: Callable[..., Subject]) -> None:
+    """The message names the Python that could not read it, since the project may need a newer one."""
+    project = subject({"src/a.py": "x = 1\n", "src/new.py": "type Number = int | float\n"})
+    output = project.passes("test_code_size", "3 passed")
+
+    unread = "not checked, because they are not valid for Python 3.11: src/new.py"
+    assert (unread in output) == (sys.version_info < (3, 12)), output
+    assert "not valid Python" not in output, output
 
 
 def test_a_missing_source_folder_is_named(subject: Callable[..., Subject]) -> None:
