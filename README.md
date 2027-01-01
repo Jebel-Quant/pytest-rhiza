@@ -185,7 +185,8 @@ stands for a module, or a subpackage with everything in it. Every module has to 
 - **A test that checks nothing.** An `assert`, `pytest.raises`, an `assert_...` function,
   `check=True` for a child process and `warnings.simplefilter("error")` count as a check. So does a
   helper or fixture that contains one.
-- **A test that is switched off,** with `skip`, `skipif`, `importorskip` or `xfail`.
+- **A test that is switched off,** with `skip`, `skipif`, `importorskip` or `xfail`, or never
+  collected, because of `__test__ = False` or `collect_ignore`.
 
 List exceptions by test, file or folder. One that nothing needs any more fails too:
 

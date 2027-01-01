@@ -58,5 +58,5 @@ def test_every_test_checks_something(root: Path, suite: dict[str, ast.Module]) -
 
 
 def test_no_test_is_switched_off(root: Path, suite: dict[str, ast.Module]) -> None:
-    """Neither skipped nor expected to fail."""
+    """Neither skipped, nor expected to fail, nor left out when pytest collects the tests."""
     _assert_none(root, switched_off(suite), "tests-may-skip", "place(s) that switch a test off; fix or delete it")
