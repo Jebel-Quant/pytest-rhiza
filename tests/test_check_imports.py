@@ -16,6 +16,7 @@ from conftest import Subject
 
 from pytest_rhiza._import_graph import cycles, import_graph, module_names, platform_conditions
 from pytest_rhiza._imports import private_imports
+from pytest_rhiza._source_folder import excluded_files, read_rhiza_env
 from pytest_rhiza._sources import parsed_files
 
 SOUND = {
@@ -244,7 +245,7 @@ def test_what_is_no_cycle_passes(tmp_path: Path) -> None:
 
 
 def test_the_configured_source_folders_are_read(subject: Callable[..., Subject]) -> None:
-    """The ones of the doctest check. One that is a package itself has its name in the imports."""
+    """One that is a package itself has its name in the imports."""
     files = {
         "demo/__init__.py": "",
         "demo/a.py": "from demo import b\n",
@@ -304,8 +305,7 @@ def test_other_packages_are_left_out_of_the_layers(subject: Callable[..., Subjec
 
 
 def test_a_file_that_is_not_valid_python_is_named(subject: Callable[..., Subject]) -> None:
-    """In both checks that parse files. Strict mode fails, unless the project says it is data (#287)."""
-    checks = "test_imports test_test_suite"
+    """Strict mode fails, unless the project says it is data (#287)."""
     test = "def test_a():\n    assert 1\n"
     project = subject(
         {"src/a.py": "x = 1\n", "src/job.py": "import {{ a }}\n", "tests/test_a.py": test, "tests/b.py": "def f(:\n"}
@@ -316,12 +316,11 @@ def test_a_file_that_is_not_valid_python_is_named(subject: Callable[..., Subject
         *({"RHIZA_DOCTEST_EXCLUDE": data} for data in ("src/job.py", "src/job.py tests/b.py")),
     )
 
-    project.passes(checks, "5 passed, 1 skipped", f"are {version}src/job.py, tests/b.py")
-    output = project.fails(checks, f"{version}src/job.py, tests/b.py. Name files that are data", args=strict)
-    assert f"{version}tests/b.py. " in output, output
+    project.passes("test_imports", "3 passed, 1 skipped", f"are {version}src/job.py, tests/b.py")
+    output = project.fails("test_imports", f"{version}src/job.py, tests/b.py. Name files that are data", args=strict)
     assert "passed" not in output, output
     project.fails("test_imports", f"{version}tests/b.py. ", args=strict, env=one)
-    project.passes(checks, "5 passed, 1 skipped", f"are {version}src/job.py, tests/b.py", args=strict, env=both)
+    project.passes("test_imports", "3 passed, 1 skipped", f"are {version}src/job.py, tests/b.py", args=strict, env=both)
 
 
 def test_code_for_a_newer_python_is_not_called_invalid(subject: Callable[..., Subject]) -> None:
@@ -346,3 +345,35 @@ def test_a_missing_source_folder_is_named(subject: Callable[..., Subject]) -> No
         assert "passed" not in strict, strict
         assert "skipped" not in strict, strict
         project.passes("test_imports", said, "3 passed, 1 skipped", env=env)
+
+
+def test_the_env_file_is_read_leniently(tmp_path: Path) -> None:
+    """A line that cannot be read is passed over (#53), and a comment may hold a ``=`` (#216)."""
+    env = tmp_path / ".env"
+    env.write_text('# SOURCE_FOLDER=old\n#A=1\n\nBROKEN\n=novalue\nexport SOURCE_FOLDER="lib"\n', encoding="utf-8")
+
+    assert read_rhiza_env(env) == {"SOURCE_FOLDER": "lib"}
+
+
+def test_a_file_can_be_called_data_in_any_spelling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The setting and the walk mean the same file, however either is spelled (#231)."""
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "src" / "pkg").mkdir(parents=True)
+    (tmp_path / "src" / "pkg" / "job.py").touch()
+    files = ["src/pkg/job.py", "./src/pkg/job.py", "src//pkg/job.py", "lib/../src/pkg/job.py"]
+    others = ["src/pkg/../pkg/job.py", "src/*/job.py", "src/**/job.py", "src/pkg", "src/pkg/"]
+
+    for folder in (tmp_path / name for name in ("src", "./src", "lib/../src", "src/../src")):
+        for entry in [*files, *others]:
+            monkeypatch.setenv("RHIZA_DOCTEST_EXCLUDE", entry)
+            assert excluded_files(tmp_path, [folder]) == set(folder.rglob("*.py")), (folder, entry)
+
+
+def test_only_python_files_in_the_folders_can_be_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing else is read (#225), nor a file reached through a folder (#231)."""
+    (tmp_path / "src" / "odd.py").mkdir(parents=True)
+    (tmp_path / "src" / "notes.txt").touch()
+    (tmp_path / "conf.py").touch()
+    monkeypatch.setenv("RHIZA_DOCTEST_EXCLUDE", "src/odd.py src/notes.txt src/../conf.py /etc")
+
+    assert excluded_files(tmp_path, [tmp_path / "src"]) == set()

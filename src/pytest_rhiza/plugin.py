@@ -54,7 +54,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help=(
             "Fail a check that skipped because it could not measure anything (no tags, "
-            "shallow clone, no doctests, ...). Also enabled by RHIZA_STRICT=1."
+            "shallow clone, no source folder, ...). Also enabled by RHIZA_STRICT=1."
         ),
     )
 

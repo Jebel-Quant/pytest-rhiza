@@ -43,22 +43,8 @@ def _is_layers(value: object) -> bool:
     )
 
 
-def _is_names(value: object) -> bool:
-    """Return whether a value is a list of names.
-
-    Examples:
-        >>> _is_names(["tests/a.py"]), _is_names([]), _is_names("tests/a.py"), _is_names([1])
-        (True, True, False, False)
-    """
-    return isinstance(value, list) and all(isinstance(name, str) for name in value)
-
-
-_NAMES = "a list of tests, files or folders, such as 'tests/test_a.py::test_b'"
-
 KNOWN = {
     "import-layers": Setting(_is_layers, "a list of layers, lowest first, each a list of module names", []),
-    "tests-may-skip": Setting(_is_names, _NAMES, []),
-    "tests-without-assertion": Setting(_is_names, _NAMES, []),
 }
 """Every setting, by its name in the table."""
 

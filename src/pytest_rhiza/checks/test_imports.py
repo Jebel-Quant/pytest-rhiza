@@ -14,7 +14,7 @@ keeps them: imports lead only to lower ones.
 The first rule comes from ``rhiza-task`` and the others from ``moFinOpt``, which wrote them for
 their own modules. Collected by name: ``pytest --pyargs pytest_rhiza.checks.test_imports``.
 
-It reads the project's source folders, the same as :mod:`pytest_rhiza.checks.test_docstrings`,
+It reads the project's source folders,
 and for private names ``tests`` as well. Files the rhiza template owns are left out, since a
 project cannot fix those.
 """

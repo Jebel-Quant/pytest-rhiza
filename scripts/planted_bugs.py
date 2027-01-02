@@ -45,14 +45,12 @@ COPIED = ("src", "tests", "scripts", "pyproject.toml", "pytest.ini", "README.md"
 CHECKS = (
     "cargo_toml",
     "docs",
-    "docstrings",
     "go_module",
     "imports",
     "pyproject",
     "readme",
     "readme_validation",
     "release_tags",
-    "test_suite",
 )
 
 #: The tests meant to notice a bug in each module. ``tests/test_scripts.py`` fails when
@@ -64,7 +62,6 @@ TESTS: dict[str, tuple[str, ...]] = {
         "test_check_go_module.py",
     ),
     "_cli.py": ("test_cli.py",),
-    "_discovery.py": ("test_check_docstrings.py",),
     "_docs.py": ("test_check_docs.py",),
     "_fences.py": ("test_check_readme.py", "test_check_readme_validation.py"),
     "_import_graph.py": ("test_check_imports.py",),
@@ -76,11 +73,9 @@ TESTS: dict[str, tuple[str, ...]] = {
     "_settings.py": ("test_package.py",),
     "_report.py": ("test_cli.py",),
     "_skips.py": ("test_package.py",),
-    "_source_folder.py": ("test_check_docstrings.py",),
-    "_pytest_options.py": ("test_check_test_suite.py",),
-    "_sources.py": ("test_check_imports.py", "test_check_test_suite.py"),
+    "_source_folder.py": ("test_check_imports.py",),
+    "_sources.py": ("test_check_imports.py",),
     "_template.py": ("test_check_docs.py",),
-    "_test_suite.py": ("test_check_test_suite.py",),
     "_versions.py": (
         "test_check_release_tags.py",
         "test_check_pyproject.py",

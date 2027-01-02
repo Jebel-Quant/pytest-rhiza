@@ -26,8 +26,9 @@ reports the mistakes in a Python project that does not have this package. It cha
 and never runs the project's code, so it is safe on one you do not know: examples are not run,
 and the project's pytest settings and `conftest.py` are not used.
 
-It reports only what is wrong in any project, such as an import cycle or a link to a heading that is gone. `--all` adds private imports, rules about tests,
-and rhiza's conventions for `pyproject.toml`. `--json` prints the report for another program.
+It reports only what is wrong in any project, such as an import cycle or a link to a heading that
+is gone. `--all` adds private imports and rhiza's conventions for `pyproject.toml`. `--json` prints
+the report for another program.
 
 Every check is listed with its outcome, and each finding with the reason for the rule, the code it is
 about and the way out. On a terminal the report is in colour; `NO_COLOR=1` switches that off, and
@@ -79,12 +80,10 @@ measure anything [fails instead of skipping](#strict-mode).
 | `test_release_tags` | `core` | the newest version tag is on a commit some branch contains |
 | `test_readme_validation` | `tests` | the README's [Python examples](#readme-examples) give the output they show |
 | `test_pyproject` | `python-core` | `pyproject.toml`, and its version [against the tags](#versions-and-tags) |
-| `test_docstrings` | `python-core` | the [examples in docstrings](#docstring-examples) give the output they show |
 | `test_cargo_toml` | `rust-core` | `Cargo.toml`, and its version against the tags |
 | `test_go_module` | `go-core` | `go.mod`, and the version constant against the tags |
 | `test_docs` | opt-in | [documentation pages](#documentation-pages) are in the menu, and links find their heading |
 | `test_imports` | opt-in | [imports](#imports) of private names, cycles and layers |
-| `test_test_suite` | opt-in | every test [checks something](#tests), and none is switched off |
 
 The second column is the rhiza bundle that selects the check. Nothing selects the opt-in ones, so
 name them yourself. The manifest checks also cover the bump-my-version config.
@@ -100,8 +99,8 @@ Everything is optional.
 | --- | --- | --- |
 | `--rhiza-root DIR` | detected | the repository to check: otherwise the folder of the pytest config file, or the current one |
 | `--rhiza-strict`, or `RHIZA_STRICT=1` | off | [fail a check that measured nothing](#strict-mode) |
-| `RHIZA_DOCTEST_FOLDERS` | `src` | [the source folders](#docstring-examples), separated by spaces |
-| `RHIZA_DOCTEST_EXCLUDE` | nothing | [files the doctests leave out](#docstring-examples), separated by spaces |
+| `RHIZA_DOCTEST_FOLDERS` | `src` | [the source folders](#source-folders), separated by spaces |
+| `RHIZA_DOCTEST_EXCLUDE` | nothing | [Python files that are data](#source-folders), separated by spaces |
 | `RHIZA_RELEASE_GRACE_DAYS` | 3 | [days a merged version bump may stay untagged](#versions-and-tags) |
 | `RHIZA_RELEASE_FLOW=1` | off | [declare that the repository releases with `/rhiza:release`](#using-it-without-rhiza) |
 | `RHIZA_EXECUTE_TIMEOUT` | 120 | seconds a README example may run |
@@ -117,8 +116,6 @@ table, so a typo cannot switch a rule off.
 | setting | default | what it does |
 | --- | --- | --- |
 | `import-layers` | nothing | [the order of the modules](#imports), lowest layer first |
-| `tests-without-assertion` | nothing | [tests that may check nothing](#tests) |
-| `tests-may-skip` | nothing | [tests that may be switched off](#tests) |
 
 ## What the checks do
 
@@ -138,17 +135,18 @@ still there in the next. `ELLIPSIS` is on:
 The older form still works: `python` fences run as one script, whose output has to match the
 `result` fences. `+RHIZA_SKIP` after the language leaves out any fence.
 
-### Docstring examples
+### Source folders
 
-Every `>>>` example in the source folders runs, in packages and in loose scripts. rhiza-task sets
-`RHIZA_DOCTEST_FOLDERS` to the project's `source_folder`; set it yourself when you call pytest
-directly and the code is not in `src`.
+`test_imports` reads `src`. rhiza-task sets `RHIZA_DOCTEST_FOLDERS` to the project's `source_folder`;
+set it yourself when you call pytest directly and the code is elsewhere. A folder that does not exist
+is a warning, and a failure in [strict mode](#strict-mode). So is a file that is not valid Python,
+unless `RHIZA_DOCTEST_EXCLUDE="src/*/templates"` says that it is data.
 
-A module that cannot be imported fails the check, since its examples did not run. If only an
-optional third-party package is missing, or one of several folders, that is a warning, and a
-failure in [strict mode](#strict-mode). Name Python files that are data, such as templates, in
-`RHIZA_DOCTEST_EXCLUDE="src/*/templates"`. The checks that only read the code need that in strict
-mode too, if such a file is not valid Python.
+The examples in docstrings need no check from here. pytest runs them:
+
+```bash
+pytest --doctest-modules src
+```
 
 ### Versions and tags
 
@@ -192,30 +190,11 @@ import-layers = [
 A module may import only from the layers below its own, so not from its neighbours either. A name
 stands for a module, or a subpackage with everything in it. Every module has to be listed.
 
-### Tests
-
-`test_test_suite` reads the files in `tests`, without running them, and reports:
-
-- **A test that checks nothing.** An `assert`, `pytest.raises`, an `assert_...` function,
-  `check=True` for a child process and `warnings.simplefilter("error")` count as a check. So does a
-  helper or fixture that contains one.
-- **A test that is switched off,** with `skip`, `skipif`, `importorskip` or `xfail`, or never
-  collected, because of `__test__ = False` or `collect_ignore`, or `--deselect`, `--ignore` or
-  `--ignore-glob` in pytest's `addopts`.
-
-List exceptions by test, file or folder. One that nothing needs any more fails too:
-
-```toml
-[tool.pytest-rhiza]
-tests-without-assertion = ["tests/test_solver.py::test_accepts_a_singular_matrix"]
-tests-may-skip = ["tests/windows"]
-```
-
 ## Strict mode
 
 A skipped check reads as a pass. `--rhiza-strict` or `RHIZA_STRICT=1` fails a check that skipped
 because something was *missing*: the tags or commits in a shallow clone, a working `bash`, a source
-folder, the folder `mkdocs.yml` names for the pages, an optional package. A file that is not valid for the Python
+folder, the folder `mkdocs.yml` names for the pages. A file that is not valid for the Python
 running the checks counts too. Such a reason starts with `unmeasured:`.
 A check that has nothing to judge, such as the layers of a project that lists none, still skips.
 
@@ -267,7 +246,7 @@ python scripts/gates.py --list       # the command lines, without running anythi
 | `security` | bandit over `src` and `scripts` |
 | `audit` | known vulnerabilities in the locked dependencies |
 | `license` | only permissive licences among the dependencies |
-| `test` | the suite, at 100% coverage; in CI on three systems and five Python versions |
+| `test` | the suite, at 100% coverage, and the examples in docstrings; in CI on three systems and five Python versions |
 | `lowest-deps` | the suite with the oldest versions allowed. It rewrites `uv.lock` and puts it back, so it runs only when named or with `--all` |
 | `rhiza-test` | this package's checks, on this repository. A skipped check fails it |
 | `wheel` | the same from a freshly built package |

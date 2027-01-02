@@ -52,10 +52,9 @@ MISTAKES = (
 )
 """The checks that find a mistake in any project, whatever its conventions.
 
-Three that sound like it are not here, after a survey of 53 projects. A test without an assertion is
-often one that must not raise, or asserts through its library, as ``torch.autograd.gradcheck``
-does. A ``python`` block of a README that does not parse is often a signature. An import cycle
-through a function is often there on purpose, and does no harm when the modules load.
+Two that sound like it are not here, after a survey of 53 projects. A ``python`` block of a README
+that does not parse is often a signature. An import cycle through a function is often there on
+purpose, and does no harm when the modules load.
 """
 
 EVERYTHING = (
@@ -66,7 +65,6 @@ EVERYTHING = (
     f"{_README}test_readme_pycon_fences_parse",
     f"{_README}test_readme_code_is_syntactically_valid",
     "test_release_tags",
-    "test_test_suite",
 )
 """Every check of a Python project that only reads it."""
 
@@ -282,7 +280,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "project", nargs="?", default=".", help="a folder, or a URL to clone (default: the current folder)"
     )
-    parser.add_argument("--all", action="store_true", help="also report size limits and rhiza's conventions")
+    parser.add_argument("--all", action="store_true", help="also report private imports and rhiza's conventions")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     return parser
 
