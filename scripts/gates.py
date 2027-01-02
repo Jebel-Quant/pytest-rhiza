@@ -119,13 +119,11 @@ GATES: dict[str, Gate] = {
         ),
         rewrites_lock=True,
     ),
-    # This package's own checks, on this repository. Left out is the one
-    # without a subject here: the menu of a documentation site.
+    # This package's own checks, on this repository.
     "rhiza-test": Gate(
         (
             "uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_pyproject "
-            "pytest_rhiza.checks.test_imports "
-            "pytest_rhiza.checks.test_docs::test_every_link_to_a_heading_finds_it --rhiza-strict",
+            "pytest_rhiza.checks.test_imports --rhiza-strict",
         ),
         env=(("RHIZA_DOCTEST_FOLDERS", "src scripts"), _RELEASE_FLOW),
         no_skips=True,

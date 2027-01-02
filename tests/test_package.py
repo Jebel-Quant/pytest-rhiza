@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 from conftest import RHIZA_MANAGED, Subject
-from test_check_docs import SOUND as SOUND_DOCS
 from test_check_pyproject import SOUND_PYPROJECT
 
 from pytest_rhiza._process import (
@@ -249,13 +248,12 @@ def test_this_suite_ignores_the_contributors_own_settings(tmp_path: Path) -> Non
 # The same surroundings also get a broken project, which must still fail in each of the ways it
 # is broken. Otherwise a setting that switched the checks off would pass.
 
-ALL = "test_pyproject test_docs test_imports"
+ALL = "test_pyproject test_imports"
 
 DOCSTRING = '"""A package."""\n'
 FUNCTION = '\n\ndef scale(value: int, by: int = 2) -> int:\n    """Scale a value."""\n    return value * by\n'
 
 SOUND = {
-    **SOUND_DOCS,
     "pyproject.toml": SOUND_PYPROJECT,
     "src/demo/__init__.py": DOCSTRING + FUNCTION,
     "src/demo/template.py": "import {{ name }}\n",
@@ -278,7 +276,6 @@ BROKEN = {
     "pyproject.toml": SOUND_PYPROJECT.replace("tag = false", "tag = true")
     + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\n',
     "src/demo/__init__.py": DOCSTRING,
-    "docs/lost.md": "[a](#gone)\n",
     "src/demo/part.py": "from demo import _hidden\n",
     "src/demo/low.py": "from demo import high\nx = 1\n",
     "src/demo/high.py": "from demo import low\n",
@@ -287,8 +284,6 @@ BROKEN = {
 BROKEN_WAYS = (
     "test_the_release_flow_owns_the_commit_and_the_tag",
     "test_pyproject_version_is_not_behind_the_latest_tag",
-    "test_every_page_is_in_the_menu",
-    "test_every_link_to_a_heading_finds_it",
     "test_no_private_name_is_imported_from_another_module",
     "test_no_import_cycles",
     "test_imports_point_to_lower_layers",

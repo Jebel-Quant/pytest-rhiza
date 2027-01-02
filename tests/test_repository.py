@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "pytest_rhiza"
 
 SOURCES = {path.relative_to(PACKAGE).with_suffix("").as_posix(): path for path in PACKAGE.rglob("*.py")}
-"""Every module of the package by its path in it, such as ``checks/test_docs``."""
+"""Every module of the package by its path in it, such as ``checks/test_imports``."""
 
 RUNTIME_DEPENDENCIES = {"pytest", "pytest-timeout", "packaging"}
 """All that may reach every consumer's test environment. Adding one is a decision, made here."""
@@ -100,7 +100,6 @@ SKIPS = {
     "_release_state.py": (0, 3),
     "_skips.py": (1, 0),
     "_sources.py": (0, 2),
-    "checks/test_docs.py": (4, 1),
     "checks/test_imports.py": (2, 0),
     "checks/test_pyproject.py": (3, 0),
     "plugin.py": (0, 2),

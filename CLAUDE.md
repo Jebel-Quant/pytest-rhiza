@@ -29,8 +29,8 @@ Day-to-day loop:
 ```bash
 uv sync
 uv run pytest                                           # whole suite
-uv run pytest tests/test_check_docs.py                  # one check
-uv run pytest tests/test_check_docs.py::test_name       # one test
+uv run pytest tests/test_check_imports.py                # one check
+uv run pytest tests/test_check_imports.py::test_name    # one test
 uvx prek install                                        # wire the pre-commit hooks
 ```
 
@@ -112,15 +112,10 @@ files in them, for `test_imports`.
 `_toml` is the exception to that story: it holds one type alias, `TomlTable`, and exists
 so the reason TOML values are `Any` is written once instead of implied at forty call sites.
 
-`_docs` and `_template` serve `test_docs` (#236), which came from `rhiza-task` and is opt-in: no
-layer names it. It reads YAML as text, for want of a parser among the three dependencies. Files in
-`.rhiza/template.lock` are left out with a notice. `rhiza-test` runs it here, except for the check
-of the mkdocs menu, since there is no mkdocs site. There was a `test_workflows` too, until
-`arbitre` had all its rules. `_markdown` gives it the lines of a page that are in no fence.
-
-`_imports` serves `test_imports`, also opt-in and from `rhiza-task`, but for Python only and
-without a way to allow one place. `rhiza-test` does run it here. `_import_graph` (cycles) and
-`_layers` serve it too (rhiza#2098). They follow imports to files instead of comparing names.
+`_imports` serves `test_imports`, which came from `rhiza-task` (#236) and is opt-in: no layer names
+it. It is for Python only and has no way to allow one place. `rhiza-test` does run it here.
+`_import_graph` (cycles) and `_layers` serve it too (rhiza#2098). They follow imports to files instead
+of comparing names. `_template` leaves out the files in `.rhiza/template.lock`, with a notice.
 
 **This package is being built down.** Where a standard tool does as well, it replaces the check, and
 `rhiza-task` or the project runs it: nothing here wraps one. So far `arbitre` replaced
@@ -130,8 +125,10 @@ hardly any project named it. The same goes for `test_cargo_toml`, `test_go_modul
 `pytest-rhiza` command. `test_release_tags` went because rhiza's release workflow refuses a tag that
 no branch contains. `test_pyproject` kept only the rules about the version and the release:
 `validate-pyproject` says whether the file is valid. `rhiza-task` checks the README's examples, with the code it has for the docs.
+`test_docs` went when `rhiza-task` took its rules: `links` with lychee, `book-nav` and a strict `book`.
 Compare the two on the same broken projects before removing a check: import-linter missed cycles and
-private names that `test_imports` finds, so that one stays.
+private names that `test_imports` finds, so that one stays. So did ruff's `PLC2701`, which ignores
+imports within one package. pyright finds those, but reports every `other._name` as well.
 
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
 its `KNOWN`, the README's table and `SETTINGS` in `test_repository.py`. This repository's own
