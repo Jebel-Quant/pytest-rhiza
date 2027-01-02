@@ -17,6 +17,7 @@ from pytest_rhiza._docs import (
     is_left_out,
     read_site,
 )
+from pytest_rhiza._markdown import text_lines
 
 MENU = "docs_dir: docs\nnav:\n  - Home: index.md\n  - Guide: guide.md\n"
 
@@ -186,3 +187,49 @@ def test_which_files_are_pages(subject: Callable[..., Subject], tmp_path: Path) 
 
     (tmp_path / "a.md").touch()
     assert find_pages(tmp_path, tmp_path) == [tmp_path / "a.md"]
+
+
+def test_every_spelling_of_a_fence_hides_what_is_in_it() -> None:
+    """All in one document, and each with its own content, so one that is missed is named."""
+    spellings = [
+        "```bash\nls\n```",
+        "``` bash title=x\nls\n```",
+        "````\nls\n````",
+        "```bash\nls\n`````",
+        "~~~ bash\nls\n~~~",
+        "  ```bash\n  ls\n  ```",
+        "<!-- a comment -->\n```bash\nls\n```",
+        "- ```bash\n  ls\n  ```",
+        "- ```bash\n  ls\nprose",
+        "-\t```bash\n\tls\n\t```",
+        "text\n-\t```bash\n\tls",
+        "-\n  ```bash\n  ls\n  ```",
+        "- item\n\n  1. nested\n\n     ```bash\n     ls\n     ```",
+        "- a paragraph\ngoing on\n  ```bash\n  ls\n  ```",
+        "10. a paragraph\ngoing on\n    ```bash\n    ls\n    ```",
+        "> ```bash\n> ls\n> ```",
+        "> ```bash\n> ls",
+        "<!--\nls\n-->",
+        "- <!-- a\n  ls\n  -->",
+    ]
+    doc = "\n\nText.\n\n".join(text.replace("ls", f"ls {number}") for number, text in enumerate(spellings))
+
+    lines = list(text_lines(doc))
+
+    assert [line for line in lines if "ls" in line] == []
+    assert lines.count("Text.") == len(spellings) - 1
+
+
+def test_what_is_no_fence_hides_nothing() -> None:
+    """A mention of one, too few characters, or an indented code block, which still has its spaces."""
+    for doc in ("Write ```bash in prose.\nls\n", "```bash` is inline code\nls\n", "``bash\nls\n``\n"):
+        assert "ls" in list(text_lines(doc)), doc
+    assert list(text_lines("    ```bash\n    ls\n")) == ["    ```bash", "    ls"]
+
+
+def test_only_a_line_of_the_marker_alone_closes_a_fence() -> None:
+    """Fewer characters, the other character, or text after them are content (#182)."""
+    assert list(text_lines("````bash\n```\n~~~~\n```` x\n````\nafter\n")) == ["after"]
+    assert list(text_lines("```text\n~~~bash\n```\nafter\n")) == ["after"]
+    # One that is never closed runs to the end.
+    assert list(text_lines("before\n```text\nafter\n")) == ["before"]

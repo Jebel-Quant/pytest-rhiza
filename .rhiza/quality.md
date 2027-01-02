@@ -28,10 +28,6 @@ each of them through it:
 
 - **`rhiza-test` fails on every skip, on top of `--rhiza-strict`** (#133). The flag fails only
   *unmeasured* skips. Both stay on purpose. Don't file one as redundant.
-- **`SyncedBumpversionConfig` holds `test_*` methods inside `_bumpversion.py`** (#14). What
-  was duplicated across the Cargo and Go bundles was the assertions themselves, so the
-  shared home holds them. `checks/` can't, because its modules are the published interface,
-  one per synced file. Moving it was proposed in #122 and declined.
 - **Modules under `checks/` are named `test_*.py`.** Consumers collect them out of
   site-packages by name, so the names are the interface. Test-layout parity is opted out
   in `[tool.check_test_layout]` for that reason. Tests are organised by behaviour.

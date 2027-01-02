@@ -2,7 +2,7 @@
 
 **Why this exists rather than forty copies of ``dict[str, Any]``.** Every manifest check
 in this package reads a TOML file and walks the result: ``[project]`` out of
-``pyproject.toml``, ``[package]`` out of ``Cargo.toml``, ``[tool.bumpversion]`` out of
+``pyproject.toml``, ``[tool.bumpversion]`` out of
 whichever config file wins. Those tables were annotated as bare ``dict`` until
 ``mypy --strict`` was added alongside ``ty``, which is what noticed: bare ``dict`` is
 ``dict[Any, Any]``, so it silently erased the one half of the shape that *is* known.

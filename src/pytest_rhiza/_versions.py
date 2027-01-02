@@ -1,39 +1,12 @@
-"""The tag-versus-declared-version assertion shared by the language layers.
+"""Comparing the version a project declares with its newest tag.
 
-**Why this is not equality.** Every layer declares its version in a file — Python's
-``[project].version``, Rust's ``[package].version``, Go's ``const Version`` — and every
-layer wants that number to agree with the newest ``vX.Y.Z`` tag. The obvious way to say
-so is ``declared == tag``, and all three layers said exactly that until #62.
+**Why this is not equality (#62).** ``/rhiza:release`` has two phases. A pull request bumps the
+version, and the merged commit is tagged afterwards: a squash-merge replaces the branch's commits, so
+an earlier tag would name one that never lands. In between, the version is *ahead* of the newest tag,
+by design. Demanding equality made every release pull request unmergeable.
 
-That assertion cannot hold during a release, because ``/rhiza:release`` is deliberately
-two-phase. Phase A opens a pull request that bumps the declared version and leaves the
-tag alone: a tag has to point at a commit that exists on the branch being published, and
-a squash-merge replaces the branch's commits with a new one, so a tag cut before the merge
-names a SHA that never lands. Phase B tags the merged commit afterwards. Between those two
-phases — for the whole life of the release PR, and again after it merges until the tag is
-pushed — the declared version is *one step ahead* of the newest tag, by design. Phase B
-detects itself by reading precisely that inequality.
-
-So equality forbids a state the release flow requires, and it does it in the worst place:
-the check runs in CI, feeds the branch-protection gate, and therefore makes every release
-PR unmergeable. That is the same shape as the self-referencing workflow pin the release
-skill warns about — a required check that can never go green on a release PR.
-
-**What the invariant actually is.** The defect worth catching is the declared version
-falling *behind* the newest tag. That is what drift looks like, and what makes the next
-release dangerous: bump-my-version searches the manifest for the version it derived from
-the tag and fails to find it, or worse, a release gets cut at a number already published.
-A declared version *ahead* of the newest tag is not drift, it is a release in flight.
-
-``max(declared, tag)`` is the floor a new release must beat, and ``declared < tag`` is the
-only error — the same rule ``scripts/check_version_bump.py`` already applies when it picks
-a floor and refuses anything that does not strictly increase past it. This module states
-that rule once so the three layers cannot disagree about it.
-
-**What still varies.** Where the version is written, and what specifically goes wrong when
-it lags, which differs enough to be worth saying in the failure message: Rust's bump reads
-the tag and then hunts for that number in ``Cargo.toml``; a Go binary reports a version
-consumers cannot ``go get``. The caller supplies both.
+The defect is a version *behind* the newest tag: then the next release looks for a number that is not
+there, or is cut at one already published.
 
 Security Notes:
 - S101 (assert usage): Asserts are appropriate in test code for validating conditions
@@ -50,7 +23,7 @@ from packaging.version import InvalidVersion, Version
 __all__ = ["as_version", "assert_declared_version_not_behind_tag", "is_python_semver", "toml_version"]
 
 
-# A pre-release as Cargo and Go write it: a hyphen, then any name (#205).
+# A pre-release as Semantic Versioning writes it: a hyphen, then any name (#205).
 _SEMVER_PRERELEASE = re.compile(r"(\d+\.\d+\.\d+)-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)(?:\+[0-9A-Za-z.-]+)?")
 
 
@@ -61,7 +34,7 @@ def as_version(value: str) -> Version | None:
     every other complaint in this package, rather than raising ``AssertionError`` with
     a long message built at the raise site.
 
-    Python knows only a few names for a pre-release, while Cargo and Go allow any, so
+    Python knows only a few names for a pre-release, while Semantic Versioning allows any, so
     ``1.1.0-canary.1`` was called invalid (#205). Such a version is placed after the betas
     and before the first release candidate, and compared by its own name and number there.
     A bare number after the hyphen is a pre-release too, not the post-release Python reads.
@@ -132,20 +105,19 @@ def toml_version(table: str, text: str) -> str | None:
     r"""Return the version a TOML manifest declares in ``table``, or ``None``.
 
     Args:
-        table: The table holding ``version``, dotted when nested: ``project``, ``package``
-            or ``workspace.package``.
+        table: The table holding ``version``, dotted when nested, such as ``project``.
         text: The manifest's content, possibly from an old commit.
 
     Returns:
         The version string, or ``None`` when the text does not parse, or the table writes
-        no version of its own (dynamic, or inherited from a Cargo workspace).
+        no version of its own.
 
     Examples:
-        >>> toml_version("package", '[package]\nversion = "1.2.3"')
+        >>> toml_version("project", '[project]\nversion = "1.2.3"')
         '1.2.3'
-        >>> toml_version("package", "[package]\nversion.workspace = true") is None
+        >>> toml_version("project", '[project]\ndynamic = ["version"]') is None
         True
-        >>> toml_version("workspace.package", '[workspace.package]\nversion = "1.2.3"')
+        >>> toml_version("tool.poetry", '[tool.poetry]\nversion = "1.2.3"')
         '1.2.3'
         >>> toml_version("project", "[project") is None
         True

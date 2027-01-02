@@ -43,26 +43,18 @@ COPIED = ("src", "tests", "scripts", "pyproject.toml", "pytest.ini", "README.md"
 
 #: Every check, by the name after ``test_``.
 CHECKS = (
-    "cargo_toml",
     "docs",
-    "go_module",
     "imports",
     "pyproject",
-    "readme",
-    "readme_validation",
     "release_tags",
 )
 
 #: The tests meant to notice a bug in each module. ``tests/test_scripts.py`` fails when
 #: a module is missing here, so a new one cannot go unmeasured.
 TESTS: dict[str, tuple[str, ...]] = {
-    "_bumpversion.py": (
-        "test_check_release_tags.py",
-        "test_check_cargo_toml.py",
-        "test_check_go_module.py",
-    ),
+    "_bumpversion.py": ("test_check_pyproject.py",),
     "_docs.py": ("test_check_docs.py",),
-    "_fences.py": ("test_check_readme.py", "test_check_readme_validation.py"),
+    "_markdown.py": ("test_check_docs.py",),
     "_import_graph.py": ("test_check_imports.py",),
     "_imports.py": ("test_check_imports.py",),
     "_layers.py": ("test_check_imports.py",),
@@ -76,8 +68,6 @@ TESTS: dict[str, tuple[str, ...]] = {
     "_versions.py": (
         "test_check_release_tags.py",
         "test_check_pyproject.py",
-        "test_check_cargo_toml.py",
-        "test_check_go_module.py",
     ),
     "plugin.py": ("test_package.py",),
     # Every check has a test file of its own.
@@ -237,7 +227,7 @@ def suite_passes(module: str, source: str | None) -> bool:
         argv = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--doctest-modules"]
         argv += [str(copy / "tests" / name) for name in TESTS[module]]
         # The examples in a helper count too. Not those in a check: pytest would run the check
-        # itself as well, on this repository, and the Cargo one fails on that whatever is planted.
+        # itself as well, on this repository.
         if not module.startswith("checks/"):
             argv.append(str(changed))
         try:
