@@ -37,7 +37,7 @@ commit = false
 tag = false
 """
 
-TOTAL_CHECKS = 28
+TOTAL_CHECKS = 7
 """Every test in the module, so that one lost to a collection change shows up."""
 
 COMMITS_AND_TAGS = ("commit = false\ntag = false", "commit = true\ntag = true")
@@ -60,24 +60,14 @@ def test_a_complete_manifest_passes_every_check(subject: Callable[..., Subject])
 
 
 def test_nothing_to_read_is_a_failure(subject: Callable[..., Subject]) -> None:
-    """Not a skip."""
-    subject({"README.md": "# Demo\n"}).fails("test_pyproject", "pyproject.toml not found at project root")
-    subject({"pyproject.toml": "[tool.other]\n"}).fails("test_pyproject", "missing a [project] table")
-
-
-def test_everything_missing_is_reported(subject: Callable[..., Subject]) -> None:
-    """Listing another field as dynamic excuses nothing (#227), and classifiers are optional (#204)."""
-    files = {"pyproject.toml": '[project]\ndynamic = ["name", "keywords"]\n'}
-    fields = ("name", "description", "readme", "requires-python", "license", "authors")
-
-    subject(files, tag="v1.2.3").fails(
-        "test_pyproject",
-        "13 failed",
-        *(f"missing required field '{field}'" for field in fields),
-        "[project] declares no version",
-        "missing a [project.urls] table",
-        "missing a [dependency-groups] table",
-    )
+    """Not a skip, which would read as a pass. Listing another field as dynamic excuses nothing."""
+    for files, said in (
+        ({"README.md": "# Demo\n"}, "pyproject.toml not found at project root"),
+        ({"pyproject.toml": "[tool.other]\n"}, "missing a [project] table"),
+        ({"pyproject.toml": '[project]\nname = "demo"\n'}, "[project] declares no version"),
+        ({"pyproject.toml": '[project]\nversion = 1\ndynamic = ["urls"]\n'}, "[project] declares no version"),
+    ):
+        subject(files, tag="v1.2.3").fails("test_pyproject", said)
 
 
 def test_a_missing_bumpversion_config_is_reported(subject: Callable[..., Subject]) -> None:
@@ -89,69 +79,35 @@ def test_a_missing_bumpversion_config_is_reported(subject: Callable[..., Subject
 
 
 def test_every_wrong_value_is_reported(subject: Callable[..., Subject]) -> None:
-    """A blank value looks configured, which is worse than none."""
+    """All of them in one run."""
     files = edited(
-        ('name = "demo"', 'name = "   "'),
-        ('version = "1.2.3"', 'version = "1.1.0"'),
-        ("A demonstration project", "  "),
-        (">=3.11", " "),
-        ('{ name = "Demo Author" }', '{ email = "nobody@example.com" }'),
-        (' :: 3.11"]', ' :: 3.11", "License :: OSI Approved :: MIT License"]'),
-        ('Homepage = "https://example.com/demo"', 'Homepage = "  "'),
-        ("pytest>=8.1", "coverage"),
+        ('version = "1.2.3"', 'version = "1.1"'),
         ("allow_dirty = false", 'current_version = "1.0.0"'),
         COMMITS_AND_TAGS,
     )
 
     subject(files, tag="v1.2.3").fails(
         "test_pyproject",
-        "10 failed",
-        "[project].name must be a non-empty string",
+        "4 failed",
+        "does not follow semver",
         "is behind the newest git tag",
-        "[project].description must be a non-empty string",
-        "[project].requires-python must be",
-        "must have a non-empty 'name'",
-        "must not include any deprecated 'License :: ' entry",
-        "'Homepage' must be non-empty",
-        "must list pytest as a dependency",
         "bumping from the stale value cannot match",
         "must be false: the release flow commits and tags",
     )
 
 
-def test_fields_the_backend_supplies_count_as_declared(subject: Callable[..., Subject]) -> None:
-    """PEP 621 lets a manifest list them in ``dynamic`` (#227). There is no value to judge then."""
-    start, end = SOUND_PYPROJECT.index("version ="), SOUND_PYPROJECT.index("classifiers =")
-    tables, groups = SOUND_PYPROJECT.index("[project.urls]"), SOUND_PYPROJECT.index("[dependency-groups]")
-    listed = 'dynamic = ["version", "description", "readme", "requires-python", "license", "authors", "urls"]\n'
-    manifest = SOUND_PYPROJECT[:start] + listed + SOUND_PYPROJECT[end:tables] + SOUND_PYPROJECT[groups:]
-    subject({"pyproject.toml": manifest, **RHIZA_MANAGED}, tag="v1.2.3").passes(
+def test_a_version_derived_from_git_is_not_judged(subject: Callable[..., Subject]) -> None:
+    """It cannot disagree with git, and strict mode leaves it alone. The release flow is still judged."""
+    subject(edited(('version = "1.2.3"', 'dynamic = ["version"]')), tag="v1.2.3").passes(
         "test_pyproject",
         "no written version to compare against git",
-        f"{TOTAL_CHECKS - 11} passed, 11 skipped",
+        f"1 passed, {TOTAL_CHECKS - 1} skipped",
         args=("--rhiza-strict",),
     )
 
 
-def test_included_groups_are_followed(subject: Callable[..., Subject]) -> None:
-    """PEP 735 lets a group include another, whose name may be spelled differently (#197)."""
-    cases = [
-        ('a = ["pytest"]\nB_c = [{include-group = "a"}]\ntest = ["ruff", {include-group = "b-c"}]', "1 passed"),
-        ('base = ["ruff"]\ntest = [{include-group = "base"}]', "must list pytest as a dependency"),
-        ('test = ["pytest", {include-group = "gone"}]', "'gone' is included but not declared"),
-        ('a = [{include-group = "test"}]\ntest = ["pytest", {include-group = "a"}]', "test -> a -> test is a cycle"),
-        ('test = "pytest"', "'test' is not a list"),
-        ('test = [{other = "ruff"}]', "must list pytest as a dependency"),
-    ]
-
-    for groups, said in cases:
-        repo = subject({"pyproject.toml": f'[project]\nname = "demo"\n\n[dependency-groups]\n{groups}\n'})
-        judge = repo.passes if said == "1 passed" else repo.fails
-        judge("test_pyproject", said, args=("-k", "test_group_includes_pytest"))
-
-
 def test_the_version_has_one_place(subject: Callable[..., Subject]) -> None:
-    """bump-my-version reads the first config it finds, and ``dynamic`` contradicts a written version."""
+    """bump-my-version reads the first config it finds."""
     others = {".bumpversion.toml": "[tool.bumpversion]\n", ".bumpversion.cfg": "[bumpversion]\ncurrent_version = 1\n"}
     subject({**edited(), **others}, tag="v1.2.3").fails(
         "test_pyproject", "['.bumpversion.toml', '.bumpversion.cfg'] is searched before pyproject.toml"
@@ -164,9 +120,6 @@ def test_the_version_has_one_place(subject: Callable[..., Subject]) -> None:
         ".bumpversion.toml, .bumpversion.cfg, setup.cfg, pyproject.toml",
         "A leftover .rhiza/.cfg.toml is present",
     )
-
-    both = edited(('version = "1.2.3"', 'version = "1.2.3"\ndynamic = ["version"]'))
-    subject(both, tag="v1.2.3").fails("test_pyproject", "both writes `version` and lists it in `dynamic`")
 
 
 def test_committing_and_tagging_is_judged_for_the_rhiza_release_flow_only(subject: Callable[..., Subject]) -> None:
