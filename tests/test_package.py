@@ -13,7 +13,6 @@ import pytest
 from conftest import RHIZA_MANAGED, Subject
 from test_check_docs import SOUND as SOUND_DOCS
 from test_check_pyproject import SOUND_PYPROJECT
-from test_check_workflows import SOUND as SOUND_WORKFLOW
 
 from pytest_rhiza._fences import bash_usable
 from pytest_rhiza._process import (
@@ -98,9 +97,9 @@ def test_strict_mode_fails_what_was_not_measured(subject: Callable[..., Subject]
 
 def test_a_project_with_nothing_to_judge_skips(subject: Callable[..., Subject]) -> None:
     """Not applicable, so strict mode leaves it alone. The source folder exists, or that would be reported (#257)."""
-    modules = "test_code_size test_imports test_public_api test_workflows"
+    modules = "test_code_size test_imports test_public_api"
     files = {"src/notes.txt": "", "tests/public_api.txt": ""}
-    subject(files).passes(modules, "1 passed, 11 skipped", args=("--rhiza-strict",))
+    subject(files).passes(modules, "1 passed, 7 skipped", args=("--rhiza-strict",))
 
 
 DEFAULTS = {name: setting.default for name, setting in KNOWN.items()}
@@ -262,7 +261,7 @@ def test_this_suite_ignores_the_contributors_own_settings(tmp_path: Path) -> Non
 # is broken. Otherwise a setting that switched the checks off would pass.
 
 ALL = (
-    "test_readme test_readme_validation test_pyproject test_docstrings test_release_tags test_workflows test_docs "
+    "test_readme test_readme_validation test_pyproject test_docstrings test_release_tags test_docs "
     "test_imports test_test_suite test_code_size test_public_api"
 )
 
@@ -272,7 +271,6 @@ SHELL = "```bash\nls\n```\n\n" if bash_usable() else ""
 
 SOUND = {
     **SOUND_DOCS,
-    ".github/workflows/ci.yml": SOUND_WORKFLOW,
     "pyproject.toml": SOUND_PYPROJECT,
     "README.md": f"# Demo\n\n{SHELL}```pycon\n>>> 1 + 1\n2\n```\n",
     "src/demo/__init__.py": EXAMPLE + FUNCTION,
@@ -298,7 +296,6 @@ BROKEN = {
     + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\nmax-module-statements = 1\n',
     "README.md": SOUND["README.md"].replace("2\n", "3\n"),
     "src/demo/__init__.py": EXAMPLE.replace("2\n", "3\n"),
-    ".github/workflows/ci.yml": SOUND_WORKFLOW.replace("    timeout-minutes: 10\n", ""),
     "docs/lost.md": "[a](#gone)\n",
     "src/demo/part.py": "from demo import _hidden\n",
     "src/demo/low.py": "from demo import high\nx = 1\n",
@@ -311,7 +308,6 @@ BROKEN_WAYS = (
     "test_pyproject_version_is_not_behind_the_latest_tag",
     "test_readme_pycon_transcripts_hold",
     "test_doctests",
-    "test_every_job_has_a_time_limit",
     "test_every_page_is_in_the_menu",
     "test_every_link_to_a_heading_finds_it",
     "test_no_private_name_is_imported_from_another_module",

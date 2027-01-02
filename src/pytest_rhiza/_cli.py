@@ -49,7 +49,6 @@ MISTAKES = (
     "test_readme::TestReadmeBashFragments",
     f"{_README}test_readme_pycon_fences_parse",
     "test_release_tags",
-    "test_workflows",
 )
 """The checks that find a mistake in any project, whatever its conventions.
 
@@ -69,7 +68,6 @@ EVERYTHING = (
     f"{_README}test_readme_code_is_syntactically_valid",
     "test_release_tags",
     "test_test_suite",
-    "test_workflows",
 )
 """Every check of a Python project that only reads it."""
 

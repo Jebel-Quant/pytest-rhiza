@@ -124,7 +124,7 @@ GATES: dict[str, Gate] = {
             "pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject "
             "pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags "
             "pytest_rhiza.checks.test_imports pytest_rhiza.checks.test_test_suite "
-            "pytest_rhiza.checks.test_code_size pytest_rhiza.checks.test_workflows "
+            "pytest_rhiza.checks.test_code_size "
             "pytest_rhiza.checks.test_docs::test_every_link_to_a_heading_finds_it "
             "pytest_rhiza.checks.test_public_api --rhiza-strict",
         ),

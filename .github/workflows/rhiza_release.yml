@@ -94,7 +94,8 @@ permissions:
   contents: read
 
 jobs:
-  # rhiza-allow: a release must not be stopped halfway through
+  # A release must not be stopped halfway through.
+  # arbitre ignore=missing-timeout
   tag:
     name: Validate Tag
     runs-on: ubuntu-latest
@@ -229,7 +230,8 @@ jobs:
                 else f"v{new_v} is the first release")
           ' "$TAG"
 
-  # rhiza-allow: a release must not be stopped halfway through
+  # A release must not be stopped halfway through.
+  # arbitre ignore=missing-timeout
   build:
     name: Build
     runs-on: ubuntu-latest
@@ -370,7 +372,8 @@ jobs:
           if-no-files-found: error
 
   # Don't try to upload artifacts to GitHub Release at all
-  # rhiza-allow: a release must not be stopped halfway through
+  # A release must not be stopped halfway through.
+  # arbitre ignore=missing-timeout
   draft-release:
     name: Draft GitHub Release
     runs-on: ubuntu-latest
@@ -399,7 +402,8 @@ jobs:
         with:
           name: sbom
           path: sbom
-        # rhiza-allow: a release without an SBOM is still released
+        # A release without an SBOM is still released.
+        # arbitre ignore=continue-on-error
         continue-on-error: true
 
       - name: Download dist artifact
@@ -409,7 +413,8 @@ jobs:
         with:
           name: dist
           path: dist
-        # rhiza-allow: a project without a package has no dist
+        # A project without a package has no dist.
+        # arbitre ignore=continue-on-error
         continue-on-error: true
 
       # It also updates a draft that an earlier attempt left, which `gh release create` does not.
@@ -426,7 +431,8 @@ jobs:
           artifacts: "sbom/*,dist/provenance.intoto.jsonl"
 
   # Decide at step-level whether to publish
-  # rhiza-allow: a release must not be stopped halfway through
+  # A release must not be stopped halfway through.
+  # arbitre ignore=missing-timeout
   pypi:
     name: Publish to PyPI
     runs-on: ubuntu-latest
@@ -450,7 +456,8 @@ jobs:
         with:
           name: dist
           path: dist
-        # rhiza-allow: a project without a package has no dist, and the next step looks for it
+        # A project without a package has no dist, and the next step looks for it.
+        # arbitre ignore=continue-on-error
         continue-on-error: true
 
       - name: Check if dist contains artifacts and not marked as private
@@ -487,7 +494,8 @@ jobs:
           password: ${{ secrets.PYPI_TOKEN }}
 
 
-  # rhiza-allow: a release must not be stopped halfway through
+  # A release must not be stopped halfway through.
+  # arbitre ignore=missing-timeout
   finalise-release:
     name: Finalise Release
     runs-on: ubuntu-latest

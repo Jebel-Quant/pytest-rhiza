@@ -1,7 +1,7 @@
 """Which files of a project the rhiza template owns.
 
 A project cannot fix a file it gets from the template: the next sync would undo the change.
-So the checks that read a project's workflows and pages leave those files out (#236). They
+So the checks that read a project's source and pages leave those files out (#236). They
 are listed in ``.rhiza/template.lock``, which the sync writes. A project without that file
 owns everything in it.
 """
