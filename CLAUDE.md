@@ -128,22 +128,14 @@ without a way to allow one place. `rhiza-test` does run it here. `_import_graph`
 `rhiza-task` or the project runs it: nothing here wraps one. So far `arbitre` replaced
 `test_workflows`, `griffe check` replaced `test_public_api`, ruff's `PLR0915` `test_code_size`, and
 `pytest --doctest-modules` `test_docstrings`. `test_test_suite` went without a replacement, since
-hardly any project named it.
+hardly any project named it. Nor did the `pytest-rhiza` command, which reported on projects without
+this package.
 Compare the two on the same broken projects before removing a check: import-linter missed cycles and
 private names that `test_imports` finds, so that one stays.
 
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
 its `KNOWN`, the README's table and `SETTINGS` in `test_repository.py`. This repository's own
 `import-layers` need a new module's name as well.
-
-`_cli` is the `pytest-rhiza` command, for projects that do not have this package. It must never run
-the project's code: hence `--noconftest`, its own empty settings file, and no check that imports the
-project. A new check goes into its `EVERYTHING`, unless it runs code, and into `MISTAKES` only if
-it is right about projects that never heard of rhiza. `_report` prints its result, and writes its
-colours by hand, because a library for them would be a fourth dependency. A check that lists places
-passes them as `_findings.Places`, which is the message pytest prints and keeps them apart for the
-report. `_issues` offers to file the findings, through `gh` or by link. Issues are public and the
-project is often a stranger's, so nothing may be selected by default, or filed without a terminal.
 
 `_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
 consumer's `filterwarnings = error` the latter is raised and fails the check.
@@ -203,12 +195,11 @@ Some of them encode non-obvious decisions:
 ## Testing model
 
 Every check has one test file, `tests/test_check_<name>.py`, which also tests the private
-helpers that only this check uses. There are four more:
+helpers that only this check uses. There are three more:
 
 | file | what its tests are about |
 | --- | --- |
 | `test_package.py` | what the checks share: the plugin, settings, child processes, and all checks together |
-| `test_cli.py` | the `pytest-rhiza` command |
 | `test_repository.py` | this repository: versions, workflows, README, source rules |
 | `test_scripts.py` | `scripts/gates.py` and `scripts/planted_bugs.py` |
 

@@ -27,7 +27,6 @@ from pathlib import Path
 
 import pytest
 
-from pytest_rhiza._findings import Places
 from pytest_rhiza._import_graph import Edge, cycles, import_graph, module_names, package_root, platform_conditions
 from pytest_rhiza._imports import private_imports
 from pytest_rhiza._layers import place_modules, upward_imports
@@ -80,11 +79,10 @@ def test_no_private_name_is_imported_from_another_module(
         for file, tree in trees.items()
         for line, what in private_imports(tree, file, [*sources, root])
     ]
-    assert not found, Places(
-        f"{len(found)} private name(s) imported from another module: ",
-        found,
-        ". Remove the underscore. In a public module, move the name to a private one first, "
-        "so that it does not become part of the public API.",
+    assert not found, (
+        f"{len(found)} private name(s) imported from another module: {', '.join(found)}. "
+        "Remove the underscore. In a public module, move the name to a private one first, "
+        "so that it does not become part of the public API."
     )
 
 
@@ -96,14 +94,12 @@ def _circle(circle: list[str], graph: dict[str, list[Edge]]) -> str:
     return " -> ".join(circle) + (f" (only if {' and '.join(conditions)})" if conditions else "")
 
 
-def _circles(kind: str, found: list[list[str]], graph: dict[str, list[Edge]]) -> Places:
+def _circles(kind: str, found: list[list[str]], graph: dict[str, list[Edge]]) -> str:
     """Return the message about some import cycles."""
-    return Places(
-        f"{len(found)} {kind}: ",
-        [_circle(circle, graph) for circle in found],
-        ". Move what both sides need to a module of its own that imports neither. "
-        "An import needed only for annotations belongs under `if TYPE_CHECKING:`.",
-        separator="; ",
+    return (
+        f"{len(found)} {kind}: {'; '.join(_circle(circle, graph) for circle in found)}. "
+        "Move what both sides need to a module of its own that imports neither. "
+        "An import needed only for annotations belongs under `if TYPE_CHECKING:`."
     )
 
 
@@ -133,8 +129,7 @@ def test_imports_point_to_lower_layers(root: Path, modules: dict[str, Path], gra
         f"imports {edge.target} (layer {places[edge.target].layer})"
         for name, edge in upward_imports(graph, places)
     ]
-    assert not found, Places(
-        f"{len(found)} import(s) that do not lead to a lower layer: ",
-        found,
-        f". Move the shared code down, or change import-layers in [{TABLE}] if the order itself is wrong.",
+    assert not found, (
+        f"{len(found)} import(s) that do not lead to a lower layer: {', '.join(found)}. "
+        f"Move the shared code down, or change import-layers in [{TABLE}] if the order itself is wrong."
     )
