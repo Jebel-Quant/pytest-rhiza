@@ -18,9 +18,6 @@ Validates that pyproject.toml:
 - carries a [tool.bumpversion] table bump-my-version can actually discover
 - version matches the latest git tag (vX.Y.Z → X.Y.Z)
 
-Reachability of that tag lives in ``test_release_tags.py``, shipped by ``core``: the
-invariant holds for every language layer, not just this one.
-
 **Dynamic versions.** A project may derive ``[project].version`` from its VCS instead of
 declaring it -- ``dynamic = ["version"]`` plus a backend plugin such as hatch-vcs. Six
 assertions here are about a *written* version, and each of them skips with a reason on
@@ -208,7 +205,7 @@ class TestProjectFields:
         """[project].version must follow semver (MAJOR.MINOR.PATCH).
 
         Skipped on a dynamic version: the shape is then whatever the backend derives from
-        the tag, and a tag's own shape is asserted by ``test_release_tags.py``.
+        the tag.
         """
         assert is_python_semver(static_version), (
             f"[project].version {static_version!r} does not follow semver (expected MAJOR.MINOR.PATCH)"
@@ -472,12 +469,7 @@ class TestBumpversionConfigIsDiscoverable:
 
 
 class TestGitTagVersion:
-    """Tests for harmony between the latest git tag and pyproject.toml version.
-
-    Reachability of that tag is asserted by ``test_release_tags.py``, which ``core``
-    ships: the invariant is about git rather than about Python, and all three language
-    layers need it.
-    """
+    """Tests for harmony between the latest git tag and pyproject.toml version."""
 
     def test_pyproject_version_is_not_behind_the_latest_tag(self, latest_tag: str, static_version: str) -> None:
         """[project].version must be the newest vX.Y.Z tag, or ahead of it.

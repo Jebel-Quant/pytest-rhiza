@@ -46,7 +46,6 @@ CHECKS = (
     "docs",
     "imports",
     "pyproject",
-    "release_tags",
 )
 
 #: The tests meant to notice a bug in each module. ``tests/test_scripts.py`` fails when
@@ -59,14 +58,14 @@ TESTS: dict[str, tuple[str, ...]] = {
     "_imports.py": ("test_check_imports.py",),
     "_layers.py": ("test_check_imports.py",),
     "_process.py": ("test_package.py",),
-    "_release_state.py": ("test_check_release_tags.py",),
+    "_release_state.py": ("test_releases.py",),
     "_settings.py": ("test_package.py",),
     "_skips.py": ("test_package.py",),
     "_source_folder.py": ("test_check_imports.py",),
     "_sources.py": ("test_check_imports.py",),
     "_template.py": ("test_check_docs.py",),
     "_versions.py": (
-        "test_check_release_tags.py",
+        "test_releases.py",
         "test_check_pyproject.py",
     ),
     "plugin.py": ("test_package.py",),

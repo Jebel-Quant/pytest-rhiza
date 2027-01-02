@@ -80,10 +80,10 @@ def test_latest_tag(subject: Callable[..., Subject], tags: list[str] | None, sai
 
 def test_strict_mode_fails_what_was_not_measured(subject: Callable[..., Subject]) -> None:
     """Only that mode, so that an upgrade alone fails nobody (#133). A skip reads as a pass (#34)."""
-    repo, said = subject({"README.md": "# demo\n"}), "unmeasured: No version tags found"
-    repo.passes("test_release_tags", said)
-    repo.fails("test_release_tags", f"--rhiza-strict: {said}", args=("--rhiza-strict",))
-    repo.fails("test_release_tags", f"--rhiza-strict: {said}", env={"RHIZA_STRICT": "1"})
+    repo, said = subject({"pyproject.toml": SOUND_PYPROJECT}), "unmeasured: No version tags found"
+    repo.passes("test_pyproject", said)
+    repo.fails("test_pyproject", f"--rhiza-strict: {said}", args=("--rhiza-strict",))
+    repo.fails("test_pyproject", f"--rhiza-strict: {said}", env={"RHIZA_STRICT": "1"})
 
 
 def test_a_project_with_nothing_to_judge_skips(subject: Callable[..., Subject]) -> None:
@@ -184,8 +184,8 @@ def test_a_child_that_outlives_its_budget_is_killed_and_reported(
 def test_a_check_judges_the_named_repository_inside_a_git_hook(subject: Callable[..., Subject]) -> None:
     """Git sets ``GIT_DIR`` for some hooks, and prefers it over the directory (#222)."""
     elsewhere = subject({"README.md": "# Tagged\n"}, tag="v1.2.3")
-    subject({"README.md": "# Untagged\n"}).passes(
-        "test_release_tags", "No version tags found", env={"GIT_DIR": str(elsewhere.path / ".git")}
+    subject({"pyproject.toml": SOUND_PYPROJECT}).passes(
+        "test_pyproject", "No version tags found", env={"GIT_DIR": str(elsewhere.path / ".git")}
     )
     # Resolved once, at import, which the Windows jobs need.
     assert Path(GIT).is_absolute()
@@ -216,7 +216,7 @@ def test_this_suite_leaves_the_callers_repository_alone(subject: Callable[..., S
     caller = subject({"README.md": "# Caller\n"})
     before = caller.git("for-each-ref").stdout
 
-    test = "tests/test_check_release_tags.py::test_a_tag_no_branch_contains_is_reported"
+    test = "tests/test_releases.py::test_the_merge_starts_the_clock"
     _this_suite(test, {"GIT_DIR": str(caller.path / ".git")})
 
     assert caller.git("for-each-ref").stdout == before
@@ -249,7 +249,7 @@ def test_this_suite_ignores_the_contributors_own_settings(tmp_path: Path) -> Non
 # The same surroundings also get a broken project, which must still fail in each of the ways it
 # is broken. Otherwise a setting that switched the checks off would pass.
 
-ALL = "test_pyproject test_release_tags test_docs test_imports"
+ALL = "test_pyproject test_docs test_imports"
 
 DOCSTRING = '"""A package."""\n'
 FUNCTION = '\n\ndef scale(value: int, by: int = 2) -> int:\n    """Scale a value."""\n    return value * by\n'

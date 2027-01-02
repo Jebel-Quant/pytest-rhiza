@@ -1,7 +1,6 @@
-"""Tests for ``checks/test_release_tags.py``, and for the other rules about versions and tags.
+"""Tests for the rules about versions and tags, which ``checks/test_pyproject.py`` uses.
 
-Those are in ``_release_state``, how long a release may stay in flight (#85), and in ``_versions``.
-The checks of Python, Rust and Go projects share them.
+They are in ``_release_state``, how long a release may stay in flight (#85), and in ``_versions``.
 """
 
 from __future__ import annotations
@@ -27,42 +26,6 @@ from pytest_rhiza._release_state import (
     stalled_for,
 )
 from pytest_rhiza._versions import assert_declared_version_not_behind_tag, newest_tag, toml_version
-
-
-def test_a_tag_no_branch_contains_is_reported(subject: Callable[..., Subject]) -> None:
-    """As a squash merge leaves it. Checking the tag out does not make it a branch (#195)."""
-    repo = subject({"README.md": "# Demo\n"})
-    repo.commit("release", tag="v2.0.0")
-    repo.git("reset", "--hard", "HEAD~1")
-    repo.fails("test_release_tags", "which no branch contains")
-
-    repo.git("checkout", "--quiet", "v2.0.0")
-    repo.fails("test_release_tags", "which no branch contains")
-
-
-def test_a_sound_tag_passes_from_a_detached_head(subject: Callable[..., Subject]) -> None:
-    """With a local branch, then with a remote one only. With none nothing says where the tag is."""
-    repo = subject({"README.md": "# Demo\n"}, tag="v1.2.3")
-    branch = repo.git("branch", "--show-current").stdout.strip()
-    repo.git("checkout", "--quiet", "v1.2.3")
-    repo.passes("test_release_tags", "1 passed")
-
-    repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
-    repo.git("branch", "--quiet", "-D", branch)
-    repo.passes("test_release_tags", "1 passed")
-
-    repo.git("update-ref", "-d", "refs/remotes/origin/main")
-    repo.passes("test_release_tags", "unmeasured: no branch is present locally")
-
-
-def test_a_tag_that_does_not_resolve_to_a_commit_skips(subject: Callable[..., Subject]) -> None:
-    """A tag on something else, here a tree, cannot be judged (#45)."""
-    repo = subject({"README.md": "# Demo\n"})
-    tree = repo.git("rev-parse", "HEAD^{tree}").stdout.strip()
-    repo.git("tag", "v3.0.0", tree)
-
-    repo.passes("test_release_tags", "tagged commit for v3.0.0 is not present locally")
-
 
 PYPROJECT = """
 [project]
@@ -281,8 +244,6 @@ def test_a_history_ending_before_the_bump_is_dated_is_unmeasured(
         clone = _clone(subject, monkeypatch, depth)
         clone.passes("test_pyproject", "1 skipped", said, args=("-k", "was_tagged"))
         clone.fails("test_pyproject", said, args=("-k", "was_tagged", "--rhiza-strict"))
-        # CI clones shallowly by default, and whether a branch has the tag cannot be seen either.
-        clone.passes("test_release_tags", said)
 
     clone = _clone(subject, monkeypatch, 3)
     assert clone.git("rev-parse", "--is-shallow-repository").stdout.strip() == "true"

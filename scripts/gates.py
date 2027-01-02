@@ -124,7 +124,7 @@ GATES: dict[str, Gate] = {
     "rhiza-test": Gate(
         (
             "uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_pyproject "
-            "pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_imports "
+            "pytest_rhiza.checks.test_imports "
             "pytest_rhiza.checks.test_docs::test_every_link_to_a_heading_finds_it --rhiza-strict",
         ),
         env=(("RHIZA_DOCTEST_FOLDERS", "src scripts"), _RELEASE_FLOW),
@@ -136,7 +136,7 @@ GATES: dict[str, Gate] = {
         (
             "uv run --isolated --no-project --refresh-package pytest-rhiza --with . "
             "pytest -ra --pyargs pytest_rhiza.checks.test_pyproject "
-            "pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict",
+            "--rhiza-root . --rhiza-strict",
         ),
         env=(_RELEASE_FLOW,),
     ),
