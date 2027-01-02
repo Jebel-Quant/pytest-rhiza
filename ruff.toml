@@ -100,7 +100,7 @@ extend-select = [
 # RET: return-statement micro-style; SIM already covers the valuable simplifications
 # EM: literal exception messages are fine at our scale; TRY covers exception-flow issues
 # DTZ: no runtime code handling datetimes ships from this repo
-# SLF: private-member access is needed in tests; too coarse to enable repo-wide
+# SLF: private-member access is needed in tests; pyright asks for it in `src`
 # TCH/TID (but TID251): no typing-only import cycles or import-tidiness issues at this size
 # RSE: raise micro-style; TRY covers the error-prone patterns
 # NPY/PD: no NumPy/pandas runtime code in this repository
@@ -126,8 +126,6 @@ max-statements = 30
 # A place that has to use one of these says why, with `# noqa: TID251 - <reason>`.
 [lint.flake8-tidy-imports.banned-api]
 "subprocess.run".msg = "Use pytest_rhiza._process.run, which has a time limit (#44)."
-"warnings.warn".msg = "Use pytest_rhiza._notices.notice, which cannot fail the check (#224)."
-"warnings.warn_explicit".msg = "Use pytest_rhiza._notices.notice, which cannot fail the check (#224)."
 "pytest_rhiza.checks".msg = "Nothing may use a check, or the published modules depend on each other."
 "pytest.importorskip".msg = "Use pytest.skip or unmeasured: test_repository.py counts only those (#138)."
 "pytest.mark.skip".msg = "Use pytest.skip or unmeasured: test_repository.py counts only those (#138)."

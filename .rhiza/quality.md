@@ -56,7 +56,7 @@ defect are still worth looking for.
 | Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
 | Complexity, length of functions | `C901` and `PLR0915` in `ruff.toml`, and radon's count through `xenon` in the `lint` gate |
 | Messages, encodings, dependencies | `tests/test_repository.py` |
-| Which module may use what | `ruff.toml`, `import-layers` in `pyproject.toml` |
+| Which module may use what | `ruff.toml`, and pyright's `reportPrivateUsage` and `reportImportCycles` in `pyproject.toml` |
 | Documented settings and options | `tests/test_repository.py` |
 | Names of the checks and fixtures | `griffe check` before a release, see `CONTRIBUTING.md` |
 | CI wiring, systems and versions tested | `tests/test_repository.py` |

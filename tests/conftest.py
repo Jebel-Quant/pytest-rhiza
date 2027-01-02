@@ -94,7 +94,7 @@ class Subject:
             target = self.path / name
             target.parent.mkdir(parents=True, exist_ok=True)
             # newline="\n" rather than the platform default: a subject is *input to a
-            # parser*, and the regexes in `_bumpversion` and `_template` are written against "\n". A
+            # parser*, and the regexes in `_bumpversion` are written against "\n". A
             # Windows runner silently rewriting them to "\r\n" would make these tests
             # measure the line-ending translation rather than the check.
             target.write_text(dedent(text).lstrip("\n"), encoding="utf-8", newline="\n")
@@ -142,9 +142,7 @@ class Subject:
         Args:
             modules: Dotted module names, without the ``pytest_rhiza.checks.`` prefix.
             args: Extra arguments appended to the command line.
-            env: Environment entries to add for this run. A consumer's gate configures
-                the source folders through ``RHIZA_DOCTEST_FOLDERS``, so that path is
-                only reachable by setting it here.
+            env: Environment entries to add for this run.
 
         Returns:
             The completed process, with stdout and stderr captured as text.

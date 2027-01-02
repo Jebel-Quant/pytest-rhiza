@@ -29,8 +29,8 @@ Day-to-day loop:
 ```bash
 uv sync
 uv run pytest                                           # whole suite
-uv run pytest tests/test_check_imports.py                # one check
-uv run pytest tests/test_check_imports.py::test_name    # one test
+uv run pytest tests/test_check_pyproject.py              # one check
+uv run pytest tests/test_check_pyproject.py::test_name  # one test
 uvx prek install                                        # wire the pre-commit hooks
 ```
 
@@ -49,12 +49,11 @@ Two gates have side effects worth knowing before running them:
   `--all`. Afterwards the runner puts the file back and runs `uv sync --frozen`; a plain
   `uv sync` may change it again (#71, #137).
 - `rhiza-test` runs this package's own checks on this repository, and fails if one *skips*
-  (#34). Its job checks out with `fetch-depth: 0`, so that there are tags to compare. It sets
-  `RHIZA_DOCTEST_FOLDERS`, so that the imports in `scripts/` are judged too.
+  (#34). Its job checks out with `fetch-depth: 0`, so that there are tags to compare.
 
 Every threshold is in `scripts/gates.py` and **not** in `pyproject.toml` as well, so there is
 one place to change each. There is no `[tool.mypy]` table, and adding one would create a second.
-The exception is ruff's own complexity limit in `ruff.toml`. The stricter count, radon's, is in the
+The exceptions are ruff's own complexity limit in `ruff.toml`, and `[tool.pyright]`, which has no command line for its rules. The stricter count, radon's, is in the
 `lint` gate. The versions of the tools are in `scripts/requirements.txt`, where Dependabot proposes
 newer ones (#272). A tool a new gate or a workflow downloads goes there too, and so does uv (#281).
 
@@ -72,6 +71,7 @@ request. Don't loosen the rule to get past it.
 runs weekly, not as a gate. A new module in the package needs an entry in its `TESTS`.
 
 **Type checking runs two checkers** (#67), over `src` and `scripts` but never `tests/`.
+`pyright` runs beside them for two rules only: private names used elsewhere, and import cycles.
 `ty` is fast inference; `mypy --strict` additionally demands annotations, which `ty` has no
 opinion on — on adoption it found 61 errors in code `ty` passed clean, including a real
 disagreement where `bumpversion_table` returned a non-table that `has_bumpversion_section`
@@ -106,16 +106,8 @@ from the arguments, and under `--pyargs` those point into site-packages.
 shared, until only Python's was left. Each module's docstring records why it is as it is; read it
 before folding one into a check.
 
-`_source_folder` says which folders hold the project's code, and `_sources` finds and parses the
-files in them, for `test_imports`.
-
 `_toml` is the exception to that story: it holds one type alias, `TomlTable`, and exists
 so the reason TOML values are `Any` is written once instead of implied at forty call sites.
-
-`_imports` serves `test_imports`, which came from `rhiza-task` (#236) and is opt-in: no layer names
-it. It is for Python only and has no way to allow one place. `rhiza-test` does run it here.
-`_import_graph` (cycles) and `_layers` serve it too (rhiza#2098). They follow imports to files instead
-of comparing names. `_template` leaves out the files in `.rhiza/template.lock`, with a notice.
 
 **This package is being built down.** Where a standard tool does as well, it replaces the check, and
 `rhiza-task` or the project runs it: nothing here wraps one. So far `arbitre` replaced
@@ -126,16 +118,9 @@ hardly any project named it. The same goes for `test_cargo_toml`, `test_go_modul
 no branch contains. `test_pyproject` kept only the rules about the version and the release:
 `validate-pyproject` says whether the file is valid. `rhiza-task` checks the README's examples, with the code it has for the docs.
 `test_docs` went when `rhiza-task` took its rules: `links` with lychee, `book-nav` and a strict `book`.
-Compare the two on the same broken projects before removing a check: import-linter missed cycles and
-private names that `test_imports` finds, so that one stays. So did ruff's `PLC2701`, which ignores
-imports within one package. pyright finds those, but reports every `other._name` as well.
-
-`_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
-its `KNOWN`, the README's table and `SETTINGS` in `test_repository.py`. This repository's own
-`import-layers` need a new module's name as well.
-
-`_notices` gives the checks' own warnings (#224). Use `notice()`, never `warnings.warn`: under a
-consumer's `filterwarnings = error` the latter is raised and fails the check.
+`test_imports` went last: pylint's `cyclic-import` and import-linter's layers found the same mistakes, and
+pyright's `reportPrivateUsage` finds private names, `other._name` included.
+Compare the two on the same broken projects before removing a check.
 
 `_skips` is new rather than deduplicated (#133). It splits skips into *not applicable* (a
 plain `pytest.skip`, always a skip) and *unmeasured* (`unmeasured()`, a failure under

@@ -17,7 +17,6 @@ import pytest
 
 import pytest_rhiza
 from pytest_rhiza._process import GIT
-from pytest_rhiza._settings import KNOWN
 from scripts.gates import GATES, TOOLS
 
 # Rules about the source that hold today and that nothing else would notice being broken.
@@ -28,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "pytest_rhiza"
 
 SOURCES = {path.relative_to(PACKAGE).with_suffix("").as_posix(): path for path in PACKAGE.rglob("*.py")}
-"""Every module of the package by its path in it, such as ``checks/test_imports``."""
+"""Every module of the package by its path in it, such as ``checks/test_pyproject``."""
 
 RUNTIME_DEPENDENCIES = {"pytest", "pytest-timeout", "packaging"}
 """All that may reach every consumer's test environment. Adding one is a decision, made here."""
@@ -99,8 +98,6 @@ SKIPS = {
     "_bumpversion.py": (1, 0),
     "_release_state.py": (0, 3),
     "_skips.py": (1, 0),
-    "_sources.py": (0, 2),
-    "checks/test_imports.py": (2, 0),
     "checks/test_pyproject.py": (3, 0),
     "plugin.py": (0, 2),
 }
@@ -187,7 +184,6 @@ def test_the_readme_example_can_be_copied() -> None:
 # breaks that repository, not this one, so nothing here would fail without these lists. To
 # change the interface on purpose, change the list in the same pull request.
 
-SETTINGS = {"import-layers"}
 OPTIONS = {"--rhiza-root", "--rhiza-strict"}
 
 
@@ -225,15 +221,6 @@ def test_the_options_keep_their_names() -> None:
 def test_every_setting_is_documented_and_every_documented_one_exists() -> None:
     """One missing from the table is never found, and one only in the table does nothing (#142)."""
     assert _documented_settings() == _source_constants() | OPTIONS
-
-
-def test_the_table_keeps_its_settings_and_documents_them() -> None:
-    """``[tool.pytest-rhiza]``: a renamed setting fails every project that uses it."""
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    section = readme.split("\n### In `pyproject.toml`\n", 1)[1].split("\n## ", 1)[0]
-
-    assert set(KNOWN) == SETTINGS
-    assert set(re.findall(r"^\| `([a-z-]+)`", section, re.MULTILINE)) == SETTINGS
 
 
 def test_the_readme_lists_every_check() -> None:
