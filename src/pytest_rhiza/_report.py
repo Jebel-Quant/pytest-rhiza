@@ -30,10 +30,7 @@ SHORTEST_CODE = 30
 MOST_LINES = 40
 """Lines printed of a message that lists no places, such as a README's broken example."""
 
-LEFT_OUT = (
-    "examples in docstrings and the README, and the comparison of the public API, "
-    "since that would run the project's code"
-)
+LEFT_OUT = "examples in docstrings and the README, since that would run the project's code"
 
 
 class Outcome(enum.Enum):

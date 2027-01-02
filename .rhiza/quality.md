@@ -58,10 +58,11 @@ defect are still worth looking for.
 | --- | --- |
 | Coverage | the 100% floor in `scripts/gates.py` |
 | Test design | `scripts/planted_bugs.py`, weekly; its log lists the bugs the tests missed |
-| Complexity | `C901` in `ruff.toml`, and radon's count through `xenon` in the `lint` gate |
+| Complexity, length of functions | `C901` and `PLR0915` in `ruff.toml`, and radon's count through `xenon` in the `lint` gate |
 | Messages, encodings, dependencies | `tests/test_repository.py` |
 | Which module may use what | `ruff.toml`, `import-layers` in `pyproject.toml` |
-| Public interface, documented settings | `tests/test_repository.py`, `tests/public_api.txt` |
+| Documented settings and options | `tests/test_repository.py` |
+| Names of the checks and fixtures | `griffe check` before a release, see `CONTRIBUTING.md` |
 | CI wiring, systems and versions tested | `tests/test_repository.py` |
 | Versions of uv and of every downloaded tool | `scripts/requirements.txt`, `tests/test_repository.py` |
 | Workflows: mistakes, pins, time limits, hidden failures, security holes; Dependabot's settings | `arbitre` in the `lint` gate, and weekly with `--online`; rules in `.github/arbitre.yaml` |

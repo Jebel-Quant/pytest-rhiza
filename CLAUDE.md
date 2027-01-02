@@ -125,19 +125,16 @@ of the mkdocs menu, since there is no mkdocs site. There was a `test_workflows` 
 without a way to allow one place. `rhiza-test` does run it here. `_import_graph` (cycles) and
 `_layers` serve it too (rhiza#2098). They follow imports to files instead of comparing names.
 
-`_test_suite` and `_code_size` serve the opt-in checks of the same names (rhiza#2098). They judge
-source text. A false alarm costs more than a miss, so `_test_suite` accepts a test when in doubt.
+`_test_suite` serves the opt-in check of the same name (rhiza#2098). It judges source text. A false
+alarm costs more than a miss, so it accepts a test when in doubt.
 `_pytest_options` finds the tests that `addopts` leaves out, in the settings file pytest would use.
-`_sources` finds and parses the files for all three.
+`_sources` finds and parses the files for it and for `test_imports`.
 
-`_public_api` serves `test_public_api` (rhiza#2098), which imports the project through `_discovery`.
-Its lines have to be the same on every run and every Python version. The gate runs it here too.
-The record, `tests/public_api.txt`, holds every check, fixture and parameter name, and those of
-`scripts/`, which the gate reads as well. After a change on purpose, write it again:
-
-```bash
-RHIZA_UPDATE_API=1 RHIZA_DOCTEST_FOLDERS="src scripts" uv run pytest --pyargs pytest_rhiza.checks.test_public_api
-```
+**This package is being built down.** Where a standard tool does as well, it replaces the check, and
+`rhiza-task` or the project runs it: nothing here wraps one. So far `arbitre` replaced
+`test_workflows`, `griffe check` replaced `test_public_api`, and ruff's `PLR0915` `test_code_size`.
+Compare the two on the same broken projects before removing a check: import-linter missed cycles and
+private names that `test_imports` finds, so that one stays.
 
 `_settings` reads `[tool.pytest-rhiza]`, for settings that are lists or tables. A new one goes into
 its `KNOWN`, the README's table and `SETTINGS` in `test_repository.py`. This repository's own

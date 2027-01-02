@@ -337,7 +337,7 @@ def test_checks_that_cannot_run_are_an_error(subject: Callable[..., Subject]) ->
 def test_every_check_is_in_the_report_or_left_out_on_purpose() -> None:
     """The ones left out run the project's code, or are for another language."""
     modules = {path.stem for path in CHECK_FILES.glob("test_*.py")}
-    left_out = {"test_cargo_toml", "test_docstrings", "test_go_module", "test_public_api"}
+    left_out = {"test_cargo_toml", "test_docstrings", "test_go_module"}
 
     assert {name.partition("::")[0] for name in EVERYTHING} == modules - left_out
     assert {name.partition("::")[0] for name in MISTAKES} <= modules - left_out

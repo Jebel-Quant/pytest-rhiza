@@ -301,3 +301,48 @@ def test_other_packages_are_left_out_of_the_layers(subject: Callable[..., Subjec
     subject({**_layered('[["demo.low"]]', low=""), **other}).passes("test_imports")
     said = "'low' is in more than one package: write the package in front"
     subject({**_layered('[["low"]]', low=""), **other}).fails("test_imports", said)
+
+
+def test_a_file_that_is_not_valid_python_is_named(subject: Callable[..., Subject]) -> None:
+    """In both checks that parse files. Strict mode fails, unless the project says it is data (#287)."""
+    checks = "test_imports test_test_suite"
+    test = "def test_a():\n    assert 1\n"
+    project = subject(
+        {"src/a.py": "x = 1\n", "src/job.py": "import {{ a }}\n", "tests/test_a.py": test, "tests/b.py": "def f(:\n"}
+    )
+    version = f"not valid for Python {sys.version_info.major}.{sys.version_info.minor}: "
+    strict, one, both = (
+        ("--rhiza-strict",),
+        *({"RHIZA_DOCTEST_EXCLUDE": data} for data in ("src/job.py", "src/job.py tests/b.py")),
+    )
+
+    project.passes(checks, "5 passed, 1 skipped", f"are {version}src/job.py, tests/b.py")
+    output = project.fails(checks, f"{version}src/job.py, tests/b.py. Name files that are data", args=strict)
+    assert f"{version}tests/b.py. " in output, output
+    assert "passed" not in output, output
+    project.fails("test_imports", f"{version}tests/b.py. ", args=strict, env=one)
+    project.passes(checks, "5 passed, 1 skipped", f"are {version}src/job.py, tests/b.py", args=strict, env=both)
+
+
+def test_code_for_a_newer_python_is_not_called_invalid(subject: Callable[..., Subject]) -> None:
+    """The message names the Python that could not read it, since the project may need a newer one."""
+    project = subject({"src/a.py": "x = 1\n", "src/new.py": "type Number = int | float\n"})
+    output = project.passes("test_imports", "3 passed, 1 skipped")
+
+    unread = "not checked, because they are not valid for Python 3.11: src/new.py"
+    assert (unread in output) == (sys.version_info < (3, 12)), output
+    assert "not valid Python" not in output, output
+
+
+def test_a_missing_source_folder_is_named(subject: Callable[..., Subject]) -> None:
+    """Strict mode fails, and otherwise it is a warning."""
+    files = {"lib/a.py": "", "tests/test_a.py": ""}
+    default, misspelt = subject(files), subject({**files, ".rhiza/.env": "SOURCE_FOLDER=lbi\n"})
+    several = {"RHIZA_DOCTEST_FOLDERS": "lib typo"}
+
+    for project, env, name in ((default, None, "src"), (misspelt, None, "lbi"), (default, several, "typo")):
+        said = f"source folder(s) not found: {name}"
+        strict = project.fails("test_imports", said, args=("--rhiza-strict",), env=env)
+        assert "passed" not in strict, strict
+        assert "skipped" not in strict, strict
+        project.passes("test_imports", said, "3 passed, 1 skipped", env=env)
