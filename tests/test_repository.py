@@ -102,13 +102,11 @@ SKIPS = {
     "_sources.py": (0, 2),
     "checks/test_cargo_toml.py": (5, 0),
     "checks/test_docs.py": (4, 1),
-    "checks/test_docstrings.py": (0, 3),
     "checks/test_go_module.py": (1, 0),
     "checks/test_imports.py": (2, 0),
     "checks/test_pyproject.py": (9, 0),
     "checks/test_readme.py": (0, 1),
     "checks/test_release_tags.py": (0, 3),
-    "checks/test_test_suite.py": (0, 1),
     "plugin.py": (0, 2),
 }
 """How often each module calls ``pytest.skip``, and how often ``unmeasured`` (#138).
@@ -194,7 +192,7 @@ def test_the_readme_example_can_be_copied() -> None:
 # breaks that repository, not this one, so nothing here would fail without these lists. To
 # change the interface on purpose, change the list in the same pull request.
 
-SETTINGS = {"import-layers", "tests-may-skip", "tests-without-assertion"}
+SETTINGS = {"import-layers"}
 OPTIONS = {"--rhiza-root", "--rhiza-strict"}
 
 

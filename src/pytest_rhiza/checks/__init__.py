@@ -22,10 +22,11 @@ bundle owns each assertion.
 | ``test_readme`` | ``core`` | ``.rhiza/tests/test_readme.py`` |
 | ``test_release_tags`` | ``core`` | ``.rhiza/tests/test_release_tags.py`` |
 | ``test_pyproject`` | ``python-core`` | ``.rhiza/tests/test_pyproject.py`` |
-| ``test_docstrings`` | ``python-core`` | ``.rhiza/tests/test_docstrings.py`` |
 | ``test_readme_validation`` | ``tests`` | ``.rhiza/tests/test_readme_validation.py`` |
 | ``test_cargo_toml`` | ``rust-core`` | ``.rhiza/tests/test_cargo_toml.py`` |
 | ``test_go_module`` | ``go-core`` | ``.rhiza/tests/test_go_module.py`` |
+
+``.rhiza/tests/test_docstrings.py`` has no successor here: ``pytest --doctest-modules`` does its job.
 
 Some modules were never synced. ``test_docs`` comes from ``rhiza-task``'s own tests (#236) and
 suits any language; ``test_imports`` comes from there too and is for Python. No bundle names them

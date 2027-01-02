@@ -50,7 +50,7 @@ Two gates have side effects worth knowing before running them:
   `uv sync` may change it again (#71, #137).
 - `rhiza-test` runs this package's own checks on this repository, and fails if one *skips*
   (#34). Its job checks out with `fetch-depth: 0`, so that there are tags to compare. It sets
-  `RHIZA_DOCTEST_FOLDERS`, because the examples in `scripts/` would not run otherwise (#81).
+  `RHIZA_DOCTEST_FOLDERS`, so that the imports in `scripts/` are judged too.
 
 Every threshold is in `scripts/gates.py` and **not** in `pyproject.toml` as well, so there is
 one place to change each. There is no `[tool.mypy]` table, and adding one would create a second.
@@ -108,9 +108,8 @@ other, so a shared helper would have needed a third home both bundles shipped. O
 distribution *is* that third home, so the trade reversed. Each module's docstring records
 the specific reason; read it before folding one back into a check.
 
-`_discovery` and `_source_folder` are the doctest check's other two jobs, split out because
-`checks/test_docstrings.py` kept outgrowing one (#60, #186): which folders are searched, and
-which modules they hold. A change to the walk belongs in `_discovery`, not in the check.
+`_source_folder` says which folders hold the project's code, and `_sources` finds and parses the
+files in them, for `test_imports`.
 
 `_toml` is the exception to that story: it holds one type alias, `TomlTable`, and exists
 so the reason TOML values are `Any` is written once instead of implied at forty call sites.
@@ -125,14 +124,11 @@ of the mkdocs menu, since there is no mkdocs site. There was a `test_workflows` 
 without a way to allow one place. `rhiza-test` does run it here. `_import_graph` (cycles) and
 `_layers` serve it too (rhiza#2098). They follow imports to files instead of comparing names.
 
-`_test_suite` serves the opt-in check of the same name (rhiza#2098). It judges source text. A false
-alarm costs more than a miss, so it accepts a test when in doubt.
-`_pytest_options` finds the tests that `addopts` leaves out, in the settings file pytest would use.
-`_sources` finds and parses the files for it and for `test_imports`.
-
 **This package is being built down.** Where a standard tool does as well, it replaces the check, and
 `rhiza-task` or the project runs it: nothing here wraps one. So far `arbitre` replaced
-`test_workflows`, `griffe check` replaced `test_public_api`, and ruff's `PLR0915` `test_code_size`.
+`test_workflows`, `griffe check` replaced `test_public_api`, ruff's `PLR0915` `test_code_size`, and
+`pytest --doctest-modules` `test_docstrings`. `test_test_suite` went without a replacement, since
+hardly any project named it.
 Compare the two on the same broken projects before removing a check: import-linter missed cycles and
 private names that `test_imports` finds, so that one stays.
 
@@ -256,9 +252,8 @@ mode (#34) is the one this suite is most careful about.
   under `src` and in `scripts/gates.py`; `_resolve_root` documents its ladder by example
   precisely because a fixture needs a live session to exercise. No count is written here:
   nothing bumps one, so it would rot the way the README's version literal did (#17, #105).
-  The doctest gate walks both folders since #81; before that an example under `scripts/`
-  would have been collected by nothing, and `test_doctests` *skips* rather than fails when
-  it attempts none.
+  The `test` gate runs them in both folders (#81), with `-o python_files=` so that pytest does not
+  run the checks in `src` as tests of this repository.
 - **Version numbers live in exactly two places**, kept in step by
   `[[tool.bumpversion.files]]`: `[project].version` (read natively) and
   `pytest_rhiza.__version__`. `tests/test_repository.py` asserts both that they agree and that

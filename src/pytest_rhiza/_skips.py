@@ -8,7 +8,7 @@ A check skips for one of two reasons, and they mean opposite things:
   manifest that a sibling existence test already reports. These stay skips, always.
   They are raised with a plain ``pytest.skip``.
 * **Unmeasured** — the check *could* have judged the subject but its inputs were not
-  there: no tags, a shallow clone, no doctest folder, no working ``bash -n``. A green
+  there: no tags, a shallow clone, no source folder, no working ``bash -n``. A green
   run then says nothing, which is the #34 failure mode. These are raised with
   :func:`unmeasured`, and fail under ``--rhiza-strict``.
 

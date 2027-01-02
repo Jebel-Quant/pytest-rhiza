@@ -102,8 +102,11 @@ GATES: dict[str, Gate] = {
             '"MIT;MIT License;BSD-2-Clause;BSD-3-Clause;Apache-2.0;Apache-2.0 OR BSD-2-Clause;DFSG approved"',
         )
     ),
+    # The examples in docstrings run on their own. No file is a test file then, or pytest would also run
+    # the checks in `src`.
     "test": Gate(
         (
+            "uv run --group test pytest -q --doctest-modules -o python_files= src scripts",
             "uv run --group test pytest -ra -n auto "
             "--cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=100",
         )
@@ -122,8 +125,7 @@ GATES: dict[str, Gate] = {
         (
             "uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme "
             "pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject "
-            "pytest_rhiza.checks.test_docstrings pytest_rhiza.checks.test_release_tags "
-            "pytest_rhiza.checks.test_imports pytest_rhiza.checks.test_test_suite "
+            "pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_imports "
             "pytest_rhiza.checks.test_docs::test_every_link_to_a_heading_finds_it --rhiza-strict",
         ),
         env=(("RHIZA_DOCTEST_FOLDERS", "src scripts"), _RELEASE_FLOW),

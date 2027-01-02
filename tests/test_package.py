@@ -115,8 +115,8 @@ def test_settings_are_read_as_written(tmp_path: Path) -> None:
     for text in ("", "[tool.other]\nx = 1\n", "tool = 1\n", "[tool.pytest-rhiza]\n"):
         assert _read(tmp_path, text) == DEFAULTS, text
 
-    text = '[tool.pytest-rhiza]\nimport-layers = [["b", "a"], ["c"]]\ntests-may-skip = ["a"]\n'
-    assert _read(tmp_path, text) == {**DEFAULTS, "import-layers": [["b", "a"], ["c"]], "tests-may-skip": ["a"]}
+    text = '[tool.pytest-rhiza]\nimport-layers = [["b", "a"], ["c"]]\n'
+    assert _read(tmp_path, text) == {**DEFAULTS, "import-layers": [["b", "a"], ["c"]]}
 
 
 def test_the_defaults_are_valid_settings() -> None:
@@ -135,7 +135,6 @@ def test_a_wrong_setting_fails_by_name(tmp_path: Path) -> None:
         f"{table}import-layer = []": "'import-layer' is not a setting. Known: import-layers",
         f'{table}import-layers = ["a"]': "'import-layers' has to be a list of layers, lowest first",
         f"{table}import-layers = [[1]]": "'import-layers' has to be a list of layers, lowest first",
-        f'{table}tests-may-skip = "a"': "'tests-may-skip' has to be a list of tests, files or folders",
         f"{table}x = 1\ny = 2": "'x' is not a setting; 'y' is not a setting",
         "[tool]\npytest-rhiza = 1": "tool.pytest-rhiza in pyproject.toml has to be a table",
         "[tool.pytest-rhiza": "pyproject.toml is not valid TOML",
@@ -256,12 +255,9 @@ def test_this_suite_ignores_the_contributors_own_settings(tmp_path: Path) -> Non
 # The same surroundings also get a broken project, which must still fail in each of the ways it
 # is broken. Otherwise a setting that switched the checks off would pass.
 
-ALL = (
-    "test_readme test_readme_validation test_pyproject test_docstrings test_release_tags test_docs "
-    "test_imports test_test_suite"
-)
+ALL = "test_readme test_readme_validation test_pyproject test_release_tags test_docs test_imports"
 
-EXAMPLE = '"""A package.\n\n>>> 1 + 1\n2\n"""\n'
+DOCSTRING = '"""A package."""\n'
 FUNCTION = '\n\ndef scale(value: int, by: int = 2) -> int:\n    """Scale a value."""\n    return value * by\n'
 SHELL = "```bash\nls\n```\n\n" if bash_usable() else ""
 
@@ -269,14 +265,14 @@ SOUND = {
     **SOUND_DOCS,
     "pyproject.toml": SOUND_PYPROJECT,
     "README.md": f"# Demo\n\n{SHELL}```pycon\n>>> 1 + 1\n2\n```\n",
-    "src/demo/__init__.py": EXAMPLE + FUNCTION,
+    "src/demo/__init__.py": DOCSTRING + FUNCTION,
     "src/demo/template.py": "import {{ name }}\n",
     "tests/test_demo.py": "def test_demo():\n    assert True\n",
     **RHIZA_MANAGED,
 }
 
 EXCLUDE = {"RHIZA_DOCTEST_EXCLUDE": "src/demo/template.py"}
-"""The project ships a template and says so, which makes the doctest check give a warning."""
+"""The project ships a template and says so, which makes the import check give a warning."""
 
 
 def _written(line: str, instead: str) -> dict[str, str]:
@@ -290,11 +286,10 @@ BROKEN = {
     "pyproject.toml": SOUND_PYPROJECT.replace('license = "MIT"\n', "")
     + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\n',
     "README.md": SOUND["README.md"].replace("2\n", "3\n"),
-    "src/demo/__init__.py": EXAMPLE.replace("2\n", "3\n"),
+    "src/demo/__init__.py": DOCSTRING,
     "docs/lost.md": "[a](#gone)\n",
     "src/demo/part.py": "from demo import _hidden\n",
     "src/demo/low.py": "from demo import high\nx = 1\n",
-    "tests/test_demo.py": "import pytest\n\n\ndef test_demo():\n    pytest.skip()\n",
     "src/demo/high.py": "from demo import low\n",
 }
 
@@ -302,14 +297,11 @@ BROKEN_WAYS = (
     "test_required_field_present[license]",
     "test_pyproject_version_is_not_behind_the_latest_tag",
     "test_readme_pycon_transcripts_hold",
-    "test_doctests",
     "test_every_page_is_in_the_menu",
     "test_every_link_to_a_heading_finds_it",
     "test_no_private_name_is_imported_from_another_module",
     "test_no_import_cycles",
     "test_imports_point_to_lower_layers",
-    "test_every_test_checks_something",
-    "test_no_test_is_switched_off",
 )
 
 
@@ -318,7 +310,7 @@ def test_an_unusual_project_passes(subject: Callable[..., Subject]) -> None:
     written = _written(
         'version = "1.2.3"\ndescription = "A demonstration project"', 'dynamic = ["version", "description"]'
     )
-    two = {"src/other/__init__.py": EXAMPLE, "src/other/part.py": "from demo import __doc__\n"}
+    two = {"src/other/__init__.py": DOCSTRING, "src/other/part.py": "from demo import __doc__\n"}
     subject({**written, **two}, tag="v1.2.3").passes(ALL, args=("--rhiza-strict",), env=EXCLUDE)
 
     # An annotated tag, a branch named like it, and no branch checked out.

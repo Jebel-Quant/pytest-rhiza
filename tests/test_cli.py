@@ -136,12 +136,12 @@ def test_the_colours_follow_the_terminal(subject: Callable[..., Subject]) -> Non
 
 def test_conventions_are_reported_on_request(subject: Callable[..., Subject]) -> None:
     """Most projects break them, and are none the worse for it."""
-    idle = {"tests/test_demo.py": "def test_demo():\n    print()\n"}
-    project = subject({**CLEAN, **idle}, tag="v1.0.0")
+    private = {"src/demo/part.py": "from demo import _hidden\n"}
+    project = subject({**CLEAN, **private}, tag="v1.0.0")
 
     _run(project, status=0)
     found = _checks(_report(project, "--all", status=1)["findings"])
-    assert {"test_every_test_checks_something", "test_test_group_present"} <= found
+    assert {"test_no_private_name_is_imported_from_another_module", "test_test_group_present"} <= found
 
 
 def test_the_projects_code_never_runs(subject: Callable[..., Subject]) -> None:
@@ -335,9 +335,9 @@ def test_checks_that_cannot_run_are_an_error(subject: Callable[..., Subject]) ->
 
 
 def test_every_check_is_in_the_report_or_left_out_on_purpose() -> None:
-    """The ones left out run the project's code, or are for another language."""
+    """The ones left out are for another language."""
     modules = {path.stem for path in CHECK_FILES.glob("test_*.py")}
-    left_out = {"test_cargo_toml", "test_docstrings", "test_go_module"}
+    left_out = {"test_cargo_toml", "test_go_module"}
 
     assert {name.partition("::")[0] for name in EVERYTHING} == modules - left_out
     assert {name.partition("::")[0] for name in MISTAKES} <= modules - left_out

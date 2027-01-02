@@ -11,9 +11,8 @@ from pytest_rhiza._skips import unmeasured
 from pytest_rhiza._source_folder import (
     DOCTEST_EXCLUDE_ENV,
     RHIZA_ENV_PATH,
-    doctest_folders,
+    configured_folders,
     excluded_files,
-    missing_folders,
     read_rhiza_env,
 )
 from pytest_rhiza._template import own_files
@@ -30,16 +29,15 @@ def source_folders(root: Path, *, strict: bool) -> list[Path]:
         strict: Whether strict mode is on.
 
     Returns:
-        The folders, the same as :mod:`pytest_rhiza.checks.test_docstrings` reads.
+        The folders.
     """
-    values = read_rhiza_env(root / RHIZA_ENV_PATH)
-    missing = missing_folders(root, values)
+    folders, missing = configured_folders(root, read_rhiza_env(root / RHIZA_ENV_PATH))
     if missing:
         said = f"source folder(s) not found: {', '.join(missing)}"
         if strict:
             unmeasured(said)
         notice(said)
-    return doctest_folders(root, values)
+    return folders
 
 
 def python_files(folders: list[Path]) -> list[Path]:
@@ -82,7 +80,7 @@ def parsed_files(root: Path, folders: list[Path], *, strict: bool) -> dict[Path,
             parsed[file] = ast.parse(file.read_bytes())
         except (SyntaxError, ValueError):
             unread.append(file)
-    data = excluded_files(root, folders)[0]
+    data = excluded_files(root, folders)
     if strict and not data.issuperset(unread):
         unmeasured(
             f"{invalid}: {_names(root, [file for file in unread if file not in data])}. "
