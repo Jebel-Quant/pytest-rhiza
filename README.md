@@ -13,7 +13,7 @@
 
 The checks of the [rhiza](https://github.com/jebel-quant/rhiza) template, as a pytest plugin. They
 look at a repository itself, not at its code's behaviour: its metadata, version and tags, its
-README, docs, workflows and tests. They work [without rhiza](#using-it-without-rhiza) as well.
+README, docs and tests. They work [without rhiza](#using-it-without-rhiza) as well.
 
 ## Try it on a project
 
@@ -83,7 +83,6 @@ measure anything [fails instead of skipping](#strict-mode).
 | `test_docstrings` | `python-core` | the [examples in docstrings](#docstring-examples) give the output they show |
 | `test_cargo_toml` | `rust-core` | `Cargo.toml`, and its version against the tags |
 | `test_go_module` | `go-core` | `go.mod`, and the version constant against the tags |
-| `test_workflows` | opt-in | [GitHub workflows](#workflows) are pinned, limited in time and safe |
 | `test_docs` | opt-in | [documentation pages](#documentation-pages) are in the menu, and links find their heading |
 | `test_imports` | opt-in | [imports](#imports) of private names, cycles and layers |
 | `test_test_suite` | opt-in | every test [checks something](#tests), and none is switched off |
@@ -166,34 +165,15 @@ of a version bump and its tag, but only for `RHIZA_RELEASE_GRACE_DAYS`. After th
 probably forgotten. The days count from the merge into the default branch, so an open release pull
 request is fine.
 
-### Workflows
-
-`test_workflows` reads the workflows, and the composite actions in any folder, and reports:
-
-- an action that is not pinned to a full commit
-- a job without `timeout-minutes`, which can hang for six hours
-- `continue-on-error: true`
-- a tag, a branch, an input, event text, a secret or one of `vars` pasted into a `run:` script or
-  the `script:` of `actions/github-script`, where it runs as code. Set it under `env:` and write
-  `$NAME` in the script: `${{ env.NAME }}` pastes it as well, and is reported too. An expression
-  that only compares it, such as `${{ github.ref == 'refs/heads/main' }}`, is fine. Outputs of
-  steps and jobs are not reported, because the check cannot tell which of them hold such text
-
-To keep one on purpose, give the reason in a comment on that line or directly above it:
-
-```yaml
-continue-on-error: true  # rhiza-allow: the badge service is often down
-```
-
-This check and the other opt-in ones, except `test_public_api`, leave out files listed in
-`.rhiza/template.lock`, which the project cannot fix, and say how many.
-
 ### Documentation pages
 
 `test_docs` checks that every page is in the `nav` of `mkdocs.yml`, or under mkdocs's own
 `not_in_nav`, and that every link to a heading finds it. The second also covers `README.md` and
 `CONTRIBUTING.md`, with or without mkdocs. A link into a page that the build completes, with
 mkdocstrings for example, cannot be judged and is only warned about.
+
+This check and the other opt-in ones, except `test_public_api`, leave out files listed in
+`.rhiza/template.lock`, which the project cannot fix, and say how many.
 
 ### Imports
 

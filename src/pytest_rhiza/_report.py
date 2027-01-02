@@ -176,8 +176,8 @@ def title(check: str) -> str:
     """Return the name of a test as words.
 
     Examples:
-        >>> title("test_workflows::test_every_job_has_a_time_limit")
-        'every job has a time limit'
+        >>> title("test_imports::test_no_import_cycles")
+        'no import cycles'
     """
     return check.rpartition("::")[2].removeprefix("test_").replace("_", " ")
 
@@ -187,7 +187,7 @@ def code_at(root: Path, place: str) -> str:
 
     Args:
         root: The project.
-        place: Such as ``ci.yml:3`` or ``tests/test_a.py::test_b (line 3)``.
+        place: Such as ``src/a.py:3`` or ``tests/test_a.py::test_b (line 3)``.
 
     Returns:
         The line without its indentation. Nothing for a file outside the project, which a link in

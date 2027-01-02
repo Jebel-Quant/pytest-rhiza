@@ -27,8 +27,7 @@ bundle owns each assertion.
 | ``test_cargo_toml`` | ``rust-core`` | ``.rhiza/tests/test_cargo_toml.py`` |
 | ``test_go_module`` | ``go-core`` | ``.rhiza/tests/test_go_module.py`` |
 
-Three modules were never synced. ``test_workflows`` and ``test_docs`` come from ``rhiza-task``'s
-own tests (#236) and suit any language; ``test_imports`` comes from there too and is for Python.
-No bundle names them yet: they fail projects that pass today, so a project opts in by naming
-them.
+Some modules were never synced. ``test_docs`` comes from ``rhiza-task``'s own tests (#236) and
+suits any language; ``test_imports`` comes from there too and is for Python. No bundle names them
+yet: they fail projects that pass today, so a project opts in by naming them.
 """

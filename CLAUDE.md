@@ -59,7 +59,8 @@ The exception is ruff's own complexity limit in `ruff.toml`. The stricter count,
 newer ones (#272). A tool a new gate or a workflow downloads goes there too, and so does uv (#281).
 
 The workflows are checked by `arbitre`, a hook and so part of `lint`. Its rules are in
-`.github/arbitre.yaml`. Accept a finding with `# arbitre ignore=<rule>` above the step, and the reason.
+`.github/arbitre.yaml`: a general rule about workflows goes there, never into a test.
+Accept a finding with `# arbitre ignore=<rule>` above the step, and the reason.
 
 **Some tests hold a rule or a list rather than a behaviour**, so that a quality once reached
 does not slip: those in `tests/test_repository.py`, and the valid projects at the end of
@@ -114,11 +115,11 @@ which modules they hold. A change to the walk belongs in `_discovery`, not in th
 `_toml` is the exception to that story: it holds one type alias, `TomlTable`, and exists
 so the reason TOML values are `Any` is written once instead of implied at forty call sites.
 
-`_workflows`, `_docs` and `_template` serve `test_workflows` and `test_docs` (#236), which came
-from `rhiza-task` and are opt-in: no layer names them. They read YAML as text, for want of a
-parser among the three dependencies. Files in `.rhiza/template.lock` are left out with a
-notice, and `# rhiza-allow: <reason>` allows one line. `rhiza-test` runs
-them here, except for the check of the mkdocs menu, since there is no mkdocs site.
+`_docs` and `_template` serve `test_docs` (#236), which came from `rhiza-task` and is opt-in: no
+layer names it. It reads YAML as text, for want of a parser among the three dependencies. Files in
+`.rhiza/template.lock` are left out with a notice. `rhiza-test` runs it here, except for the check
+of the mkdocs menu, since there is no mkdocs site. There was a `test_workflows` too, until
+`arbitre` had all its rules.
 
 `_imports` serves `test_imports`, also opt-in and from `rhiza-task`, but for Python only and
 without a way to allow one place. `rhiza-test` does run it here. `_import_graph` (cycles) and

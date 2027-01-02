@@ -111,7 +111,6 @@ SKIPS = {
     "checks/test_readme.py": (0, 1),
     "checks/test_release_tags.py": (0, 3),
     "checks/test_test_suite.py": (0, 1),
-    "checks/test_workflows.py": (2, 0),
     "plugin.py": (0, 2),
 }
 """How often each module calls ``pytest.skip``, and how often ``unmeasured`` (#138).
@@ -258,10 +257,9 @@ def test_the_readme_lists_every_check() -> None:
 
 # The workflows keep what makes a green run mean something.
 #
-# ``arbitre`` proves they are valid. ``test_workflows`` runs in the ``rhiza-test``
-# gate. Neither has an opinion on a job missing from ``ci-gate``, or a system dropped from the
-# matrix, and each of those would leave every check green. Read by hand, because a YAML parser
-# would be one more dependency.
+# Every general rule is ``arbitre``'s, in the ``lint`` gate. It has no opinion on a job missing from
+# ``ci-gate``, or a system dropped from the matrix, and each of those would leave every check green.
+# Read by hand, because a YAML parser would be one more dependency.
 
 SYSTEMS = {"ubuntu-latest", "macos-latest", "windows-latest"}
 

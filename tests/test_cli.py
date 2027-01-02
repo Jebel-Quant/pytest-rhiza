@@ -23,22 +23,23 @@ from tests.conftest import Subject
 
 CHECK_FILES = Path(__file__).resolve().parents[1] / "src" / "pytest_rhiza" / "checks"
 
-WORKFLOW = """\
-on: push
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: make test
-"""
 CLEAN = {
     "README.md": "# Demo\n",
     "pyproject.toml": '[project]\nname = "demo"\nversion = "1.0.0"\n',
     "src/demo/__init__.py": "",
-    ".github/workflows/ci.yml": WORKFLOW,
 }
-HANGS = {".github/workflows/ci.yml": WORKFLOW.replace("    timeout-minutes: 5\n", "")}
+LOST = {"CONTRIBUTING.md": "[a](#gone)\n"}
+"""A mistake in any project: a link to a heading that is not there."""
+
+UPWARD = {
+    "pyproject.toml": CLEAN["pyproject.toml"] + '[tool.pytest-rhiza]\nimport-layers = [["low"], ["high"]]\n',
+    "src/demo/high.py": "",
+    "src/demo/low.py": "import os\nfrom demo import high\n",
+}
+"""A mistake with a line of code: an import against the order of the layers."""
+
+WIDE = {"COLUMNS": "200"}
+"""A terminal with room for that code beside the place."""
 
 # What `uvx` starts: the console script, which unlike `python -m` leaves the current folder off `sys.path`.
 COMMAND = [sys.executable, "-P", "-c", "import sys; from pytest_rhiza._cli import main; sys.exit(main())"]
@@ -81,14 +82,14 @@ def test_a_clean_project_has_no_findings(subject: Callable[..., Subject]) -> Non
 
     printed = _run(project, status=0)
     assert "\nsource in src\n" in printed
-    assert "\ntest_workflows\n  ✓  every action is pinned to a commit\n  ✓  every job has a time limit\n" in printed
+    assert "\n  ✓  no import cycles\n" in printed
     assert "\n  ·  every page is in the menu  no mkdocs.yml\n" in printed
     assert f"Never run {LEFT_OUT} 0 finding(s)" in _words(printed)
     assert "Not checked" not in printed
-    assert printed.endswith("\n0 finding(s), 10 passed, 0 not checked, 3 not applicable\n")
+    assert printed.endswith("\n0 finding(s), 6 passed, 0 not checked, 3 not applicable\n")
     report = _report(project, status=0)
     passed = report.pop("passed")
-    assert len(passed) == 10
+    assert len(passed) == 6
     assert report == {
         "root": str(project.path.resolve()),
         "source_folders": ["src"],
@@ -99,29 +100,29 @@ def test_a_clean_project_has_no_findings(subject: Callable[..., Subject]) -> Non
 
 def test_a_mistake_is_reported(subject: Callable[..., Subject]) -> None:
     """With the reason for the rule, the place and the code there, and the way out. From outside the project too."""
-    project = subject({**CLEAN, **HANGS}, tag="v1.0.0")
+    project = subject({**CLEAN, **UPWARD}, tag="v1.0.0")
 
-    printed = _run(subject({}), str(project.path), status=1)
-    assert "\n  ✗  every job has a time limit (1)\n" in printed
-    assert "\n✗  every job has a time limit\n   test_workflows::test_every_job_has_a_time_limit\n" in printed
-    assert "\n  Why    A job that hangs is otherwise stopped only after GitHub's six hours.\n" in printed
-    assert (
-        "\n  Where  1 place(s)\n    .github/workflows/ci.yml:3 │ test:\n  Fix    This job has no time limit." in printed
-    )
-    assert printed.endswith("\n1 finding(s), 9 passed, 0 not checked, 3 not applicable\n")
+    printed = _run(subject({}), str(project.path), status=1, env=WIDE)
+    assert "\n  ✗  imports point to lower layers (1)\n" in printed
+    assert "\n✗  imports point to lower layers\n   test_imports::test_imports_point_to_lower_layers\n" in printed
+    assert "\n  Why    Nothing imports a layer above its own, nor another part of the same one.\n" in printed
+    assert "\n    src/demo/low.py:2: demo.low (layer " in printed
+    assert " │ from demo import high\n  Fix    Move the shared code down" in printed
+    assert printed.endswith("\n1 finding(s), 6 passed, 0 not checked, 2 not applicable\n")
 
     [finding] = _report(project, status=1)["findings"]
-    assert finding["check"] == "test_workflows::test_every_job_has_a_time_limit"
-    assert finding["about"].startswith("A job that hangs")
-    assert finding["places"] == [".github/workflows/ci.yml:3"]
-    assert finding["advice"].startswith("this job has no time limit.")
+    assert finding["check"] == "test_imports::test_imports_point_to_lower_layers"
+    assert finding["about"].startswith("Nothing imports a layer above")
+    [place] = finding["places"]
+    assert place.startswith("src/demo/low.py:2: ")
+    assert finding["advice"].startswith("Move the shared code down")
     # The check's own words, without the values pytest adds to a failed assertion.
-    assert finding["message"] == f"{finding['places'][0]}: {finding['advice']}"
+    assert finding["message"] == f"1 import(s) that do not lead to a lower layer: {place}. {finding['advice']}"
 
 
 def test_the_colours_follow_the_terminal(subject: Callable[..., Subject]) -> None:
     """None in a file, unless asked for. They change nothing but the colour."""
-    project = subject({**CLEAN, **HANGS})
+    project = subject({**CLEAN, **LOST})
     plain = _run(project, status=1)
     colourful = _run(project, status=1, env={"FORCE_COLOR": "1"})
 
@@ -165,10 +166,10 @@ def test_what_could_not_be_checked_is_no_finding(subject: Callable[..., Subject]
         "src/demo/__init__.py": "from demo import _part\n",
         "src/demo/_part.py": "",
     }
-    project = subject({**files, **HANGS}, tag="v1.0.0")
+    project = subject({**files, **LOST}, tag="v1.0.0")
     report = _report(project, status=1, env={"RHIZA_STRICT": "1"})
 
-    assert _checks(report["findings"]) == {"test_every_job_has_a_time_limit"}
+    assert _checks(report["findings"]) == {"test_every_link_to_a_heading_finds_it"}
     said = {entry["check"].partition("::")[2]: entry["message"] for entry in report["not_checked"]}
     readme = {said["test_bash_blocks_basic_syntax"], said["test_readme_pycon_fences_parse"]}
     assert readme == {"there is no README.md"}
@@ -218,27 +219,25 @@ def test_a_cycle_through_a_function_is_left_to_all(subject: Callable[..., Subjec
 def test_a_long_report_is_cut_only_in_the_text(subject: Callable[..., Subject]) -> None:
     """And says so, for a list of places as for a message. Nothing in it can control the terminal."""
     fence = "```bash\nif \x1b[2J\n" + "echo → a\n" * MOST_LINES + "```\n"
-    jobs = "on: push\njobs:\n" + "".join(
-        f"  job{number}:\n    steps:\n      - run: make\n" for number in range(MOST_PLACES + 2)
-    )
-    project = subject({**CLEAN, "README.md": fence, ".github/workflows/ci.yml": jobs}, tag="v1.0.0")
+    links = "".join(f"[a](#gone-{number})\n" for number in range(MOST_PLACES + 2))
+    project = subject({**CLEAN, **UPWARD, "README.md": fence, "CONTRIBUTING.md": links}, tag="v1.0.0")
 
     printed = _run(project, status=1)
     assert re.search(r"\n    \.\.\. and \d more, see --json\n", printed)
     assert "\n    ... and 2 more, see --json\n  Fix " in printed
-    assert f"│ job{MOST_PLACES - 1}:" in printed
-    assert f"job{MOST_PLACES}:" not in printed
+    assert f"#gone-{MOST_PLACES - 1}\n" in printed
+    assert f"#gone-{MOST_PLACES}\n" not in printed
     assert "if ?[2J" in printed
     assert "\x1b" not in printed
     assert "echo → a" in printed
     messages = {entry["check"].partition("::")[2]: entry for entry in _report(project, status=1)["findings"]}
     assert messages["test_bash_blocks_basic_syntax"]["message"].count("echo") >= MOST_LINES
-    assert len(messages["test_every_job_has_a_time_limit"]["places"]) == MOST_PLACES + 2
+    assert len(messages["test_every_link_to_a_heading_finds_it"]["places"]) == MOST_PLACES + 2
 
     # A console that lacks the characters still gets the report.
-    poor = _run(project, status=1, env={"PYTHONIOENCODING": "ascii"})
-    assert "\n  ok every action is pinned to a commit\n" in poor
-    assert "ci.yml:3  | job0:" in poor
+    poor = _run(project, status=1, env={"PYTHONIOENCODING": "ascii", **WIDE})
+    assert "\n  ok no import cycles\n" in poor
+    assert " | from demo import high\n" in poor
     assert "echo ? a" in poor
 
 
@@ -283,14 +282,14 @@ def _served(project: Subject) -> dict[str, str]:
 
 def test_a_url_is_cloned_and_the_clone_deleted(subject: Callable[..., Subject], tmp_path: Path) -> None:
     """With its tags. The report names the URL, without the password in it."""
-    project = subject({**CLEAN, **HANGS}, tag="v2.0.0")
+    project = subject({**CLEAN, **LOST}, tag="v2.0.0")
     # In a git hook, these would send the clone to the repository the hook belongs to.
     places = {name: str(tmp_path) for name in ("TMPDIR", "TEMP", "TMP")} | {"GIT_DIR": "gone"}
     report = _report(subject({}), "https://me:secret@example.com/demo", status=1, env={**_served(project), **places})
 
     assert report["root"] == "https://example.com/demo"
     assert _checks(report["findings"]) == {
-        "test_every_job_has_a_time_limit",
+        "test_every_link_to_a_heading_finds_it",
         "test_pyproject_version_is_not_behind_the_latest_tag",
     }
     assert report["not_checked"] == []
@@ -352,7 +351,7 @@ def test_the_command_is_installed() -> None:
     assert set(re.findall(r"^  (--\w+)", done.stdout, re.MULTILINE)) == {"--all", "--json"}
 
 
-TITLE = "Check fails: every job has a time limit"
+TITLE = "Check fails: imports point to lower layers"
 GITHUB = "https://github.com/owner/demo.git"
 
 
@@ -397,10 +396,10 @@ def offered(
 
     def offer(typed: str, gh: _Gh | None, places: int = 1) -> str:
         """Offer them, with ``gh`` installed or not."""
-        root = subject({**CLEAN, **HANGS}).path
-        found = Places("", [".github/workflows/ci.yml:3"] * places, ": give it a limit.")
+        root = subject({**CLEAN, **UPWARD}).path
+        found = Places("", ["src/demo/low.py:2"] * places, ": move it down.")
         results = [
-            Result("test_workflows::test_every_job_has_a_time_limit", "A job ``hangs``.", Outcome.FOUND, found),
+            Result("test_imports::test_imports_point_to_lower_layers", "It ``leads`` up.", Outcome.FOUND, found),
             Result("test_readme::test_bash", "It parses.", Outcome.FOUND, "```bash\nif \x1b[2J @someone\n```"),
             Result("test_docs::test_fine", "Fine.", Outcome.PASSED, ""),
         ]
@@ -418,16 +417,16 @@ def test_only_selected_findings_are_filed(offered: Callable[..., str]) -> None:
     gh = _Gh()
     printed = offered("1\n\n", gh)
 
-    assert "\nFile issues in owner/demo?\n\n  [ ] 1  every job has a time limit\n  [ ] 2  bash\n" in printed
+    assert "\nFile issues in owner/demo?\n\n  [ ] 1  imports point to lower layers\n  [ ] 2  bash\n" in printed
     assert "Enter = file nothing" in printed
-    assert "\n  [x] 1  every job has a time limit\n  [ ] 2  bash\n" in printed
+    assert "\n  [x] 1  imports point to lower layers\n  [ ] 2  bash\n" in printed
     assert "Enter = file 1 issue(s)" in printed
     assert printed.endswith("filed https://github.com/owner/demo/issues/7\n")
     [(title, body)] = gh.filed
     assert title == TITLE
     assert body.startswith(
-        "A job `hangs`.\n\n1 place(s):\n\n```text\n.github/workflows/ci.yml:3  test:\n```\n\n"
-        "Give it a limit.\n\nFound by "
+        "It `leads` up.\n\n1 place(s):\n\n```text\nsrc/demo/low.py:2  from demo import high\n```\n\n"
+        "Move it down.\n\nFound by "
     )
 
 
@@ -457,7 +456,7 @@ def test_an_issue_can_be_read_first(offered: Callable[..., str]) -> None:
     gh = _Gh()
     printed = offered("p\n2\np\n'\n\n", gh)
 
-    assert printed.count(f"\n{TITLE}\n\nA job `hangs`.") == 1
+    assert printed.count(f"\n{TITLE}\n\nIt `leads` up.") == 1
     assert printed.count("\nCheck fails: bash\n\nIt parses.\n\n````text\n```bash\nif ?[2J @someone\n```\n````\n") == 2
     assert "is not one of the choices" in printed
     assert gh.filed[0][1] in printed
@@ -467,7 +466,9 @@ def test_an_open_issue_is_not_filed_again(offered: Callable[..., str]) -> None:
     """The others still can be. With all of them open there is nothing to ask."""
     gh = _Gh(TITLE)
     printed = offered("a\n\n", gh)
-    assert f"already open: every job has a time limit  https://github.com/owner/demo/issues/{len(TITLE)}\n" in printed
+    assert (
+        f"already open: imports point to lower layers  https://github.com/owner/demo/issues/{len(TITLE)}\n" in printed
+    )
     assert [title for title, _ in gh.filed] == ["Check fails: bash"]
 
     assert "number = select" not in offered("a\n\n", _Gh(TITLE, "Check fails: bash"))
@@ -512,7 +513,7 @@ def test_it_asks_only_at_a_terminal(
     subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """And only about findings in a project on GitHub: that of the URL, or of ``origin``."""
-    project = subject({**CLEAN, **HANGS})
+    project = subject({**CLEAN, **LOST})
     asked: list[str] = []
     monkeypatch.setattr(_cli, "offer", lambda _report, address, _style: asked.append(address))
     monkeypatch.setattr(_cli, "_run", lambda *_: (collector, 1, ""))
