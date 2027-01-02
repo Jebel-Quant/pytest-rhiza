@@ -24,7 +24,7 @@ uv add --dev pytest-rhiza
 Then name the checks to run, from the repository root:
 
 ```bash
-uv run pytest --pyargs pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_pyproject
+uv run pytest --pyargs pytest_rhiza.checks.test_pyproject
 ```
 
 `uv run --with pytest-rhiza pytest …` does the same without adding a dependency.
@@ -36,7 +36,6 @@ measure anything [fails instead of skipping](#strict-mode).
 
 | module | selected by | what it checks |
 | --- | --- | --- |
-| `test_release_tags` | `core` | the newest version tag is on a commit some branch contains |
 | `test_pyproject` | `python-core` | `pyproject.toml`, and its version [against the tags](#versions-and-tags) |
 | `test_docs` | opt-in | [documentation pages](#documentation-pages) are in the menu, and links find their heading |
 | `test_imports` | opt-in | [imports](#imports) of private names, cycles and layers |

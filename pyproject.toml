@@ -110,7 +110,7 @@ replace = 'name = "pytest-rhiza"\nversion = "{new_version}"'
 # they are pytest check modules collected out of site-packages via `--pyargs`. Mirroring
 # them with tests/pytest_rhiza/checks/test_test_*.py would produce nonsensical file names
 # and break the published interface. Instead tests/ has one file for each check,
-# test_check_*.py, and three more for the rest.
+# test_check_*.py, and four more for the rest.
 [tool.check_test_layout]
 enforce = false
 reason = "Source modules are deliberately named test_*.py — they are pytest check modules collected via --pyargs from site-packages. Mirroring them would require test_test_*.py filenames and break the published interface. Instead tests/ has one test_check_*.py for each check, and three files for the rest."

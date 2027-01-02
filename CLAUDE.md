@@ -29,8 +29,8 @@ Day-to-day loop:
 ```bash
 uv sync
 uv run pytest                                           # whole suite
-uv run pytest tests/test_check_readme.py                # one check
-uv run pytest tests/test_check_readme.py::test_name     # one test
+uv run pytest tests/test_check_docs.py                  # one check
+uv run pytest tests/test_check_docs.py::test_name       # one test
 uvx prek install                                        # wire the pre-commit hooks
 ```
 
@@ -127,7 +127,8 @@ without a way to allow one place. `rhiza-test` does run it here. `_import_graph`
 `test_workflows`, `griffe check` replaced `test_public_api`, ruff's `PLR0915` `test_code_size`, and
 `pytest --doctest-modules` `test_docstrings`. `test_test_suite` went without a replacement, since
 hardly any project named it. The same goes for `test_cargo_toml`, `test_go_module`, and the
-`pytest-rhiza` command. `rhiza-task` checks the README's examples, with the code it has for the docs.
+`pytest-rhiza` command. `test_release_tags` went because rhiza's release workflow refuses a tag that
+no branch contains. `rhiza-task` checks the README's examples, with the code it has for the docs.
 Compare the two on the same broken projects before removing a check: import-linter missed cycles and
 private names that `test_imports` finds, so that one stays.
 
@@ -178,11 +179,12 @@ Some helpers encode non-obvious decisions:
 ## Testing model
 
 Every check has one test file, `tests/test_check_<name>.py`, which also tests the private
-helpers that only this check uses. There are three more:
+helpers that only this check uses. There are four more:
 
 | file | what its tests are about |
 | --- | --- |
 | `test_package.py` | what the checks share: the plugin, settings, child processes, and all checks together |
+| `test_releases.py` | the rules about versions and tags, in `_versions` and `_release_state` |
 | `test_repository.py` | this repository: versions, workflows, README, source rules |
 | `test_scripts.py` | `scripts/gates.py` and `scripts/planted_bugs.py` |
 
