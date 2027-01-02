@@ -275,7 +275,7 @@ def _written(line: str, instead: str) -> dict[str, str]:
 
 BROKEN = {
     **SOUND,
-    "pyproject.toml": SOUND_PYPROJECT.replace('license = "MIT"\n', "")
+    "pyproject.toml": SOUND_PYPROJECT.replace("tag = false", "tag = true")
     + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\n',
     "src/demo/__init__.py": DOCSTRING,
     "docs/lost.md": "[a](#gone)\n",
@@ -285,7 +285,7 @@ BROKEN = {
 }
 
 BROKEN_WAYS = (
-    "test_required_field_present[license]",
+    "test_the_release_flow_owns_the_commit_and_the_tag",
     "test_pyproject_version_is_not_behind_the_latest_tag",
     "test_every_page_is_in_the_menu",
     "test_every_link_to_a_heading_finds_it",

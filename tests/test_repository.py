@@ -102,7 +102,7 @@ SKIPS = {
     "_sources.py": (0, 2),
     "checks/test_docs.py": (4, 1),
     "checks/test_imports.py": (2, 0),
-    "checks/test_pyproject.py": (9, 0),
+    "checks/test_pyproject.py": (3, 0),
     "plugin.py": (0, 2),
 }
 """How often each module calls ``pytest.skip``, and how often ``unmeasured`` (#138).

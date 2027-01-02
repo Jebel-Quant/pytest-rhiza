@@ -12,7 +12,7 @@
 [![Downloads](https://static.pepy.tech/personalized-badge/pytest-rhiza?period=month&units=international_system&left_color=black&right_color=orange&left_text=PyPI%20downloads%20per%20month)](https://pepy.tech/project/pytest-rhiza)
 
 The checks of the [rhiza](https://github.com/jebel-quant/rhiza) template, as a pytest plugin. They
-look at a repository itself, not at its code's behaviour: its metadata, version and tags, its docs
+look at a repository itself, not at its code's behaviour: its version and release tags, its docs
 and imports. They work [without rhiza](#using-it-without-rhiza) as well.
 
 ## Install
@@ -36,12 +36,13 @@ measure anything [fails instead of skipping](#strict-mode).
 
 | module | selected by | what it checks |
 | --- | --- | --- |
-| `test_pyproject` | `python-core` | `pyproject.toml`, and its version [against the tags](#versions-and-tags) |
+| `test_pyproject` | `python-core` | the version in `pyproject.toml` [against the tags](#versions-and-tags), and the bump-my-version config |
 | `test_docs` | opt-in | [documentation pages](#documentation-pages) are in the menu, and links find their heading |
 | `test_imports` | opt-in | [imports](#imports) of private names, cycles and layers |
 
 The second column is the rhiza bundle that selects the check. Nothing selects the opt-in ones, so
-name them yourself. `test_pyproject` also covers the bump-my-version config.
+name them yourself. For whether `pyproject.toml` is valid,
+use [validate-pyproject](https://github.com/abravalheri/validate-pyproject).
 
 Installing the package also adds three fixtures: `root`, the repository under test as a `Path`;
 `logger`; and `latest_tag`, the newest `vX.Y.Z` tag, or `X.Y.Z` in a project whose tags have no `v`.

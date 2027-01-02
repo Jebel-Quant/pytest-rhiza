@@ -128,7 +128,8 @@ without a way to allow one place. `rhiza-test` does run it here. `_import_graph`
 `pytest --doctest-modules` `test_docstrings`. `test_test_suite` went without a replacement, since
 hardly any project named it. The same goes for `test_cargo_toml`, `test_go_module`, and the
 `pytest-rhiza` command. `test_release_tags` went because rhiza's release workflow refuses a tag that
-no branch contains. `rhiza-task` checks the README's examples, with the code it has for the docs.
+no branch contains. `test_pyproject` kept only the rules about the version and the release:
+`validate-pyproject` says whether the file is valid. `rhiza-task` checks the README's examples, with the code it has for the docs.
 Compare the two on the same broken projects before removing a check: import-linter missed cycles and
 private names that `test_imports` finds, so that one stays.
 
