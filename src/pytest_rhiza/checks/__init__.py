@@ -25,7 +25,6 @@ The others have no successor here. ``pytest --doctest-modules`` does the job of 
 ``rhiza-task`` that of the two README checks. rhiza's release workflow refuses a tag that no branch
 contains, as ``test_release_tags`` did. Nobody needed those for Rust and Go.
 
-Some modules were never synced. ``test_docs`` comes from ``rhiza-task``'s own tests (#236) and
-suits any language; ``test_imports`` comes from there too and is for Python. No bundle names them
-yet: they fail projects that pass today, so a project opts in by naming them.
+``test_imports`` was never synced either. It comes from ``rhiza-task``'s own tests (#236), and no
+bundle names it: it fails projects that pass today, so a project opts in by naming it.
 """

@@ -94,7 +94,7 @@ class Subject:
             target = self.path / name
             target.parent.mkdir(parents=True, exist_ok=True)
             # newline="\n" rather than the platform default: a subject is *input to a
-            # parser*, and the regexes in `_markdown` are written against "\n". A
+            # parser*, and the regexes in `_bumpversion` and `_template` are written against "\n". A
             # Windows runner silently rewriting them to "\r\n" would make these tests
             # measure the line-ending translation rather than the check.
             target.write_text(dedent(text).lstrip("\n"), encoding="utf-8", newline="\n")

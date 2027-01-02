@@ -43,7 +43,6 @@ COPIED = ("src", "tests", "scripts", "pyproject.toml", "pytest.ini", "README.md"
 
 #: Every check, by the name after ``test_``.
 CHECKS = (
-    "docs",
     "imports",
     "pyproject",
 )
@@ -52,8 +51,6 @@ CHECKS = (
 #: a module is missing here, so a new one cannot go unmeasured.
 TESTS: dict[str, tuple[str, ...]] = {
     "_bumpversion.py": ("test_check_pyproject.py",),
-    "_docs.py": ("test_check_docs.py",),
-    "_markdown.py": ("test_check_docs.py",),
     "_import_graph.py": ("test_check_imports.py",),
     "_imports.py": ("test_check_imports.py",),
     "_layers.py": ("test_check_imports.py",),
@@ -63,7 +60,7 @@ TESTS: dict[str, tuple[str, ...]] = {
     "_skips.py": ("test_package.py",),
     "_source_folder.py": ("test_check_imports.py",),
     "_sources.py": ("test_check_imports.py",),
-    "_template.py": ("test_check_docs.py",),
+    "_template.py": ("test_check_imports.py",),
     "_versions.py": (
         "test_releases.py",
         "test_check_pyproject.py",

@@ -81,8 +81,7 @@ fetched. Every selected gate runs even after one fails, so one run shows everyth
 
 **The checks run against this repository too.** It is a Python project with a README, a
 `pyproject.toml` and a release config, so it is a valid subject for its own assertions. That is
-the `rhiza-test` job. Of `test_docs` it runs only the check of the links: there is no mkdocs site whose menu
-could be judged, and a check with no subject skips, which reads as a pass (#34).
+the `rhiza-test` job.
 
 Every assertion in those has to *run*, not just not fail. rhiza's own `Rhiza repository
 checks` job used to report `32 passed, 2 skipped`: its checkout fetched no tags, so the two

@@ -37,11 +37,10 @@ measure anything [fails instead of skipping](#strict-mode).
 | module | selected by | what it checks |
 | --- | --- | --- |
 | `test_pyproject` | `python-core` | the version in `pyproject.toml` [against the tags](#versions-and-tags), and the bump-my-version config |
-| `test_docs` | opt-in | [documentation pages](#documentation-pages) are in the menu, and links find their heading |
 | `test_imports` | opt-in | [imports](#imports) of private names, cycles and layers |
 
-The second column is the rhiza bundle that selects the check. Nothing selects the opt-in ones, so
-name them yourself. For whether `pyproject.toml` is valid,
+The second column is the rhiza bundle that selects the check. Nothing selects the opt-in one, so
+name it yourself. For whether `pyproject.toml` is valid,
 use [validate-pyproject](https://github.com/abravalheri/validate-pyproject).
 
 Installing the package also adds three fixtures: `root`, the repository under test as a `Path`;
@@ -91,19 +90,10 @@ of a version bump and its tag, but only for `RHIZA_RELEASE_GRACE_DAYS`. After th
 probably forgotten. The days count from the merge into the default branch, so an open release pull
 request is fine.
 
-### Documentation pages
-
-`test_docs` checks that every page is in the `nav` of `mkdocs.yml`, or under mkdocs's own
-`not_in_nav`, and that every link to a heading finds it. The second also covers `README.md` and
-`CONTRIBUTING.md`, with or without mkdocs. A link into a page that the build completes, with
-mkdocstrings for example, cannot be judged and is only warned about.
-
-This check and the other opt-in ones leave out files listed in
-`.rhiza/template.lock`, which the project cannot fix, and say how many.
-
 ### Imports
 
-`test_imports` reads the source folders and `tests`, and reports:
+`test_imports` reads the source folders and `tests`. It leaves out files listed in
+`.rhiza/template.lock`, which the project cannot fix, and says how many. It reports:
 
 - **A private name imported from another module of the project,** such as `from ._http import _get`.
   The conventional gettext name `_` is allowed. Importing a private *module* is fine,
@@ -129,9 +119,9 @@ stands for a module, or a subpackage with everything in it. Every module has to 
 ## Strict mode
 
 A skipped check reads as a pass. `--rhiza-strict` or `RHIZA_STRICT=1` fails a check that skipped
-because something was *missing*: the tags or commits in a shallow clone, a source folder, the folder
-`mkdocs.yml` names for the pages. A file that is not valid for the Python running the checks counts
-too. Such a reason starts with `unmeasured:`.
+because something was *missing*: the tags or commits in a shallow clone, or a source folder. A file
+that is not valid for the Python running the checks counts too. Such a reason starts with
+`unmeasured:`.
 A check that has nothing to judge, such as the layers of a project that lists none, still skips.
 
 It is off by default. A repository without a release has no tags yet, so it fails in strict mode
