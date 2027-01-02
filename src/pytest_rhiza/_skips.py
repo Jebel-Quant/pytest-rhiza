@@ -3,12 +3,12 @@
 A check skips for one of two reasons, and they mean opposite things:
 
 * **Not applicable** — the subject has nothing for the assertion to judge, and nothing was
-  missed: a Cargo member whose version is inherited from its workspace, a dynamic
+  missed: a dynamic
   ``[project].version``, an optional table the project does not declare, or a missing
   manifest that a sibling existence test already reports. These stay skips, always.
   They are raised with a plain ``pytest.skip``.
 * **Unmeasured** — the check *could* have judged the subject but its inputs were not
-  there: no tags, a shallow clone, no source folder, no working ``bash -n``. A green
+  there: no tags, a shallow clone, no source folder, no pages. A green
   run then says nothing, which is the #34 failure mode. These are raised with
   :func:`unmeasured`, and fail under ``--rhiza-strict``.
 

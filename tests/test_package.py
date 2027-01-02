@@ -14,14 +14,10 @@ from conftest import RHIZA_MANAGED, Subject
 from test_check_docs import SOUND as SOUND_DOCS
 from test_check_pyproject import SOUND_PYPROJECT
 
-from pytest_rhiza._fences import bash_usable
 from pytest_rhiza._process import (
-    EXECUTE_TIMEOUT,
-    EXECUTE_TIMEOUT_ENV,
     GIT,
     INSPECT_TIMEOUT,
     INSPECT_TIMEOUT_ENV,
-    execute_timeout,
     git_binary,
     inspect_timeout,
     run,
@@ -89,11 +85,6 @@ def test_strict_mode_fails_what_was_not_measured(subject: Callable[..., Subject]
     repo.fails("test_release_tags", f"--rhiza-strict: {said}", args=("--rhiza-strict",))
     repo.fails("test_release_tags", f"--rhiza-strict: {said}", env={"RHIZA_STRICT": "1"})
 
-    # A crate that inherits its version has nothing to compare, and never fails for that.
-    subject({"Cargo.toml": '[package]\nname = "demo"\nversion.workspace = true\n'}, tag="v1.2.3").passes(
-        "test_cargo_toml", "inherited from the workspace", args=("--rhiza-strict", "-k", "semver")
-    )
-
 
 def test_a_project_with_nothing_to_judge_skips(subject: Callable[..., Subject]) -> None:
     """Not applicable, so strict mode leaves it alone. The source folder exists, or that would be reported (#257)."""
@@ -144,6 +135,12 @@ def test_a_wrong_setting_fails_by_name(tmp_path: Path) -> None:
             _read(tmp_path, text)
 
 
+def test_a_projects_own_tests_get_the_logger(pytester: pytest.Pytester) -> None:
+    """No check uses it any more, but it is a documented fixture."""
+    pytester.makepyfile("def test_logger(logger):\n    assert logger.name == 'pytest_rhiza'\n")
+    pytester.runpytest().assert_outcomes(passed=1)
+
+
 # Child processes, and git.
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,24 +150,21 @@ ROOT = Path(__file__).resolve().parents[1]
 _SLEEP = "import time; time.sleep(30)"
 
 
-def test_each_budget_can_be_changed_but_not_removed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A typo falls back to the default. Running code gets longer than asking git."""
-    assert EXECUTE_TIMEOUT > INSPECT_TIMEOUT
+def test_the_time_limit_can_be_changed_but_not_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A typo falls back to the default."""
     monkeypatch.setenv(INSPECT_TIMEOUT_ENV, "7")
-    monkeypatch.setenv(EXECUTE_TIMEOUT_ENV, "11")
-    assert (inspect_timeout(), execute_timeout()) == (7, 11)
+    assert inspect_timeout() == 7
 
     for value in ("soon", "", "1.5", "0", "-5"):
         monkeypatch.setenv(INSPECT_TIMEOUT_ENV, value)
-        monkeypatch.setenv(EXECUTE_TIMEOUT_ENV, value)
-        assert (inspect_timeout(), execute_timeout()) == (INSPECT_TIMEOUT, EXECUTE_TIMEOUT), value
+        assert inspect_timeout() == INSPECT_TIMEOUT, value
 
 
-def test_the_pipes_are_utf8_in_both_directions() -> None:
+def test_what_a_child_prints_is_read_as_utf8() -> None:
     """Not the locale's encoding (#160). The exit status is returned, and what is not UTF-8 is replaced."""
-    code = "import sys; print(ascii(sys.stdin.read()), '\\u2192'); sys.exit(3)"
-    result = run([sys.executable, "-c", code], stdin="\u2192")
-    assert (result.returncode, result.stdout.strip()) == (3, "'\\u2192' \u2192")
+    code = "import sys; sys.stdout.buffer.write('\\u2192'.encode()); sys.exit(3)"
+    result = run([sys.executable, "-c", code])
+    assert (result.returncode, result.stdout) == (3, "\u2192")
 
     result = run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'caf\\xe9')"])
     assert result.stdout == "caf\ufffd"
@@ -255,16 +249,14 @@ def test_this_suite_ignores_the_contributors_own_settings(tmp_path: Path) -> Non
 # The same surroundings also get a broken project, which must still fail in each of the ways it
 # is broken. Otherwise a setting that switched the checks off would pass.
 
-ALL = "test_readme test_readme_validation test_pyproject test_release_tags test_docs test_imports"
+ALL = "test_pyproject test_release_tags test_docs test_imports"
 
 DOCSTRING = '"""A package."""\n'
 FUNCTION = '\n\ndef scale(value: int, by: int = 2) -> int:\n    """Scale a value."""\n    return value * by\n'
-SHELL = "```bash\nls\n```\n\n" if bash_usable() else ""
 
 SOUND = {
     **SOUND_DOCS,
     "pyproject.toml": SOUND_PYPROJECT,
-    "README.md": f"# Demo\n\n{SHELL}```pycon\n>>> 1 + 1\n2\n```\n",
     "src/demo/__init__.py": DOCSTRING + FUNCTION,
     "src/demo/template.py": "import {{ name }}\n",
     "tests/test_demo.py": "def test_demo():\n    assert True\n",
@@ -285,7 +277,6 @@ BROKEN = {
     **SOUND,
     "pyproject.toml": SOUND_PYPROJECT.replace('license = "MIT"\n', "")
     + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\n',
-    "README.md": SOUND["README.md"].replace("2\n", "3\n"),
     "src/demo/__init__.py": DOCSTRING,
     "docs/lost.md": "[a](#gone)\n",
     "src/demo/part.py": "from demo import _hidden\n",
@@ -296,7 +287,6 @@ BROKEN = {
 BROKEN_WAYS = (
     "test_required_field_present[license]",
     "test_pyproject_version_is_not_behind_the_latest_tag",
-    "test_readme_pycon_transcripts_hold",
     "test_every_page_is_in_the_menu",
     "test_every_link_to_a_heading_finds_it",
     "test_no_private_name_is_imported_from_another_module",

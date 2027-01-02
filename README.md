@@ -12,8 +12,8 @@
 [![Downloads](https://static.pepy.tech/personalized-badge/pytest-rhiza?period=month&units=international_system&left_color=black&right_color=orange&left_text=PyPI%20downloads%20per%20month)](https://pepy.tech/project/pytest-rhiza)
 
 The checks of the [rhiza](https://github.com/jebel-quant/rhiza) template, as a pytest plugin. They
-look at a repository itself, not at its code's behaviour: its metadata, version and tags, its
-README, docs and tests. They work [without rhiza](#using-it-without-rhiza) as well.
+look at a repository itself, not at its code's behaviour: its metadata, version and tags, its docs
+and imports. They work [without rhiza](#using-it-without-rhiza) as well.
 
 ## Install
 
@@ -24,7 +24,7 @@ uv add --dev pytest-rhiza
 Then name the checks to run, from the repository root:
 
 ```bash
-uv run pytest --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject
+uv run pytest --pyargs pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_pyproject
 ```
 
 `uv run --with pytest-rhiza pytest …` does the same without adding a dependency.
@@ -36,17 +36,13 @@ measure anything [fails instead of skipping](#strict-mode).
 
 | module | selected by | what it checks |
 | --- | --- | --- |
-| `test_readme` | `core` | `README.md` exists, and its [shell examples](#readme-examples) parse |
 | `test_release_tags` | `core` | the newest version tag is on a commit some branch contains |
-| `test_readme_validation` | `tests` | the README's [Python examples](#readme-examples) give the output they show |
 | `test_pyproject` | `python-core` | `pyproject.toml`, and its version [against the tags](#versions-and-tags) |
-| `test_cargo_toml` | `rust-core` | `Cargo.toml`, and its version against the tags |
-| `test_go_module` | `go-core` | `go.mod`, and the version constant against the tags |
 | `test_docs` | opt-in | [documentation pages](#documentation-pages) are in the menu, and links find their heading |
 | `test_imports` | opt-in | [imports](#imports) of private names, cycles and layers |
 
 The second column is the rhiza bundle that selects the check. Nothing selects the opt-in ones, so
-name them yourself. The manifest checks also cover the bump-my-version config.
+name them yourself. `test_pyproject` also covers the bump-my-version config.
 
 Installing the package also adds three fixtures: `root`, the repository under test as a `Path`;
 `logger`; and `latest_tag`, the newest `vX.Y.Z` tag, or `X.Y.Z` in a project whose tags have no `v`.
@@ -63,8 +59,7 @@ Everything is optional.
 | `RHIZA_DOCTEST_EXCLUDE` | nothing | [Python files that are data](#source-folders), separated by spaces |
 | `RHIZA_RELEASE_GRACE_DAYS` | 3 | [days a merged version bump may stay untagged](#versions-and-tags) |
 | `RHIZA_RELEASE_FLOW=1` | off | [declare that the repository releases with `/rhiza:release`](#using-it-without-rhiza) |
-| `RHIZA_EXECUTE_TIMEOUT` | 120 | seconds a README example may run |
-| `RHIZA_INSPECT_TIMEOUT` | 30 | seconds a git query or a `bash -n` may take |
+| `RHIZA_INSPECT_TIMEOUT` | 30 | seconds a git query may take |
 
 A number that is not a positive integer counts as not set, so a typo cannot remove a limit.
 
@@ -79,22 +74,6 @@ table, so a typo cannot switch a rule off.
 
 ## What the checks do
 
-### README examples
-
-`bash`, `sh` and `shell` fences have to parse with `bash -n`; they are never run. Directory trees
-and fences with only comments are passed over. Label a session with prompts and output `console`.
-
-`pycon` fences are run, all of them as one doctest from the repository root, so a name from one is
-still there in the next. `ELLIPSIS` is on:
-
-```pycon
->>> sorted({"b", "a"})
-['a', 'b']
-```
-
-The older form still works: `python` fences run as one script, whose output has to match the
-`result` fences. `+RHIZA_SKIP` after the language leaves out any fence.
-
 ### Source folders
 
 `test_imports` reads `src`. rhiza-task sets `RHIZA_DOCTEST_FOLDERS` to the project's `source_folder`;
@@ -102,11 +81,8 @@ set it yourself when you call pytest directly and the code is elsewhere. A folde
 is a warning, and a failure in [strict mode](#strict-mode). So is a file that is not valid Python,
 unless `RHIZA_DOCTEST_EXCLUDE="src/*/templates"` says that it is data.
 
-The examples in docstrings need no check from here. pytest runs them:
-
-```bash
-pytest --doctest-modules src
-```
+The examples in docstrings need no check from here: `pytest --doctest-modules src` runs them. Those
+in the README are checked by `rhiza-task rhiza-test`.
 
 ### Versions and tags
 
@@ -153,9 +129,9 @@ stands for a module, or a subpackage with everything in it. Every module has to 
 ## Strict mode
 
 A skipped check reads as a pass. `--rhiza-strict` or `RHIZA_STRICT=1` fails a check that skipped
-because something was *missing*: the tags or commits in a shallow clone, a working `bash`, a source
-folder, the folder `mkdocs.yml` names for the pages. A file that is not valid for the Python
-running the checks counts too. Such a reason starts with `unmeasured:`.
+because something was *missing*: the tags or commits in a shallow clone, a source folder, the folder
+`mkdocs.yml` names for the pages. A file that is not valid for the Python running the checks counts
+too. Such a reason starts with `unmeasured:`.
 A check that has nothing to judge, such as the layers of a project that lists none, still skips.
 
 It is off by default. A repository without a release has no tags yet, so it fails in strict mode

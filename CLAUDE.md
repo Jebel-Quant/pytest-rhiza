@@ -87,7 +87,7 @@ floor that keeps `Any` from spreading back in.
 skipping when there are none).
 
 *Checks* are tests, which an entry point cannot contribute, so they are named explicitly:
-`pytest --pyargs pytest_rhiza.checks.test_readme …`. One module per file the template used
+`pytest --pyargs pytest_rhiza.checks.test_pyproject …`. One module per file the template used
 to sync, **names unchanged**. Selection is a property of the consumer's declared layer set
 (`[tool.rhiza-task] layers`), never sniffed from its manifest at runtime — a misconfigured
 repo should go red, not quietly run a different check set.
@@ -102,11 +102,9 @@ from the arguments, and under `--pyargs` those point into site-packages.
 
 ### Private helpers exist because one distribution is the shared home
 
-`_fences`, `_bumpversion`, `_versions`, `_release_state`, `_source_folder`, `_process`
-hold logic that upstream was **duplicated across bundles** — a Rust project received one file and not the
-other, so a shared helper would have needed a third home both bundles shipped. One
-distribution *is* that third home, so the trade reversed. Each module's docstring records
-the specific reason; read it before folding one back into a check.
+`_bumpversion`, `_versions`, `_release_state` and `_process` hold what the checks of several languages
+shared, until only Python's was left. Each module's docstring records why it is as it is; read it
+before folding one into a check.
 
 `_source_folder` says which folders hold the project's code, and `_sources` finds and parses the
 files in them, for `test_imports`.
@@ -118,7 +116,7 @@ so the reason TOML values are `Any` is written once instead of implied at forty 
 layer names it. It reads YAML as text, for want of a parser among the three dependencies. Files in
 `.rhiza/template.lock` are left out with a notice. `rhiza-test` runs it here, except for the check
 of the mkdocs menu, since there is no mkdocs site. There was a `test_workflows` too, until
-`arbitre` had all its rules.
+`arbitre` had all its rules. `_markdown` gives it the lines of a page that are in no fence.
 
 `_imports` serves `test_imports`, also opt-in and from `rhiza-task`, but for Python only and
 without a way to allow one place. `rhiza-test` does run it here. `_import_graph` (cycles) and
@@ -128,8 +126,8 @@ without a way to allow one place. `rhiza-test` does run it here. `_import_graph`
 `rhiza-task` or the project runs it: nothing here wraps one. So far `arbitre` replaced
 `test_workflows`, `griffe check` replaced `test_public_api`, ruff's `PLR0915` `test_code_size`, and
 `pytest --doctest-modules` `test_docstrings`. `test_test_suite` went without a replacement, since
-hardly any project named it. Nor did the `pytest-rhiza` command, which reported on projects without
-this package.
+hardly any project named it. The same goes for `test_cargo_toml`, `test_go_module`, and the
+`pytest-rhiza` command. `rhiza-task` checks the README's examples, with the code it has for the docs.
 Compare the two on the same broken projects before removing a check: import-linter missed cycles and
 private names that `test_imports` finds, so that one stays.
 
@@ -147,22 +145,7 @@ use `unmeasured()`**, or strict mode silently stops covering it. This repo's `rh
 passes the flag *and* fails on any skip, of either kind. That is stricter and deliberate, so
 don't drop it as redundant.
 
-**`_bumpversion` holds test code on purpose, and this is not a layering violation.**
-Besides plain functions it defines `SyncedBumpversionConfig`, a base class carrying six
-`test_*` methods that `checks/test_cargo_toml.py` and `checks/test_go_module.py` subclass
-as `TestBumpversionConfig` (#14). What was duplicated across bundles was the assertions
-themselves, so the shared home has to hold the assertions. The other homes are closed:
-
-- `checks/` cannot hold it, because its modules are the published interface and stay one
-  per synced file, names unchanged.
-- A separate helper module would still be a helper holding tests, with one more module
-  in between.
-
-The base name deliberately lacks a `Test` prefix, so pytest does not collect it a second
-time in each importing module. Moving the class was proposed in #122 and declined for
-these reasons. Don't re-propose it without answering them.
-
-Some of them encode non-obvious decisions:
+Some helpers encode non-obvious decisions:
 
 - `_bumpversion.require_rhiza_release_flow` gates the "`commit`/`tag` must be false" rule
   (#144). That rule describes `/rhiza:release`, not bumpversion, whose own default is to

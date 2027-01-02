@@ -156,7 +156,7 @@ def test_files_git_does_not_know_get_a_run_of_their_own(
 #
 # Two mistakes would make its number worthless and still look fine: planting something that is
 # no bug, and counting a run that fails for another reason as a bug noticed. Its first version
-# made the second one, for every bug in the Cargo and Go checks.
+# made the second one, for every bug in some checks.
 #
 # ``main`` is run on a package of a few lines, so that these tests take seconds. It has to be
 # called ``pytest_rhiza`` and hold a plugin, because the installed entry point names both.
@@ -263,7 +263,7 @@ def test_running_out_of_time_is_noticing(checkout: Path, monkeypatch: pytest.Mon
 
 
 def test_a_check_is_not_run_on_this_repository(checkout: Path) -> None:
-    """Given the module, pytest would run the check itself, and one for Cargo always fails here."""
+    """Given the module, pytest would run the check itself, which may fail here whatever is planted."""
     checks = checkout / "src" / "pytest_rhiza" / "checks"
     checks.mkdir()
     (checks / "test_other.py").write_text(FAILING_TEST, encoding="utf-8")

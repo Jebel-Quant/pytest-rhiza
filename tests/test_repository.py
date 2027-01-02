@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "pytest_rhiza"
 
 SOURCES = {path.relative_to(PACKAGE).with_suffix("").as_posix(): path for path in PACKAGE.rglob("*.py")}
-"""Every module of the package by its path in it, such as ``checks/test_readme``."""
+"""Every module of the package by its path in it, such as ``checks/test_docs``."""
 
 RUNTIME_DEPENDENCIES = {"pytest", "pytest-timeout", "packaging"}
 """All that may reach every consumer's test environment. Adding one is a decision, made here."""
@@ -96,16 +96,13 @@ def test_the_runtime_dependencies_are_the_three_allowed() -> None:
 
 
 SKIPS = {
-    "_bumpversion.py": (4, 0),
+    "_bumpversion.py": (1, 0),
     "_release_state.py": (0, 3),
     "_skips.py": (1, 0),
     "_sources.py": (0, 2),
-    "checks/test_cargo_toml.py": (5, 0),
     "checks/test_docs.py": (4, 1),
-    "checks/test_go_module.py": (1, 0),
     "checks/test_imports.py": (2, 0),
     "checks/test_pyproject.py": (9, 0),
-    "checks/test_readme.py": (0, 1),
     "checks/test_release_tags.py": (0, 3),
     "plugin.py": (0, 2),
 }

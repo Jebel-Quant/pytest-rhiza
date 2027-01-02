@@ -80,6 +80,14 @@ def test_everything_missing_is_reported(subject: Callable[..., Subject]) -> None
     )
 
 
+def test_a_missing_bumpversion_config_is_reported(subject: Callable[..., Subject]) -> None:
+    """A leftover file is blamed only where there is one (#1453)."""
+    said = subject({"pyproject.toml": '[project]\nname = "demo"\nversion = "1.2.3"\n'}).fails(
+        "test_pyproject", "no bumpversion config was found"
+    )
+    assert "leftover" not in said
+
+
 def test_every_wrong_value_is_reported(subject: Callable[..., Subject]) -> None:
     """A blank value looks configured, which is worse than none."""
     files = edited(

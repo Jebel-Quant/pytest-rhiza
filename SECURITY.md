@@ -39,20 +39,15 @@ whatever `main` most recently tagged.
 The package's own code and its declared dependency closure:
 
 - the checks under `pytest_rhiza.checks` and the fixtures in `pytest_rhiza.plugin`;
-- the private helpers, in particular `_process` (it spawns child processes) and `_fences`
-  (it parses README content that `checks/test_readme_validation` then executes);
+- the private helpers, in particular `_process` (it spawns child processes);
 - the three runtime dependencies, and anything they pull in.
 
-Two things are deliberately **not** vulnerabilities in this package:
+The checks read the repository under test and run `git` in it. They run none of its code, so a way to
+make them do so is a vulnerability, for example through a path, an environment variable or a manifest
+value. Importing a `conftest.py` is pytest's own doing, and not in scope.
 
-- **A check executing content from the repository under test.** `test_readme_validation`
-  runs the `python` fences in a consumer's own `README.md`. This is by design and documented
-  where it happens; the trust boundary is the repository's own reviewed content, the same boundary `pytest`
-  itself crosses when it imports a `conftest.py`. A way to cross it *from outside* that
-  content — an injection through a path, an environment variable, or a manifest value — is
-  in scope and worth reporting.
-- **Findings in a consumer repository** that this package's checks report. Those are the
-  checks working.
+**Findings in a consumer repository** that this package's checks report are not vulnerabilities in
+this package. Those are the checks working.
 
 ## What a report is most useful with
 

@@ -5,11 +5,11 @@ tests. So the checks are named explicitly on the command line:
 
 .. code-block:: bash
 
-    pytest --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject
+    pytest --pyargs pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_pyproject
 
 **One module per file the template used to sync**, names unchanged. That is deliberate:
-selection stays a property of the project's *layer set*, so a Python project never names
-the Cargo checks and nothing has to sniff for manifests at runtime to decide what applies.
+selection stays a property of the project's *layer set*, so a Go project never names
+the one for ``pyproject.toml`` and nothing has to sniff for manifests at runtime to decide what applies.
 
 Where that resolution lives changed at rhiza v1.4. Up to v1.3 each bundle shipped a make
 fragment appending to a ``RHIZA_CHECKS`` accumulator; the synced make layer is gone, and
@@ -19,14 +19,11 @@ bundle owns each assertion.
 
 | module | bundle that names it | replaces |
 | --- | --- | --- |
-| ``test_readme`` | ``core`` | ``.rhiza/tests/test_readme.py`` |
 | ``test_release_tags`` | ``core`` | ``.rhiza/tests/test_release_tags.py`` |
 | ``test_pyproject`` | ``python-core`` | ``.rhiza/tests/test_pyproject.py`` |
-| ``test_readme_validation`` | ``tests`` | ``.rhiza/tests/test_readme_validation.py`` |
-| ``test_cargo_toml`` | ``rust-core`` | ``.rhiza/tests/test_cargo_toml.py`` |
-| ``test_go_module`` | ``go-core`` | ``.rhiza/tests/test_go_module.py`` |
 
-``.rhiza/tests/test_docstrings.py`` has no successor here: ``pytest --doctest-modules`` does its job.
+The others have no successor here. ``pytest --doctest-modules`` does the job of ``test_docstrings``, and
+``rhiza-task`` that of the two README checks. Nobody needed those for Rust and Go.
 
 Some modules were never synced. ``test_docs`` comes from ``rhiza-task``'s own tests (#236) and
 suits any language; ``test_imports`` comes from there too and is for Python. No bundle names them

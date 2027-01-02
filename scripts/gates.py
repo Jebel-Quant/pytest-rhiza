@@ -119,12 +119,11 @@ GATES: dict[str, Gate] = {
         ),
         rewrites_lock=True,
     ),
-    # This package's own checks, on this repository. Left out are those without a subject here:
-    # Cargo, Go and the documentation site.
+    # This package's own checks, on this repository. Left out is the one
+    # without a subject here: the menu of a documentation site.
     "rhiza-test": Gate(
         (
-            "uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_readme "
-            "pytest_rhiza.checks.test_readme_validation pytest_rhiza.checks.test_pyproject "
+            "uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_pyproject "
             "pytest_rhiza.checks.test_release_tags pytest_rhiza.checks.test_imports "
             "pytest_rhiza.checks.test_docs::test_every_link_to_a_heading_finds_it --rhiza-strict",
         ),
@@ -136,7 +135,7 @@ GATES: dict[str, Gate] = {
     "wheel": Gate(
         (
             "uv run --isolated --no-project --refresh-package pytest-rhiza --with . "
-            "pytest -ra --pyargs pytest_rhiza.checks.test_readme pytest_rhiza.checks.test_pyproject "
+            "pytest -ra --pyargs pytest_rhiza.checks.test_pyproject "
             "pytest_rhiza.checks.test_release_tags --rhiza-root . --rhiza-strict",
         ),
         env=(_RELEASE_FLOW,),

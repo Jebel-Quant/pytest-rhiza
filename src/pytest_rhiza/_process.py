@@ -1,36 +1,11 @@
-"""Bounded child processes for the checks, and the one git executable they share.
+"""The git executable, and child processes that cannot hang.
 
-**Why every child needs an explicit timeout (#44).** The checks shell out for four
-things: git queries, ``bash -n`` fence parsing, the ``bash`` probe, and — the one that
-matters — executing the ``python`` fences out of a consumer's README (and, since the
-fleet moved to doctest transcripts, its ``pycon`` fences, which share the same budget). None of those calls
-carried a ``timeout`` before, so a fence that waits on ``input()``, blocks on a network
-call, or loops forever made the check *hang* rather than fail.
+**Why every child has a time limit of its own (#44).** ``pytest-timeout`` cannot do this job. It takes
+its limit from the *consumer's* settings, and a project that set none has none: a hung job then burns
+the runner's whole budget and reports nothing.
 
-It is tempting to answer that with ``pytest-timeout``, which this package depends on. That
-does not work, and the reason is worth writing down: pytest-timeout takes its bound from
-the ``timeout`` ini setting in the **consumer's** config, and nothing here sets a default.
-This repository's own ``pytest.ini`` says ``timeout = 60``, which is exactly why the gap
-was invisible from inside it. A consumer repository that never set the option gets no
-bound at all — and since pytest-rhiza is a runtime dependency of every rhiza-managed
-repository, an unbounded wait propagates into every consumer's CI, where a hung job is
-worse than a red one: it burns the runner's whole budget and reports nothing.
-
-So the bound lives here, in the code that spawns the process, where it does not depend on
-what the consumer configured.
-
-**Two budgets, because the calls differ in kind.** :data:`INSPECT_TIMEOUT` covers the
-processes that only *look* at something — git answering a question about its own object
-database, ``bash -n`` parsing a snippet it will never run. Those are sub-second
-operations; 30s is already pathological. :data:`EXECUTE_TIMEOUT` covers the single call
-that runs code someone wrote, where a legitimately slow example is imaginable, so it is
-generous by comparison.
-
-**Both are overridable, and that is not decoration.** The kill path is the whole point of
-the module, so it has to be testable, and no test can wait out a 120s budget — this
-package's own suite runs the hanging-fence case with ``RHIZA_EXECUTE_TIMEOUT=2``. Having
-built the knob for that, it is also the answer for a consumer whose example genuinely
-needs longer, which is the case the defaults cannot know about.
+The limit can be changed with ``RHIZA_INSPECT_TIMEOUT``, for a very large repository. The name is from
+when the README's examples were run here, with a second limit.
 """
 
 from __future__ import annotations
@@ -71,14 +46,9 @@ GIT_LOCATION_ENV = frozenset(
     }
 )
 
-# Processes that only inspect: git queries, `bash -n`, the bash probe.
+# Git answers such questions in well under a second.
 INSPECT_TIMEOUT = 30
 INSPECT_TIMEOUT_ENV = "RHIZA_INSPECT_TIMEOUT"
-
-# The processes that execute documentation: a README's pycon transcripts, and its legacy
-# python fences.
-EXECUTE_TIMEOUT = 120
-EXECUTE_TIMEOUT_ENV = "RHIZA_EXECUTE_TIMEOUT"
 
 
 def budget(name: str, default: int) -> int:
@@ -140,20 +110,10 @@ def inspect_timeout() -> int:
     return budget(INSPECT_TIMEOUT_ENV, INSPECT_TIMEOUT)
 
 
-def execute_timeout() -> int:
-    """Return the budget for a child that executes a README's pycon or python fences.
-
-    Returns:
-        Seconds, from :data:`EXECUTE_TIMEOUT_ENV` or :data:`EXECUTE_TIMEOUT`.
-    """
-    return budget(EXECUTE_TIMEOUT_ENV, EXECUTE_TIMEOUT)
-
-
 def run(
     argv: list[str],
     *,
     cwd: Path | None = None,
-    stdin: str | None = None,
     timeout: int | None = None,
     on_timeout: str = "the child process did not terminate",
     without: frozenset[str] = frozenset(),
@@ -161,21 +121,15 @@ def run(
     """Run one child process to completion, failing the test if it outlives its budget.
 
     **The pipes are UTF-8, whatever the platform's locale says (#160).** ``text=True`` alone
-    uses the locale encoding, which on Windows before Python 3.15 is a legacy code page: a
-    README is read as UTF-8, so a ``→`` in a bash fence crashed the check instead of being
-    parsed. ``PYTHONIOENCODING`` makes a Python child write what this side reads. It is used
-    rather than ``PYTHONUTF8`` because it covers the pipes only: how an example opens files
-    stays as it would be for a reader running it. Bytes that are not UTF-8 are replaced
-    rather than raised on, since not every child is Python.
+    uses the locale encoding, which on Windows before Python 3.15 is a legacy code page. Bytes
+    that are not UTF-8 are replaced rather than raised on.
 
     Args:
         argv: The argument list. Always a list, never a string — there is no shell here.
         cwd: Directory to run in, or None for the current one.
-        stdin: Text to write to the child's stdin, or None to give it none.
         timeout: Seconds to wait before killing it, or None for :func:`inspect_timeout`.
         on_timeout: What to tell the reader when it is killed. Callers supply this because
-            only they know what a hang *means* — a fence that never returns and a git
-            query that never answers need different next steps.
+            only they know what a hang means.
         without: Environment variables to keep from the child.
 
     Returns:
@@ -195,9 +149,8 @@ def run(
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            env={**inherited, "PYTHONIOENCODING": "utf-8"},
+            env=inherited,
             cwd=cwd,
-            input=stdin,
             timeout=budget,
         )
     except subprocess.TimeoutExpired:

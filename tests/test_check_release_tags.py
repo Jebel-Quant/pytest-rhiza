@@ -141,10 +141,10 @@ def test_a_version_written_only_by_a_merge_commit_is_dated(subject: Callable[...
 
 
 def test_a_version_adopted_without_writing_it_is_dated(subject: Callable[..., Subject]) -> None:
-    """A crate starting to inherit its workspace's version never touches the number (#196)."""
+    """A manifest that starts to read it from another table never touches the number (#196)."""
 
     def read(text: str) -> str | None:
-        """Read the version as the Rust layer does."""
+        """Read the version from either table."""
         return toml_version("package", text) or toml_version("workspace.package", text)
 
     shared = '[package]\n{version}\n\n[workspace.package]\nversion = "0.4.1"\n'
@@ -289,23 +289,13 @@ def test_a_history_ending_before_the_bump_is_dated_is_unmeasured(
     clone.fails("test_pyproject", "never tagged and never published", args=("-k", "was_tagged"))
 
 
-# Each layer's manifest with a version, and a second number: a dependency pin, or another constant.
-LAYERS = [
-    ("test_pyproject", "pyproject.toml", '[project]\nversion = "{version}"\ndependencies = ["dep=={other}"]\n'),
-    ("test_cargo_toml", "Cargo.toml", '[package]\nversion = "{version}"\n\n[dependencies]\ndep = "{other}"\n'),
-    (
-        "test_go_module",
-        "internal/version/version.go",
-        'package version\n\nconst Version = "{version}"\n\nconst Protocol = "{other}"\n',
-    ),
-]
+PINNED = '[project]\nversion = "{version}"\ndependencies = ["dep=={other}"]\n'
+"""A manifest with a version and a second number, the pin of a dependency."""
 
 
-@pytest.mark.parametrize(("module", "manifest", "template"), LAYERS, ids=["python", "rust", "go"])
-def test_only_the_declaration_dates_a_bump(
-    subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch, module: str, manifest: str, template: str
-) -> None:
-    """Not a pin that happens to match it (#165). Each layer reads its version in its own way."""
+def test_only_the_declaration_dates_a_bump(subject: Callable[..., Subject], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not a pin that happens to match it (#165)."""
+    module, manifest, template = "test_pyproject", "pyproject.toml", PINNED
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
     # The default branch has long pinned 0.9.0, and only the open release PR declares it.
     is_open = _with_origin(subject({manifest: template.format(version="0.8.0", other="0.9.0")}, tag="v0.8.0"))
@@ -329,7 +319,7 @@ CONTEXT = {"location": "[project].version in pyproject.toml", "consequence": "th
 
 def test_a_declared_version_may_not_be_behind_the_tag() -> None:
     """``0.10.0`` is newer than ``0.9.0``. What is no version fails too, instead of raising."""
-    for tag, declared in (("v0.2.2", "0.3.0"), ("v0.3.0", "0.3.0"), ("v0.9.0", "0.10.0")):
+    for tag, declared in (("v0.2.2", "0.3.0"), ("v0.3.0", "0.3.0"), ("v0.9.0", "0.10.0"), ("v0.3.0-canary.1", "0.3.0")):
         assert_declared_version_not_behind_tag(tag, declared, **CONTEXT)
 
     for tag, declared, said in (

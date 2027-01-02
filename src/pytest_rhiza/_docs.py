@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 from urllib.parse import unquote
 
-from pytest_rhiza._fences import read_blocks
+from pytest_rhiza._markdown import text_lines
 from pytest_rhiza._process import git
 
 _HEADING = re.compile(r" *#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$|.*<h[1-6][^>]*>(.+?)</h[1-6]>")
@@ -46,11 +46,6 @@ class Link(NamedTuple):
 
     target: str
     anchor: str
-
-
-def _text_lines(content: str) -> list[str]:
-    """Return the lines of a page outside its fences and comments."""
-    return [block for block in read_blocks(content) if isinstance(block, str)]
 
 
 def _headings(lines: list[str]) -> Iterator[str]:
@@ -125,7 +120,7 @@ def anchors(content: str) -> set[str]:
         >>> sorted(anchors("# Use\n## Use\n<a id='old'></a>\n"))
         ['old', 'use', 'use-1', 'use_1']
     """
-    lines = _text_lines(content)
+    lines = list(text_lines(content))
     found = {name for line in lines for pair in _NAMED.findall(line) for name in pair if name}
     seen: dict[str, int] = {}
     for heading in _headings(lines):
@@ -163,7 +158,7 @@ def heading_links(content: str) -> list[Link]:
         [Link(target='', anchor='b'), Link(target='f.md', anchor='g')]
     """
     links = []
-    for line in _text_lines(content):
+    for line in text_lines(content):
         if line.startswith("    "):
             continue  # an indented code block
         shown = _CODE.sub("", line)
@@ -178,7 +173,7 @@ def is_completed_later(content: str) -> bool:
         >>> is_completed_later("::: package.module"), is_completed_later("Write `{{ name }}`.")
         (True, False)
     """
-    return any(_COMPLETED_LATER.search(_CODE.sub("", line)) for line in _text_lines(content))
+    return any(_COMPLETED_LATER.search(_CODE.sub("", line)) for line in text_lines(content))
 
 
 class Site(NamedTuple):

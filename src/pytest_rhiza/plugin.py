@@ -7,7 +7,7 @@ longer is, so the root is taken from pytest instead — see :func:`root`.
 
 Everything here is language-neutral (paths and git), which is why the template made
 ``core`` rather than a language layer own it. That property is what lets one
-distribution serve Python, Rust and Go projects alike.
+distribution serve projects in any language.
 
 Security Notes:
 - S101 (assert usage): Asserts are appropriate in test code for validating conditions
