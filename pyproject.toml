@@ -22,11 +22,8 @@ classifiers = [
 # dedicated distribution: folding the checks into `rhiza` would drag jinja2, typer and rich
 # into every test environment, and into `rhiza-tools` would add pandas and plotly.
 #
-# It was four until #53. python-dotenv bought exactly one lookup — `SOURCE_FOLDER` out of a
-# `.rhiza/.env`, on a rung kept only for repos still on rhiza v1.3 — and
-# `_source_folder.read_rhiza_env` now does that with the stdlib. A dependency in
-# every rhiza-managed repo's test environment is a steep price for a legacy key, and this
-# package is installed in all of them.
+# It was four until #53. A dependency in every rhiza-managed repo's test environment is a steep
+# price for reading one key, and this package is installed in all of them.
 #
 # The pytest floor is 8.1, not 8.0, and the reason is specific to how this package is
 # consumed. `--pyargs` is the whole interface: the checks live in site-packages and are
@@ -115,14 +112,14 @@ replace = 'name = "pytest-rhiza"\nversion = "{new_version}"'
 enforce = false
 reason = "Source modules are deliberately named test_*.py — they are pytest check modules collected via --pyargs from site-packages. Mirroring them would require test_test_*.py filenames and break the published interface. Instead tests/ has one test_check_*.py for each check, and three files for the rest."
 
-# This package's own order, lowest layer first. `scripts` is another package, and not listed.
-[tool.pytest-rhiza]
-import-layers = [
-    ["_imports", "_notices", "_process", "_skips", "_toml", "_versions"],
-    ["_bumpversion", "_import_graph", "_release_state", "_settings", "_source_folder", "_template"],
-    ["_layers", "_sources"],
-    ["checks", "plugin"],
-]
+# One rule of pyright's, and its import cycles; `ty` and `mypy` do the rest. An underscore here means that
+# no other module uses a name.
+[tool.pyright]
+include = ["src", "scripts"]
+typeCheckingMode = "off"
+reportMissingImports = false
+reportPrivateUsage = "error"
+reportImportCycles = "error"
 
 # Without this the coverage number for this package is meaningless. The checks are
 # *tests*: they are exercised by naming them on an inner `pytest --pyargs` command line

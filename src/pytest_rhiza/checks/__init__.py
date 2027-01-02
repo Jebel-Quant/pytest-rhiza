@@ -23,8 +23,6 @@ bundle owns each assertion.
 
 The others have no successor here. ``pytest --doctest-modules`` does the job of ``test_docstrings``, and
 ``rhiza-task`` that of the two README checks. rhiza's release workflow refuses a tag that no branch
-contains, as ``test_release_tags`` did. Nobody needed those for Rust and Go.
-
-``test_imports`` was never synced either. It comes from ``rhiza-task``'s own tests (#236), and no
-bundle names it: it fails projects that pass today, so a project opts in by naming it.
+contains, as ``test_release_tags`` did. Nobody needed those for Rust and Go. ``pylint``, ``import-linter``
+and ``pyright`` have the rules of ``test_imports``, which no bundle named.
 """

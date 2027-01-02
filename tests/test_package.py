@@ -1,9 +1,8 @@
-"""Tests for what the checks share: the plugin, the settings, child processes, and running together."""
+"""Tests for what the checks share: the plugin, child processes, and running together."""
 
 from __future__ import annotations
 
 import os
-import re
 import subprocess  # nosec B404
 import sys
 from collections.abc import Callable
@@ -21,9 +20,8 @@ from pytest_rhiza._process import (
     inspect_timeout,
     run,
 )
-from pytest_rhiza._settings import KNOWN, read_settings
 
-# The plugin and the settings.
+# The plugin.
 
 
 @pytest.mark.parametrize("case", ["config-file", "no-config-file", "option"])
@@ -83,55 +81,6 @@ def test_strict_mode_fails_what_was_not_measured(subject: Callable[..., Subject]
     repo.passes("test_pyproject", said)
     repo.fails("test_pyproject", f"--rhiza-strict: {said}", args=("--rhiza-strict",))
     repo.fails("test_pyproject", f"--rhiza-strict: {said}", env={"RHIZA_STRICT": "1"})
-
-
-def test_a_project_with_nothing_to_judge_skips(subject: Callable[..., Subject]) -> None:
-    """Not applicable, so strict mode leaves it alone. The source folder exists, or that would be reported (#257)."""
-    subject({"src/notes.txt": ""}).passes("test_imports", "4 skipped", args=("--rhiza-strict",))
-
-
-DEFAULTS = {name: setting.default for name, setting in KNOWN.items()}
-
-
-def _read(root: Path, text: str) -> object:
-    """Return the settings of a project with this ``pyproject.toml``."""
-    (root / "pyproject.toml").write_text(text, encoding="utf-8")
-    return read_settings(root)
-
-
-def test_settings_are_read_as_written(tmp_path: Path) -> None:
-    """The order of the layers is their meaning. Without any, or without a manifest, the defaults count."""
-    assert read_settings(tmp_path) == DEFAULTS
-    for text in ("", "[tool.other]\nx = 1\n", "tool = 1\n", "[tool.pytest-rhiza]\n"):
-        assert _read(tmp_path, text) == DEFAULTS, text
-
-    text = '[tool.pytest-rhiza]\nimport-layers = [["b", "a"], ["c"]]\n'
-    assert _read(tmp_path, text) == {**DEFAULTS, "import-layers": [["b", "a"], ["c"]]}
-
-
-def test_the_defaults_are_valid_settings() -> None:
-    """And documented with the same values."""
-    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
-
-    assert all(setting.accepts(setting.default) for setting in KNOWN.values())
-    for name, setting in KNOWN.items():
-        assert f"| `{name}` | {setting.default or 'nothing'} |" in readme
-
-
-def test_a_wrong_setting_fails_by_name(tmp_path: Path) -> None:
-    """Ignored, a typo would switch the rule off under a green run."""
-    table = "[tool.pytest-rhiza]\n"
-    cases = {
-        f"{table}import-layer = []": "'import-layer' is not a setting. Known: import-layers",
-        f'{table}import-layers = ["a"]': "'import-layers' has to be a list of layers, lowest first",
-        f"{table}import-layers = [[1]]": "'import-layers' has to be a list of layers, lowest first",
-        f"{table}x = 1\ny = 2": "'x' is not a setting; 'y' is not a setting",
-        "[tool]\npytest-rhiza = 1": "tool.pytest-rhiza in pyproject.toml has to be a table",
-        "[tool.pytest-rhiza": "pyproject.toml is not valid TOML",
-    }
-    for text, said in cases.items():
-        with pytest.raises(pytest.fail.Exception, match=re.escape(said)):
-            _read(tmp_path, text)
 
 
 def test_a_projects_own_tests_get_the_logger(pytester: pytest.Pytester) -> None:
@@ -237,73 +186,36 @@ def test_this_suite_ignores_the_contributors_own_settings(tmp_path: Path) -> Non
     )
 
 
-# Valid projects pass every check, however unusual they or their surroundings are.
+# Valid projects pass, however unusual they or their surroundings are.
 #
-# A check that fails a correct project costs more trust than one that misses a defect, and
-# nearly every such case found so far was a combination no single check's tests had tried: a
-# Flit project (#227), tags printed in columns (#228), a run from a git hook (#222), warnings
-# turned into errors (#224). So all the Python checks run together here, in strict mode, over
-# whole projects.
+# A check that fails a correct project costs more trust than one that misses a defect: a
+# Flit project did (#227), tags printed in columns (#228), a run from a git hook (#222), and warnings
+# turned into errors (#224). So whole projects are judged here, in strict mode.
 #
 # The same surroundings also get a broken project, which must still fail in each of the ways it
 # is broken. Otherwise a setting that switched the checks off would pass.
 
-ALL = "test_pyproject test_imports"
-
-DOCSTRING = '"""A package."""\n'
-FUNCTION = '\n\ndef scale(value: int, by: int = 2) -> int:\n    """Scale a value."""\n    return value * by\n'
-
-SOUND = {
-    "pyproject.toml": SOUND_PYPROJECT,
-    "src/demo/__init__.py": DOCSTRING + FUNCTION,
-    "src/demo/template.py": "import {{ name }}\n",
-    "tests/test_demo.py": "def test_demo():\n    assert True\n",
-    **RHIZA_MANAGED,
-}
-
-EXCLUDE = {"RHIZA_DOCTEST_EXCLUDE": "src/demo/template.py"}
-"""The project ships a template and says so, which makes the import check give a warning."""
-
-
-def _written(line: str, instead: str) -> dict[str, str]:
-    """Return the sound project with one line of its manifest replaced."""
-    assert line in SOUND_PYPROJECT
-    return {**SOUND, "pyproject.toml": SOUND_PYPROJECT.replace(line, instead)}
-
-
-BROKEN = {
-    **SOUND,
-    "pyproject.toml": SOUND_PYPROJECT.replace("tag = false", "tag = true")
-    + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\n',
-    "src/demo/__init__.py": DOCSTRING,
-    "src/demo/part.py": "from demo import _hidden\n",
-    "src/demo/low.py": "from demo import high\nx = 1\n",
-    "src/demo/high.py": "from demo import low\n",
-}
-
+SOUND = {"pyproject.toml": SOUND_PYPROJECT, **RHIZA_MANAGED}
+BROKEN = {**SOUND, "pyproject.toml": SOUND_PYPROJECT.replace("tag = false", "tag = true")}
 BROKEN_WAYS = (
     "test_the_release_flow_owns_the_commit_and_the_tag",
     "test_pyproject_version_is_not_behind_the_latest_tag",
-    "test_no_private_name_is_imported_from_another_module",
-    "test_no_import_cycles",
-    "test_imports_point_to_lower_layers",
 )
 
 
 def test_an_unusual_project_passes(subject: Callable[..., Subject]) -> None:
     """In strict mode, so a check that could not measure anything fails here too."""
-    written = _written(
-        'version = "1.2.3"\ndescription = "A demonstration project"', 'dynamic = ["version", "description"]'
-    )
-    two = {"src/other/__init__.py": DOCSTRING, "src/other/part.py": "from demo import __doc__\n"}
-    subject({**written, **two}, tag="v1.2.3").passes(ALL, args=("--rhiza-strict",), env=EXCLUDE)
+    written = 'version = "1.2.3"\ndescription = "A demonstration project"'
+    assert written in SOUND_PYPROJECT
+    dynamic = SOUND_PYPROJECT.replace(written, 'dynamic = ["version", "description"]')
+    subject({**SOUND, "pyproject.toml": dynamic}, tag="v1.2.3").passes("test_pyproject", args=("--rhiza-strict",))
 
     # An annotated tag, a branch named like it, and no branch checked out.
     released = subject(SOUND)
     released.git("tag", "-a", "v1.2.3", "-m", "release")
     released.git("branch", "v1.2.3")
     released.git("checkout", "-q", "--detach")
-    released.passes(ALL, args=("--rhiza-strict",), env=EXCLUDE)
+    released.passes("test_pyproject", args=("--rhiza-strict",))
 
 
 @pytest.mark.parametrize("warnings", [(), ("-W", "error")], ids=["as-usual", "warnings-are-errors"])
@@ -318,9 +230,11 @@ def test_the_surroundings_change_nothing(subject: Callable[..., Subject], warnin
     for project in (sound, broken):
         project.git("config", "column.ui", "always")
         project.git("config", "log.showSignature", "true")
-    env = {**EXCLUDE, "GIT_DIR": str(subject({"README.md": "# Caller\n"}).path / ".git")}
+    env = {"GIT_DIR": str(subject({"README.md": "# Caller\n"}).path / ".git")}
 
-    sound.passes(ALL, args=("--rhiza-strict", *warnings), env=env)
-    output = broken.fails(ALL, f"{len(BROKEN_WAYS)} failed", args=("--rhiza-strict", "-rf", *warnings), env=env)
+    sound.passes("test_pyproject", args=("--rhiza-strict", *warnings), env=env)
+    output = broken.fails(
+        "test_pyproject", f"{len(BROKEN_WAYS)} failed", args=("--rhiza-strict", "-rf", *warnings), env=env
+    )
     summary = [line for line in output.splitlines() if line.startswith("FAILED")]
     assert [way for way in BROKEN_WAYS if not any(way in line for line in summary)] == [], output

@@ -37,10 +37,8 @@ measure anything [fails instead of skipping](#strict-mode).
 | module | selected by | what it checks |
 | --- | --- | --- |
 | `test_pyproject` | `python-core` | the version in `pyproject.toml` [against the tags](#versions-and-tags), and the bump-my-version config |
-| `test_imports` | opt-in | [imports](#imports) of private names, cycles and layers |
 
-The second column is the rhiza bundle that selects the check. Nothing selects the opt-in one, so
-name it yourself. For whether `pyproject.toml` is valid,
+The second column is the rhiza bundle that selects the check. For whether `pyproject.toml` is valid,
 use [validate-pyproject](https://github.com/abravalheri/validate-pyproject).
 
 Installing the package also adds three fixtures: `root`, the repository under test as a `Path`;
@@ -54,75 +52,24 @@ Everything is optional.
 | --- | --- | --- |
 | `--rhiza-root DIR` | detected | the repository to check: otherwise the folder of the pytest config file, or the current one |
 | `--rhiza-strict`, or `RHIZA_STRICT=1` | off | [fail a check that measured nothing](#strict-mode) |
-| `RHIZA_DOCTEST_FOLDERS` | `src` | [the source folders](#source-folders), separated by spaces |
-| `RHIZA_DOCTEST_EXCLUDE` | nothing | [Python files that are data](#source-folders), separated by spaces |
 | `RHIZA_RELEASE_GRACE_DAYS` | 3 | [days a merged version bump may stay untagged](#versions-and-tags) |
 | `RHIZA_RELEASE_FLOW=1` | off | [declare that the repository releases with `/rhiza:release`](#using-it-without-rhiza) |
 | `RHIZA_INSPECT_TIMEOUT` | 30 | seconds a git query may take |
 
 A number that is not a positive integer counts as not set, so a typo cannot remove a limit.
 
-### In `pyproject.toml`
-
-These go into `[tool.pytest-rhiza]`. An unknown or malformed one fails the check that reads the
-table, so a typo cannot switch a rule off.
-
-| setting | default | what it does |
-| --- | --- | --- |
-| `import-layers` | nothing | [the order of the modules](#imports), lowest layer first |
-
-## What the checks do
-
-### Source folders
-
-`test_imports` reads `src`. rhiza-task sets `RHIZA_DOCTEST_FOLDERS` to the project's `source_folder`;
-set it yourself when you call pytest directly and the code is elsewhere. A folder that does not exist
-is a warning, and a failure in [strict mode](#strict-mode). So is a file that is not valid Python,
-unless `RHIZA_DOCTEST_EXCLUDE="src/*/templates"` says that it is data.
-
-The examples in docstrings need no check from here: `pytest --doctest-modules src` runs them. Those
-in the README are checked by `rhiza-task rhiza-test`.
-
-### Versions and tags
+## Versions and tags
 
 The declared version may not be behind the newest tag. It may be ahead, as it is between the merge
 of a version bump and its tag, but only for `RHIZA_RELEASE_GRACE_DAYS`. After that the release was
 probably forgotten. The days count from the merge into the default branch, so an open release pull
 request is fine.
 
-### Imports
-
-`test_imports` reads the source folders and `tests`. It leaves out files listed in
-`.rhiza/template.lock`, which the project cannot fix, and says how many. It reports:
-
-- **A private name imported from another module of the project,** such as `from ._http import _get`.
-  The conventional gettext name `_` is allowed. Importing a private *module* is fine,
-  including one represented by a type stub or a compiled extension.
-- **An import cycle,** as the whole circle: `demo.a -> demo.b -> demo.a`. One that needs an import
-  inside a function is reported by a test of its own, `test_no_import_cycles_through_functions`.
-  An import under `if TYPE_CHECKING:` does not count. A cycle that exists only on some operating
-  systems says so: `demo.a -> demo.b -> demo.a (only if sys.platform == 'win32')`.
-- **An import against the layers,** if the project lists them, lowest first:
-
-```toml
-[tool.pytest-rhiza]
-import-layers = [
-    ["errors", "_logging"],
-    ["risk", "objective"],
-    ["optimizer"],
-]
-```
-
-A module may import only from the layers below its own, so not from its neighbours either. A name
-stands for a module, or a subpackage with everything in it. Every module has to be listed.
-
 ## Strict mode
 
 A skipped check reads as a pass. `--rhiza-strict` or `RHIZA_STRICT=1` fails a check that skipped
-because something was *missing*: the tags or commits in a shallow clone, or a source folder. A file
-that is not valid for the Python running the checks counts too. Such a reason starts with
-`unmeasured:`.
-A check that has nothing to judge, such as the layers of a project that lists none, still skips.
+because something was *missing*, such as the tags or commits in a shallow clone. Such a reason starts
+with `unmeasured:`. A check that has nothing to judge, such as a dynamic version, still skips.
 
 It is off by default. A repository without a release has no tags yet, so it fails in strict mode
 until the first one.
@@ -166,7 +113,7 @@ python scripts/gates.py --list       # the command lines, without running anythi
 | gate | what it checks |
 | --- | --- |
 | `lint` | every hook in `.pre-commit-config.yaml`, also on files git does not track yet, and no function in `src` or `scripts` above a complexity of 10 |
-| `typecheck` | `ty` and `mypy --strict` over `src` and `scripts` |
+| `typecheck` | `ty` and `mypy --strict` over `src` and `scripts`, and two rules of `pyright` |
 | `docs-coverage` | a docstring on everything in `src`, `tests` and `scripts` |
 | `deptry` | declared against imported dependencies |
 | `security` | bandit over `src` and `scripts` |

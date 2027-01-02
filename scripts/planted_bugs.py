@@ -42,25 +42,15 @@ TIMEOUT = 180
 COPIED = ("src", "tests", "scripts", "pyproject.toml", "pytest.ini", "README.md")
 
 #: Every check, by the name after ``test_``.
-CHECKS = (
-    "imports",
-    "pyproject",
-)
+CHECKS = ("pyproject",)
 
 #: The tests meant to notice a bug in each module. ``tests/test_scripts.py`` fails when
 #: a module is missing here, so a new one cannot go unmeasured.
 TESTS: dict[str, tuple[str, ...]] = {
     "_bumpversion.py": ("test_check_pyproject.py",),
-    "_import_graph.py": ("test_check_imports.py",),
-    "_imports.py": ("test_check_imports.py",),
-    "_layers.py": ("test_check_imports.py",),
     "_process.py": ("test_package.py",),
     "_release_state.py": ("test_releases.py",),
-    "_settings.py": ("test_package.py",),
     "_skips.py": ("test_package.py",),
-    "_source_folder.py": ("test_check_imports.py",),
-    "_sources.py": ("test_check_imports.py",),
-    "_template.py": ("test_check_imports.py",),
     "_versions.py": (
         "test_releases.py",
         "test_check_pyproject.py",

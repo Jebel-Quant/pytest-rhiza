@@ -75,12 +75,14 @@ GATES: dict[str, Gate] = {
             f"uvx xenon@{TOOLS['xenon']} --max-absolute B src scripts",
         )
     ),
-    # Two checkers: `ty` reports what it can prove wrong, `mypy --strict` also demands
-    # annotations (#67). Not over `tests/`, where fixtures read as untyped.
+    # Checkers of types: `ty` reports what it can prove wrong, `mypy --strict` also demands
+    # annotations (#67). Not over `tests/`, where fixtures read as untyped. `pyright` looks only for
+    # private names used elsewhere and for import cycles, as [tool.pyright] says.
     "typecheck": Gate(
         (
             f"uv run --with ty=={TOOLS['ty']} ty check src scripts",
             f"uv run --with mypy=={TOOLS['mypy']} mypy --strict src scripts",
+            f"uvx pyright@{TOOLS['pyright']}",
         )
     ),
     "docs-coverage": Gate(
@@ -121,11 +123,8 @@ GATES: dict[str, Gate] = {
     ),
     # This package's own checks, on this repository.
     "rhiza-test": Gate(
-        (
-            "uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_pyproject "
-            "pytest_rhiza.checks.test_imports --rhiza-strict",
-        ),
-        env=(("RHIZA_DOCTEST_FOLDERS", "src scripts"), _RELEASE_FLOW),
+        ("uv run --group test pytest -ra -rs --pyargs pytest_rhiza.checks.test_pyproject --rhiza-strict",),
+        env=(_RELEASE_FLOW,),
         no_skips=True,
     ),
     # From a freshly built wheel, as consumers get it: an editable install also finds what the
