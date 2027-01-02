@@ -81,6 +81,7 @@ extend-select = [
     "S",     # flake8-bandit - Find security issues
     "TRY",   # flake8-try-except-raise - Try/except/raise checks
     "ICN",   # flake8-import-conventions - Import convention enforcement
+    "PLR0915", # pylint - No function with more statements than the limit below
     "PLC0415", # pylint - Import at the top of the module; inside a function it hides a cycle
     "TID251", # flake8-tidy-imports - What nothing here may use, listed under banned-api below
 ]
@@ -91,7 +92,7 @@ extend-select = [
 # One-line rationale per family; revisit when the rationale stops holding:
 # ERA: templates, notebooks, and shipped configs legitimately carry commented-out example code
 # T10: stray breakpoints/pdb imports would fail local pre-commit mid-debugging; review catches leftovers
-# PL (but PLC0415): Pylint family is large and opinionated (magic values, arg counts) — high noise for a template repo
+# PL (but PLC0415 and PLR0915): Pylint family is large and opinionated (magic values, arg counts) — high noise for a template repo
 # FBT: boolean positional flags (e.g. dry_run=True) are idiomatic in our test/make drivers
 # COM: trailing-comma layout is owned by `ruff format`
 # ISC: implicit string concatenation is handled/conflicted by `ruff format`
@@ -118,6 +119,9 @@ ignore = [
 # the `lint` gate in scripts/gates.py keeps that number at 10 or below (#261).
 [lint.mccabe]
 max-complexity = 7
+
+[lint.pylint]
+max-statements = 30
 
 # A place that has to use one of these says why, with `# noqa: TID251 - <reason>`.
 [lint.flake8-tidy-imports.banned-api]
@@ -205,6 +209,7 @@ line-ending = "auto"
 # Project test suite only — allowances the synced .rhiza/tests should not inherit
 "tests/**/*.py" = [
     "TID251",  # what the package may not use, its tests may
+    "PLR0915", # a test that tries many cases in a row is long, and no harder to read
     "RUF002",  # docstrings quote prose with typographic unicode (e.g. en dash)
     "RUF012",  # pytest class attributes are conventionally bare mutables, not ClassVar
 ]

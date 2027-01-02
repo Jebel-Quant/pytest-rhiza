@@ -23,11 +23,10 @@ uvx pytest-rhiza https://github.com/owner/project
 ```
 
 reports the mistakes in a Python project that does not have this package. It changes nothing there
-and never runs the project's code, so it is safe on one you do not know: examples are not run, the
-public API is not compared, and the project's pytest settings and `conftest.py` are not used.
+and never runs the project's code, so it is safe on one you do not know: examples are not run,
+and the project's pytest settings and `conftest.py` are not used.
 
-It reports only what is wrong in any project, such as an action that is not pinned, an import cycle
-or a link to a heading that is gone. `--all` adds size limits, private imports, rules about tests,
+It reports only what is wrong in any project, such as an import cycle or a link to a heading that is gone. `--all` adds private imports, rules about tests,
 and rhiza's conventions for `pyproject.toml`. `--json` prints the report for another program.
 
 Every check is listed with its outcome, and each finding with the reason for the rule, the code it is
@@ -86,8 +85,6 @@ measure anything [fails instead of skipping](#strict-mode).
 | `test_docs` | opt-in | [documentation pages](#documentation-pages) are in the menu, and links find their heading |
 | `test_imports` | opt-in | [imports](#imports) of private names, cycles and layers |
 | `test_test_suite` | opt-in | every test [checks something](#tests), and none is switched off |
-| `test_code_size` | opt-in | functions, classes and modules [stay small](#code-size) |
-| `test_public_api` | opt-in | the public API is [as recorded](#public-api) |
 
 The second column is the rhiza bundle that selects the check. Nothing selects the opt-in ones, so
 name them yourself. The manifest checks also cover the bump-my-version config.
@@ -107,7 +104,6 @@ Everything is optional.
 | `RHIZA_DOCTEST_EXCLUDE` | nothing | [files the doctests leave out](#docstring-examples), separated by spaces |
 | `RHIZA_RELEASE_GRACE_DAYS` | 3 | [days a merged version bump may stay untagged](#versions-and-tags) |
 | `RHIZA_RELEASE_FLOW=1` | off | [declare that the repository releases with `/rhiza:release`](#using-it-without-rhiza) |
-| `RHIZA_UPDATE_API=1` | off | [rewrite the record of the public API](#public-api) |
 | `RHIZA_EXECUTE_TIMEOUT` | 120 | seconds a README example may run |
 | `RHIZA_INSPECT_TIMEOUT` | 30 | seconds a git query or a `bash -n` may take |
 
@@ -121,10 +117,6 @@ table, so a typo cannot switch a rule off.
 | setting | default | what it does |
 | --- | --- | --- |
 | `import-layers` | nothing | [the order of the modules](#imports), lowest layer first |
-| `max-function-lines` | 70 | [lines in a function](#code-size) |
-| `max-class-methods` | 35 | [methods in a class](#code-size) |
-| `max-module-statements` | 350 | [statements in a module](#code-size) |
-| `public-api` | tests/public_api.txt | [the file with the public API](#public-api) |
 | `tests-without-assertion` | nothing | [tests that may check nothing](#tests) |
 | `tests-may-skip` | nothing | [tests that may be switched off](#tests) |
 
@@ -172,7 +164,7 @@ request is fine.
 `CONTRIBUTING.md`, with or without mkdocs. A link into a page that the build completes, with
 mkdocstrings for example, cannot be judged and is only warned about.
 
-This check and the other opt-in ones, except `test_public_api`, leave out files listed in
+This check and the other opt-in ones leave out files listed in
 `.rhiza/template.lock`, which the project cannot fix, and say how many.
 
 ### Imports
@@ -219,31 +211,11 @@ tests-without-assertion = ["tests/test_solver.py::test_accepts_a_singular_matrix
 tests-may-skip = ["tests/windows"]
 ```
 
-### Code size
-
-`test_code_size` limits the lines of a function, the methods of a class and the statements of a
-module, in the source folders. Docstrings do not count.
-
-### Public API
-
-`test_public_api` compares the public names with a text file, one line each, such as
-`demo.prices.load(path, *, strict=True)`. So a renamed parameter or a changed default shows up in
-the pull request. Write the file once, and again after a change you intend:
-
-```bash +RHIZA_SKIP
-RHIZA_UPDATE_API=1 make rhiza-test
-```
-
-Public is what a module lists in `__all__`. Without that, it is the classes and functions it
-defines, and for a package also those it imports from its own modules. Modules with a leading
-underscore are left out.
-
 ## Strict mode
 
 A skipped check reads as a pass. `--rhiza-strict` or `RHIZA_STRICT=1` fails a check that skipped
 because something was *missing*: the tags or commits in a shallow clone, a working `bash`, a source
-folder, the folder `mkdocs.yml` names for the pages, an optional package, the record of the
-public API. A file that is not valid for the Python
+folder, the folder `mkdocs.yml` names for the pages, an optional package. A file that is not valid for the Python
 running the checks counts too. Such a reason starts with `unmeasured:`.
 A check that has nothing to judge, such as the layers of a project that lists none, still skips.
 

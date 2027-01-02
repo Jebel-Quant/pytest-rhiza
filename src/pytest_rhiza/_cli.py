@@ -59,7 +59,6 @@ through a function is often there on purpose, and does no harm when the modules 
 """
 
 EVERYTHING = (
-    "test_code_size",
     "test_docs",
     "test_imports",
     "test_pyproject",

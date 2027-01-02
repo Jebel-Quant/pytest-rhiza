@@ -97,9 +97,7 @@ def test_strict_mode_fails_what_was_not_measured(subject: Callable[..., Subject]
 
 def test_a_project_with_nothing_to_judge_skips(subject: Callable[..., Subject]) -> None:
     """Not applicable, so strict mode leaves it alone. The source folder exists, or that would be reported (#257)."""
-    modules = "test_code_size test_imports test_public_api"
-    files = {"src/notes.txt": "", "tests/public_api.txt": ""}
-    subject(files).passes(modules, "1 passed, 7 skipped", args=("--rhiza-strict",))
+    subject({"src/notes.txt": ""}).passes("test_imports", "4 skipped", args=("--rhiza-strict",))
 
 
 DEFAULTS = {name: setting.default for name, setting in KNOWN.items()}
@@ -117,8 +115,8 @@ def test_settings_are_read_as_written(tmp_path: Path) -> None:
     for text in ("", "[tool.other]\nx = 1\n", "tool = 1\n", "[tool.pytest-rhiza]\n"):
         assert _read(tmp_path, text) == DEFAULTS, text
 
-    text = '[tool.pytest-rhiza]\nimport-layers = [["b", "a"], ["c"]]\nmax-function-lines = 5\n'
-    assert _read(tmp_path, text) == {**DEFAULTS, "import-layers": [["b", "a"], ["c"]], "max-function-lines": 5}
+    text = '[tool.pytest-rhiza]\nimport-layers = [["b", "a"], ["c"]]\ntests-may-skip = ["a"]\n'
+    assert _read(tmp_path, text) == {**DEFAULTS, "import-layers": [["b", "a"], ["c"]], "tests-may-skip": ["a"]}
 
 
 def test_the_defaults_are_valid_settings() -> None:
@@ -137,8 +135,6 @@ def test_a_wrong_setting_fails_by_name(tmp_path: Path) -> None:
         f"{table}import-layer = []": "'import-layer' is not a setting. Known: import-layers",
         f'{table}import-layers = ["a"]': "'import-layers' has to be a list of layers, lowest first",
         f"{table}import-layers = [[1]]": "'import-layers' has to be a list of layers, lowest first",
-        f"{table}max-function-lines = 0": "'max-function-lines' has to be a whole number above zero",
-        f'{table}public-api = "../a.txt"': "'public-api' has to be a file, relative to the repository",
         f'{table}tests-may-skip = "a"': "'tests-may-skip' has to be a list of tests, files or folders",
         f"{table}x = 1\ny = 2": "'x' is not a setting; 'y' is not a setting",
         "[tool]\npytest-rhiza = 1": "tool.pytest-rhiza in pyproject.toml has to be a table",
@@ -262,7 +258,7 @@ def test_this_suite_ignores_the_contributors_own_settings(tmp_path: Path) -> Non
 
 ALL = (
     "test_readme test_readme_validation test_pyproject test_docstrings test_release_tags test_docs "
-    "test_imports test_test_suite test_code_size test_public_api"
+    "test_imports test_test_suite"
 )
 
 EXAMPLE = '"""A package.\n\n>>> 1 + 1\n2\n"""\n'
@@ -276,7 +272,6 @@ SOUND = {
     "src/demo/__init__.py": EXAMPLE + FUNCTION,
     "src/demo/template.py": "import {{ name }}\n",
     "tests/test_demo.py": "def test_demo():\n    assert True\n",
-    "tests/public_api.txt": "demo.scale(value, by=2)\n",
     **RHIZA_MANAGED,
 }
 
@@ -293,7 +288,7 @@ def _written(line: str, instead: str) -> dict[str, str]:
 BROKEN = {
     **SOUND,
     "pyproject.toml": SOUND_PYPROJECT.replace('license = "MIT"\n', "")
-    + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\nmax-module-statements = 1\n',
+    + '\n[tool.pytest-rhiza]\nimport-layers = [["low", "part"], ["high"]]\n',
     "README.md": SOUND["README.md"].replace("2\n", "3\n"),
     "src/demo/__init__.py": EXAMPLE.replace("2\n", "3\n"),
     "docs/lost.md": "[a](#gone)\n",
@@ -315,8 +310,6 @@ BROKEN_WAYS = (
     "test_imports_point_to_lower_layers",
     "test_every_test_checks_something",
     "test_no_test_is_switched_off",
-    "test_modules_stay_small",
-    "test_the_public_api_is_as_recorded",
 )
 
 

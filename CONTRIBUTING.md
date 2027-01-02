@@ -32,6 +32,13 @@
    version is ahead of the newest tag, and the checks allow that only for a limited time.
    [CLAUDE.md](CLAUDE.md) explains why under `_versions` and `_release_state`.
 
+   Projects select the checks by name, so first look for names that are gone or changed since the
+   newest tag. Each one has to be meant, and makes the release a breaking one:
+
+   ```bash
+   uvx griffe check pytest_rhiza --search src
+   ```
+
 ## Two things that were decided
 
 Both of these were open questions while the split was being designed. They are settled

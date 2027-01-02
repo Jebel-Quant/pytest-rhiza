@@ -101,12 +101,10 @@ SKIPS = {
     "_skips.py": (1, 0),
     "_sources.py": (0, 2),
     "checks/test_cargo_toml.py": (5, 0),
-    "checks/test_code_size.py": (1, 0),
     "checks/test_docs.py": (4, 1),
     "checks/test_docstrings.py": (0, 3),
     "checks/test_go_module.py": (1, 0),
     "checks/test_imports.py": (2, 0),
-    "checks/test_public_api.py": (0, 3),
     "checks/test_pyproject.py": (9, 0),
     "checks/test_readme.py": (0, 1),
     "checks/test_release_tags.py": (0, 3),
@@ -196,8 +194,7 @@ def test_the_readme_example_can_be_copied() -> None:
 # breaks that repository, not this one, so nothing here would fail without these lists. To
 # change the interface on purpose, change the list in the same pull request.
 
-LIMITS = {"max-class-methods", "max-function-lines", "max-module-statements"}
-SETTINGS = {"import-layers", "public-api", "tests-may-skip", "tests-without-assertion"} | LIMITS
+SETTINGS = {"import-layers", "tests-may-skip", "tests-without-assertion"}
 OPTIONS = {"--rhiza-root", "--rhiza-strict"}
 
 
@@ -228,7 +225,7 @@ def _documented_settings() -> set[str]:
 
 
 def test_the_options_keep_their_names() -> None:
-    """As ``pytest --help`` lists them. ``public_api.txt`` has the fixtures and the checks."""
+    """As ``pytest --help`` lists them. Of the fixtures and checks, ``griffe check`` reports a changed name."""
     assert set(re.findall(r"^\s+(--rhiza-[a-z-]+)", _pytest("--help"), re.MULTILINE)) == OPTIONS
 
 
