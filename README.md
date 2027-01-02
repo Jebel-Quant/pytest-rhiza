@@ -15,46 +15,6 @@ The checks of the [rhiza](https://github.com/jebel-quant/rhiza) template, as a p
 look at a repository itself, not at its code's behaviour: its metadata, version and tags, its
 README, docs and tests. They work [without rhiza](#using-it-without-rhiza) as well.
 
-## Try it on a project
-
-```bash
-uvx pytest-rhiza path/to/project
-uvx pytest-rhiza https://github.com/owner/project
-```
-
-reports the mistakes in a Python project that does not have this package. It changes nothing there
-and never runs the project's code, so it is safe on one you do not know: examples are not run,
-and the project's pytest settings and `conftest.py` are not used.
-
-It reports only what is wrong in any project, such as an import cycle or a link to a heading that
-is gone. `--all` adds private imports and rhiza's conventions for `pyproject.toml`. `--json` prints
-the report for another program.
-
-Every check is listed with its outcome, and each finding with the reason for the rule, the code it is
-about and the way out. On a terminal the report is in colour; `NO_COLOR=1` switches that off, and
-`FORCE_COLOR=1` on, for a CI log. What could not be checked is listed at the end. Without a `src` folder, it reads the top-level
-packages; `RHIZA_DOCTEST_FOLDERS` names others. A URL is cloned into a temporary folder, which is
-deleted afterwards. A clone of your own needs all tags, or the version is not checked.
-The exit status is 0 without findings, 1 with findings, and 2 if the checks could not run.
-
-If the project is on GitHub, the command then offers to file the findings as issues, one for each
-failed check:
-
-```text
-File issues in owner/project?
-
-  [x] 1  no import cycles
-  [ ] 2  every job has a time limit
-
-number = select, a = all, p = preview, Enter = file 1 issue(s), q = quit
->
-```
-
-Nothing is selected at first, so Enter alone files nothing. A finding whose issue is still open is
-not offered again. [`gh`](https://cli.github.com) files the issues under your login; without it, you
-get a link for each that opens GitHub's form, filled in. For a folder, the issues go to the
-repository of its `origin`. It asks only at a terminal, so never in CI, in a pipe or with `--json`.
-
 ## Install
 
 ```bash
